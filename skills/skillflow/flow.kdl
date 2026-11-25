@@ -1,4 +1,4 @@
-skillflow 1.0 skill-version="2026.1124.2" skillflow-version="2026.1124.2"
+skillflow 1.0 skill-version="2026.1125.5" skillflow-version="2026.1125.5"
 
 context {
 	input request "what the user asks for, possibly naming a mode"
