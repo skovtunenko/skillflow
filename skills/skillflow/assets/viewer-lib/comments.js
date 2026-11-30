@@ -16,16 +16,14 @@ var sfComments = (function () {
     function text(x) { return typeof x === 'string' ? x : ''; }
     return (Array.isArray(list) ? list : []).filter(function (c) {
       if (!c || typeof c !== 'object' || typeof c.words !== 'string') return false;
-      // older pages stored the Confusing tag as Unclear, the name the // ? notes also use
-      c.intents = (Array.isArray(c.intents) ? c.intents : []).map(function (x) { return x === 'Unclear' ? 'Confusing' : x; })
-        .filter(function (x, i, all) { return INTENT_NAMES.indexOf(x) >= 0 && all.indexOf(x) === i; });
+      c.intents = (Array.isArray(c.intents) ? c.intents : []).filter(function (x, i, all) { return INTENT_NAMES.indexOf(x) >= 0 && all.indexOf(x) === i; });
       if (!c.words.trim() && !c.intents.length) return false;
       // a unique id of 1 to 64 word chars or hyphens is kept, any other is replaced, so a file cannot set a huge, odd or repeated id; newId() makes about 15
       if (typeof c.id !== 'string' || !/^[\w-]{1,64}$/.test(c.id) || seen[c.id]) c.id = newId();
       seen[c.id] = true;
       // every field the page shows or exports gets its type here, so no foreign value reaches the export raw
       c.kind = text(c.kind); c.name = text(c.name); c.text = text(c.text); c.at = stamp(c.at);
-      c.created = stamp(c.created) || c.at;  // comments before version 2026.11.09 kept only the time of their last edit
+      c.created = stamp(c.created);
       if (stamp(c.resolved)) c.resolved = stamp(c.resolved); else delete c.resolved;
       if (!isLine(c.line)) delete c.line;
       if (c.on == null) c.on = 'node';  // version 0.3 stored node comments without `on`

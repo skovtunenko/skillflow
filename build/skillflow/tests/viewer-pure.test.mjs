@@ -92,7 +92,7 @@ test("comments: hash, stamp, and readEnvelope on malformed and hostile envelopes
     {id: "c4", on: "lines", from: 2, to: 3, quote: "a\nb", words: "lines", anchor: null, kind: 7},
     {id: "c5", words: "  ", intents: []}, {id: "c6", on: "other", words: "x", anchor: "a"}, null, "str", {words: 3}]};
   assert.deepEqual(J(sfComments.readEnvelope(env)), {v: 2, rev: 1000000000, savedRev: 5, savedAt: 0, updatedAt: 0, ver: 1800000000000, from: -1, copy: null, base: "fresh:abc", comments: [
-    {id: "c1", on: "node", anchor: "step:draft", words: HOSTILE, intents: ["Confusing", "Wrong"], at: "2026-11-08T10:00:00.000Z", kind: "", name: "", text: "", created: "2026-11-08T10:00:00.000Z"},
+    {id: "c1", on: "node", anchor: "step:draft", words: HOSTILE, intents: ["Wrong"], at: "2026-11-08T10:00:00.000Z", kind: "", name: "", text: "", created: ""},
     {id: "cloyw3v284fzzzx", words: "dup id", intents: [], anchor: "step:x", created: "2026-11-01T00:00:00.000Z", at: "", resolved: "2026-11-09T00:00:00.000Z", line: 7, kind: "", name: "", text: "", on: "node"},
     {id: "c4", on: "lines", from: 2, to: 3, quote: "a\nb", words: "lines", anchor: null, kind: "", intents: [], name: "", text: "", at: "", created: ""}]});
   assert.deepEqual(J(sfComments.readEnvelope({comments: "notalist", rev: -1, savedAt: 5, from: 3.7, copy: "fine:id-1"})),

@@ -1,8 +1,8 @@
 ---
 name: skillflow
-description: Describes a skill's workflow as a KDL flow file, checks and syncs the skill against it, and renders it as an HTML page. Use when the user says "skillflow", "skillflow help", "skillflow reverse", "skillflow author", "skillflow check", "skillflow sync", or "skillflow explain", or after a change to a skill whose folder has a flow file (flow.kdl or a .kdl file named after the skill).
+description: Describes a skill's workflow as a KDL flow file, checks and syncs the skill against it, and renders it as an HTML page. Use when the user says "skillflow", "skillflow help", "skillflow reverse", "skillflow author", "skillflow check", "skillflow sync", "skillflow explain", or "skillflow review", when the user pastes a review that a flow page exported, or after a change to a skill whose folder has a flow file (flow.kdl or a .kdl file named after the skill).
 metadata:
-  version: "2026.11.27.5"
+  version: "2026.11.30.1"
 ---
 
 # SkillFlow
@@ -16,7 +16,7 @@ file is the specification; the skill implements it. The bundled script checks
 the skeleton; you compare the prose with the skill and make the edits a script
 cannot make.
 
-Before reverse, author, check, or sync, read [grammar.md](references/grammar.md)
+Before reverse, author, check, sync, or review, read [grammar.md](references/grammar.md)
 (constructs and KDL v2 primer) and [authoring.md](references/authoring.md)
 (the intent test and writing rules). `help` and `explain` do not need them.
 [example.md](references/example.md) is one complete flow file that uses every
@@ -42,7 +42,7 @@ Run `--help` or `<command> --help` for full flags and exit codes. Agent rules:
 - **`validate`.** Prints `OK`/`FAIL` with error, `todo`, and warning counts (`OK` with warnings is not done in reverse), `versions:`, and `invariants:` (by keeper; `unstated` has no `by`). Resolves the target skill from `--skill`, `skill="<path>"`, beside/above the flow file, or a unique name match in the repo, and checks `file=` paths and `ref=` defining places against it.
 - **`fmt`.** Run after every flow edit; do not lay out a flow by hand. Exit 1 without `--check` means a syntax or placement error: fix the reported line and re-run.
 - **`--draft`.** Turns completeness gaps into `todo` lines (exit 0 when only `todo`s and warnings remain). Use only while sketching; reverse, check, and sync require a clean run without `--draft`.
-- **`render`.** Validates and writes a self-contained HTML page (default `<skill>-<skill-version>.html` or `<skill>.html`, outside the skill folder). Never read or edit `assets/` to render. Refuses paths inside the skill folder, on the flow file, or over a page with saved review comments (exit 2): pick another `-o` path outside the skill folder.
+- **`render`.** Validates and writes a self-contained HTML page (default `<skill>-<skill-version>.html` or `<skill>.html`, outside the skill folder). Never read or edit `assets/` to render. Refuses paths inside the skill folder, on the flow file, or over a page with saved review comments (exit 2): pick another `-o` path outside the skill folder. The page holds a sandbox editor (Source → Edit) that never changes the page or the flow file.
 - **`map` / `rules`.** `map` lists files, headings, and references (`[name and purpose only]`, `[in <folder>/]`, `[not in skill]`). `rules` extracts candidate rule lines, script failure lines with `[under: …]`, and `[write]` lines; you decide which are rules. `rules` skips `assets/`: read a script there that the workflow runs.
 - **Exit 2.** Three causes, named in the error: (1) wrong CLI args or folder in place of a flow file / missing `SKILL.md` — fix the command from the error or `--help` and re-run; (2) refused `render` path — pass another `-o` outside the skill folder; (3) unreadable/unwritable file — report the path and stop.
 
@@ -54,10 +54,10 @@ Run `--help` or `<command> --help` for full flags and exit codes. Agent rules:
   names: a subfolder of the skill, or a separate tree that mirrors the skill
   paths. An existing flow file keeps its name.
 - **Assets.** Name an asset and its purpose; copy no data from it.
-- **Scope.** Change only the flow file, the target skill in sync, the
+- **Scope.** Change only the flow file, the target skill in sync or review, the
   repository's agent instructions once with consent, and in explain the HTML
-  page outside the skill folder. Leave OpenSpec, evals, and other tooling to
-  the user. Work from the current files; read history only to compare two
+  page outside the skill folder. Leave every other file to the user. Work
+  from the current files; read history only to compare two
   versions in explain.
 - **Questions.** Ask all open questions in one numbered message and end the
   turn. Each question quotes the skill line with file:line, names the options
@@ -68,7 +68,7 @@ Run `--help` or `<command> --help` for full flags and exit codes. Agent rules:
   where the flow goes next is also a question when someone can answer.
 - **Prose style.** Write the flow's quoted prose in ASD-STE100 with
   given-new flow: topic sentence first, every term defined before use, every
-  logical link written as a word. Before reverse, author, or sync writes
+  logical link written as a word. Before reverse, author, sync, or review writes
   prose, say in chat that this is the default style and that the user can name
   another; keep the user's choice for the rest of the conversation.
 - **Ongoing work.** After you change a skill that has a flow file, run check
@@ -84,8 +84,9 @@ Run `--help` or `<command> --help` for full flags and exit codes. Agent rules:
 | to know whether the skill still matches its flow | check |
 | the flow and the skill brought back in line | check, then sync |
 | the flow explained, shown as a page, or two versions compared | explain |
+| to act on a review that a flow page exported (a `<review>` element) | review |
 
-Check, sync, and explain need a flow file. When the target skill has none,
+Check, sync, explain, and review need a flow file. When the target skill has none,
 say so, offer reverse, and end the turn.
 
 ## Help
@@ -229,6 +230,12 @@ covered every file you read.
    repository's rules require for a skill change, such as a version bump.
 
 Done when every answered item is applied and the validator exits 0.
+
+## Review
+
+Read [review.md](references/review.md) and follow its steps: find each
+commented place, propose one change per comment by its intents, show one
+table, and apply only the rows the user chooses.
 
 ## Explain
 

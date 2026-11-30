@@ -1,23 +1,23 @@
-skillflow 1.0 skill-version="2026.11.27.5" skillflow-version="2026.11.25.5"
+skillflow 1.0 skill-version="2026.11.30.1" skillflow-version="2026.11.30.1"
 
 context {
-	input request "what the user asks for, possibly naming a mode"
+	input request "what the user asks for, possibly naming a mode, or a review that a flow page exported"
 	input skill "the target skill folder"
 	input flow "the target skill's flow file, when one exists"
 
 	output "a new or updated flow file; a new one is <skill>.kdl"
 	output "an answer from help, a check report, an explanation, or an HTML page of the flow"
-	output "after sync, edits to the flow file or to the skill"
+	output "after sync or review, edits to the flow file or to the skill"
 
 	invariant by=llm "check changes no file; explain writes only the HTML page, outside the skill folder"
-	invariant by=llm "only the flow file, the target skill in sync, the agent instructions once with consent, and the explain page change"
-	invariant by=llm "sync changes a side only for the items the user answered"
+	invariant by=llm "only the flow file, the target skill in sync or review, the agent instructions once with consent, and the explain page change"
+	invariant by=llm "sync and review change a side only for the items the user answered"
 	invariant by=llm "names and refs that people gave stay unchanged"
-	invariant by=llm "flow prose follows ASD-STE100 with given-new flow unless the user names another style; before reverse, author, or sync writes prose, the chat says so"
+	invariant by=llm "flow prose follows ASD-STE100 with given-new flow unless the user names another style; before reverse, author, sync, or review writes prose, the chat says so"
 	invariant by=llm "open questions go to the user in one numbered message, each with its file:line quote, options, and a small visual; no answer means no change"
 	invariant by=llm "when nobody can answer, open questions go into the report and the run stops"
 	invariant by=llm "when scripts/skillflow.mjs exits 2 for a wrong command line, the agent corrects the command and runs it again; for a file that cannot be read or written, it reports the path, then the run ends"
-	invariant by=llm "outside check, when validate or render of scripts/skillflow.mjs reports errors, the agent fixes the reported lines and runs the command again"
+	invariant by=llm "when validate or render of scripts/skillflow.mjs reports errors in the agent's own edits, the agent fixes the reported lines and runs the command again"
 }
 
 decide help ref="Help" "Does the request ask how to use SkillFlow or how to write a flow?" by=llm {
@@ -27,7 +27,7 @@ decide help ref="Help" "Does the request ask how to use SkillFlow or how to writ
 }
 
 decide mode ref="Choose the mode" "Which mode does the request need?" by=llm """
-	Check, sync, and explain need a flow file.
+	Check, sync, explain, and review need a flow file.
 	After the agent changes a skill that has one, the mode is check.
 	""" {
 	output mode "the mode that the request selects"
@@ -120,6 +120,38 @@ decide mode ref="Choose the mode" "Which mode does the request need?" by=llm """
 		step revalidate by=code file="scripts/skillflow.mjs" "Run fmt, then validate."
 		step recheck by=llm "Check the changed nodes again."
 		step report-sync by=llm "Report what changed, what stays open, and the repository's follow-up steps."
+	}
+
+	when review ref="Review" {
+		step read-review by=llm "Read each comment's place, intents, words, and status; unescape the quoted text."
+
+		step validate-review by=code file="scripts/skillflow.mjs" "Run validate on the flow file of the skill that the review names." {
+			catch {
+				end "report the validator errors; the skeleton must parse first"
+			}
+		}
+
+		step propose by=llm """
+			- Find each place by kind and name, node text, or quoted lines, not by line number alone.
+			- Compare each place with the skill as check does; for Missing and Remove, search every file that map lists.
+			- Propose one change per comment by references/review.md: the intent rules, words over tags, alternatives for intents that conflict.
+			- A lost comment or a place not found is a question.
+			""" {
+			output proposals "one row per comment: place, evidence, request, proposed change, and the side it changes"
+		}
+
+		decide choice "Which rows does the user apply?" by=human "One table with every row; no answer means no change." {
+			when chosen {
+				step apply-review by=llm "Apply only the chosen rows: flow edits through fmt and validate with a semantic diff, skill edits as sync steps 3 and 4 do. The HTML page never changes." {
+				}
+			}
+
+			when no-answer {
+				end "nothing changes"
+			}
+		}
+
+		step report-review by=llm "Report each row as applied, skipped, or open, and give a render command with a new page path."
 	}
 
 	when explain ref="Explain" {
