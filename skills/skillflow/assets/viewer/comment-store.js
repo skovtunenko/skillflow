@@ -45,7 +45,9 @@
   try { inFile = readEnvelope(JSON.parse(document.getElementById('sf-comments').textContent)); } catch (e) { inFile = null; }
   // `u…`: a page saved before copies had ids. An edit page is one copy while its text changes: M.copy names it, and a viewer hands the id to the next one
   var copyId = carry ? carry.copyId : inFile ? inFile.copy || 'u' + inFile.updatedAt : M.copy || null;
-  function pageKey() { return copyId ? 'file:' + copyId : 'fresh:' + hash(String(M.sourceText || '')); }
+  // a page never saved keys on its first text, so the sandbox editor of a rendered page, which draws other texts, keeps the page's slot
+  var freshKey = carry ? carry.freshKey : 'fresh:' + hash(String(M.sourceText || ''));
+  function pageKey() { return copyId ? 'file:' + copyId : freshKey; }
   function slot() { return STORE + '#' + pageKey(); }
   function readSlot(key) { try { var s = window.localStorage.getItem(key); return s ? readEnvelope(JSON.parse(s)) : null; } catch (e) { return null; } }
   // A slot continues one version of the file. When this copy's slot continues another version (the file came back
@@ -112,7 +114,7 @@
   }
   function afterAdopt() { setTimeout(function () { refreshSafely(); renderSaveStatus(); scheduleAutosave(); }, 0); }
   // the update time only grows: a file from a computer whose clock runs ahead must not make this page's own changes look older
-  function saveComments() { comments.forEach(function (c) { if (!c.created) c.created = c.at; }); rev++; updatedAt = Math.max(Date.now(), updatedAt + 1); persist(); renderSaveStatus(); scheduleAutosave(); }
+  function saveComments() { rev++; updatedAt = Math.max(Date.now(), updatedAt + 1); persist(); renderSaveStatus(); scheduleAutosave(); }
   // another tab on this page wrote to this browser's copy: take its changes now, so neither tab overwrites the other
   listen(window, 'storage', function (e) {
     if (e.key !== slot()) return;

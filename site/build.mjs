@@ -299,7 +299,7 @@ for (const [, id, html] of page.matchAll(/<section\b[^>]*\bid="([^"]+)"[^>]*>([\
 mkdirSync(out, {recursive: true});
 writeFileSync(join(out, "index.html"), page);
 const flow = join(skill, "flow.kdl");
-for (const [dir, argv] of [["flow", ["render", flow, "-o"]], ["play", ["edit", flow, "--offline"]]]) {
+for (const [dir, argv] of [["flow", ["render", flow, "-o"]], ["play", ["render", flow, "-o"]]]) {
   mkdirSync(join(out, dir), {recursive: true});
   const result = run(...argv, join(out, dir, "index.html"));
   if (result.status !== 0) fail(`${argv[0]} of ${flow} failed:\n${result.stdout}${result.stderr}`);

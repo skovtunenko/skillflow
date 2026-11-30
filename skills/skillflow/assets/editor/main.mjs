@@ -1,6 +1,7 @@
 // The editor of an edit page. The page is the viewer's page; the editor is its host: it sits in the Source view in Edit mode,
 // checks the text while the person types with SkillFlow's own validator, gives the viewer each valid text to draw,
 // and keeps the text in step with the flow file.
+// A rendered page starts it on Edit, as its sandbox (boot.server false): no skill folder, no server, and the page itself never changes.
 import * as fs from "node:fs";
 import {InvalidKdlError} from "../../scripts/_vendor/bgotink-kdl/index.js";
 import {FormatError, formatFlow} from "../../scripts/fmt.mjs";
@@ -38,8 +39,10 @@ const inView = () => { fit(); return editor.checkVisibility({visibilityProperty:
 const state = {sync: opened(boot.files[boot.flow]), store: boot.server ? serverStore : null, stopped: false, changedOutside: false, conflict: null, savedAt: null, saving: false, saveError: null,
   problems: [], active: -1, good: null, ui: null, note: null, timer: null, how: "typed", history: noEdits(), scrubbing: false, renders: 0};
 
-// the page that the server sent holds the model of an empty flow: the viewer draws it until the text is valid
+// the page that the server sent holds the model of an empty flow: the viewer draws it until the text is valid. A rendered page holds the model of its text
 const empty = JSON.parse($("flow-model").textContent);
+// the sandbox: the page's own text, which Reset puts back and which the page's comments are about
+const sandbox = !boot.server, original = toEditor(boot.files[boot.flow]);
 const example = helpFlows(); // the flows that the Help view draws
 
 const stored = () => { try { return localStorage.getItem("skillflow-editor"); } catch { return null; } };
@@ -73,13 +76,14 @@ const host = {
   topLine: (line) => code.topLine(line),
   /** The Source view in Read mode gives a place for a note: showNote fills it. */
   readNote(place) { state.note = place; showNote(); },
-  /** The page of the last valid text, as `render` writes it: Export review page saves this one, without the editor. */
-  page: () => page(state.good?.model ?? {...empty, edit: undefined, copy: undefined}),
+  /** The page of the last valid text, as `render` writes it: Export review page saves this one, without the editor. A rendered page saves itself. */
+  // the sandbox gives its Reset instead: the note that comments pause offers it
+  ...(sandbox ? {reset} : {page: () => page(state.good?.model ?? {...empty, edit: undefined, copy: undefined})}),
   /** The errors in the editor's text: while there are any, the page above is of an older text. */
   errors: () => errorCount(),
   remember(prefs) {
     if (prefs.view === "help") return;
-    // a cookie belongs to the host, not the port, so the next editor server finds it; an offline page has only localStorage
+    // a cookie belongs to the host, not the port, so the next editor server finds it; a rendered page from disk has only localStorage
     // max-age one year: the choices outlive restarts and long breaks; each new choice writes the cookie again, so only a year unused loses it
     document.cookie = `${prefsPair(prefs)}; max-age=31536000; path=/; samesite=strict`;
     try { localStorage.setItem("skillflow-editor", prefsPair(prefs)); } catch { /* storage is off: the choices last for this page */ }
@@ -122,12 +126,15 @@ function run(how = "set") {
   let report, model = null, checked = started;
   try {
     fs.writeFileSync(boot.flow, text); // the validator reads the flow from the page's file system
-    let result = check(boot.flow, boot.skill, false);
+    // the sandbox has no skill folder on purpose: the links to it give no problem
+    const options = {skillChecks: !sandbox};
+    let result = check(boot.flow, boot.skill, false, options);
     // a text that only lacks parts is a draft: its graph draws, and each missing part is a to-do in the list, not an error
-    if (result.report.errors.length && result.report.gaps === result.report.errors.length) result = check(boot.flow, boot.skill, true);
+    if (result.report.errors.length && result.report.gaps === result.report.errors.length) result = check(boot.flow, boot.skill, true, options);
     report = result.report;
     checked = performance.now();
-    if (!report.errors.length) model = pageModel(parseFlow(text), text, boot.title, boot.name, example, result.anchors, draftGaps(report));
+    // the places of ref= labels: the skill folder's, else the ones that render found for the page
+    if (!report.errors.length) model = pageModel(parseFlow(text), text, boot.title, boot.name, example, result.anchors ?? empty.anchors, draftGaps(report));
   } catch (error) {
     console.warn("skillflow editor:", error);
     report = {errors: [[null, `the check stopped: ${error.message}`, "this is a defect in SkillFlow, not in the flow; the last valid graph stays"]], todos: [], warnings: [], draft: false};
@@ -158,7 +165,8 @@ function draw(model, text) {
   const before = state.good?.model, started = performance.now();
   state.good = {model, text};
   // the viewer writes into its model: it gets a copy, and the editor's own stays as render.mjs built it. An edit page is one copy for its comments.
-  window.skillflow.boot({...structuredClone(model), edit: true, copy: empty.copy}, host);
+  // In the sandbox, the comments wait while the text is not the page's: a saved page holds the page's text
+  window.skillflow.boot({...structuredClone(model), edit: true, copy: empty.copy, paused: sandbox && text !== original}, host);
   const {added, changed} = before ? changes(before, model) : {added: [], changed: []};
   const card = (id) => document.querySelector(`.canvas .node[data-id="${id}"]`);
   for (const id of added) card(id)?.classList.add("sfx-new");
@@ -415,6 +423,14 @@ function offline(stopped) {
   showSync();
 }
 
+/** Reset of the sandbox: the page's text again, as a new edit of this visit, so the history bar goes back to the edits. */
+function reset() {
+  if (code.area.value === original) return toast("The text is the page's text");
+  replaceText(original);
+  run();
+  toast("The text of the page is back. The history bar goes back to your edits.");
+}
+
 /** The download of the flow: the browser saves a copy, which the page cannot see, so the text still counts as unsaved. */
 function downloadFlow() {
   download(boot.name, toDisk(code.area.value, state.sync.ending), "text/plain");
@@ -449,6 +465,7 @@ showSpaces(kept("skillflow-spaces", "off"), false);
 $("save").addEventListener("click", save);
 $("link").addEventListener("click", link);
 $("dl-flow").addEventListener("click", downloadFlow);
+$("reset").addEventListener("click", reset);
 
 document.addEventListener("keydown", (event) => {
   const command = event.metaKey || event.ctrlKey;
@@ -462,12 +479,18 @@ document.addEventListener("keydown", (event) => {
 window.addEventListener("beforeunload", (event) => { if (isDirty(state.sync, code.area.value)) event.preventDefault(); });
 
 // ---------- start ----------
-let events = null; // the server's stream of file changes; null in an offline page and after the person links a file
+let events = null; // the server's stream of file changes; null in the sandbox of a rendered page and after the person links a file
 code.area.setAttribute("aria-label", `Text of ${boot.name}`);
 foldProblems((() => { try { return localStorage.getItem("skillflow-problems") === "shut"; } catch { return false; } })(), false);
-code.setText(toEditor(boot.files[boot.flow]));
+code.setText(original);
 code.area.setSelectionRange(0, 0);
 run();
+// the sandbox starts on Edit: the person asked for the editor
+if (sandbox) {
+  $("reset").hidden = false;
+  $("save").dataset.tip = "Write the text to a flow file that you pick (Ctrl+S or ⌘S). The page itself does not change";
+  state.ui.edit();
+}
 if (inView()) code.area.focus({preventScroll: true});
 if (boot.server) {
   events = new EventSource("events");

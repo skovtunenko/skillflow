@@ -11,7 +11,9 @@
   }
   function showScn(id) {
     var st = pbody.scrollTop, top = cur().kind === 'scenario', lit = Array.prototype.slice.call(svg.querySelectorAll('.e.on'));
-    if (top) renderPanel(); paint();
+    // a card panel tells whether the run passes the card: it changes with the run too
+    if (top || cur().kind === 'node') { renderPanel(); pbody.scrollTop = st; }
+    paint();
     Array.prototype.forEach.call(svg.querySelectorAll('.e.on'), function (p) {
       if (lit.indexOf(p) >= 0) return;
       p.classList.remove('flash'); void p.getBoundingClientRect(); p.classList.add('flash');  // a removed class and a reflow restart the animation
@@ -77,9 +79,9 @@
     return add(el('div', 'scroute off'), el('p', null, 'This run skips this card.' + (list.length ? ' It takes: ' + list.join(', ') + '.' : '')),
       button('btn primary', [glyph('route'), 'Run through this card'], function () {
         var was = withPick(), before = run.cards;
-        state.scn = picks; showScn(); renderPanel();
+        state.scn = picks; showScn();
         var r = scenarioRun();
-        toast('Run changed: ' + before + ' → ' + plural(r.cards, 'step') + ', ' + endWord(r), false, ['Undo', function () { state.scn = was; showScn(); renderPanel(); }]);
+        toast('Run changed: ' + before + ' → ' + plural(r.cards, 'step') + ', ' + endWord(r), false, ['Undo', function () { state.scn = was; showScn(); }]);
       }));
   }
   function endWord(r) { var kind = r.stop ? r.stop.kind : 'done'; return kind === 'done' ? 'reaches DONE' : kind === 'stop' ? 'stops on a failure' : 'ends early'; }

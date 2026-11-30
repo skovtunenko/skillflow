@@ -2,14 +2,14 @@
 // It reads only the flow file, its skill folder, and SkillFlow's own folder, and it writes only the flow file.
 import {spawn} from "node:child_process";
 import {randomBytes} from "node:crypto";
-import {realpathSync, watch, writeFileSync} from "node:fs";
+import {realpathSync, watch} from "node:fs";
 import {createServer} from "node:http";
-import {dirname, sep} from "node:path";
+import {dirname} from "node:path";
 import {InvalidKdlError} from "./_vendor/bgotink-kdl/index.js";
 import {resolveTarget} from "./ctl.mjs";
 import {editorPage, places, tree} from "./edit-page.mjs";
 import {readText, real, saveFlow} from "./flow-file.mjs";
-import {InputError, load, READ_LIMIT, reason} from "./validate.mjs";
+import {load, READ_LIMIT, reason} from "./validate.mjs";
 
 // a save sends the loaded text and the new text, each at most a flow file's size, as JSON
 const BODY_LIMIT = 4 * READ_LIMIT;
@@ -62,7 +62,7 @@ export function startEditor(flow, skill) {
   async function handle(request, response) {
     const path = new URL(request.url, "http://127.0.0.1").pathname;
     const route = path.startsWith(root) ? `${request.method} ${path.slice(root.length)}` : null;
-    if (route === "GET ") return reply(response, 200, "text/html; charset=utf-8", editorPage(flow, skill, true));
+    if (route === "GET ") return reply(response, 200, "text/html; charset=utf-8", editorPage(flow, skill));
     if (route === "GET events") {
       response.writeHead(200, {"content-type": "text/event-stream", "cache-control": "no-store"});
       // the flow and the skill's files as they are now: they may have changed after the page was sent or while it was cut off;
@@ -113,19 +113,11 @@ function openBrowser(url) {
   spawn(command, args, {stdio: "ignore", detached: true}).on("error", () => {}).unref();
 }
 
-/** `edit SKILL`: serve the editor until the person stops it; with --offline, write one offline page and return. */
+/** `edit SKILL`: serve the editor until the person stops it. */
 export function runEdit(args) {
   const {flow, skill} = resolveTarget(args.target);
   // a flow that does not parse is what the editor is for; a file that cannot be read is an input error
   try { load(flow); } catch (error) { if (!(error instanceof InvalidKdlError)) throw error; }
-  if (args.offline !== undefined) {
-    const page = real(args.offline);
-    // the page holds a copy of the skill's files: inside the skill folder it would ship with the skill
-    if (page === real(flow) || (skill && page.startsWith(real(skill) + sep))) throw new InputError(`${args.offline}: the page must be outside the flow file and the skill folder`);
-    try { writeFileSync(page, editorPage(flow, skill, false)); } catch (error) { throw new InputError(`${args.offline}: cannot write: ${reason(error)}`); }
-    console.log(`offline editor of ${flow} -> ${args.offline}\n  next: open the page in a browser; it saves through the browser, to a file you link or as a download`);
-    return 0;
-  }
   return startEditor(flow, skill).then(({url, close}) => {
     console.log(`editing ${flow}\n  ${url}\n  Save in the page writes ${flow}; Ctrl+C here stops the editor`);
     if (process.stdout.isTTY) openBrowser(url);

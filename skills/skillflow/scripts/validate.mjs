@@ -259,8 +259,11 @@ export function syntaxErrors(report, error) {
   }
 }
 
-/** Validate one flow file. Returns {report, stats}; stats is null when the file does not parse. */
-export function check(flowPath, skillDir, draft = false) {
+/**
+ * Validate one flow file. Returns {report, stats}; stats is null when the file does not parse.
+ * `skillChecks: false` with no skill folder: the links to the skill (`file=` targets, `ref=` labels, `skill-version`, `skill=`) are out of reach on purpose, and give no problem.
+ */
+export function check(flowPath, skillDir, draft = false, {skillChecks = true} = {}) {
   const report = new Report(flowPath, draft);
   let text, doc;
   try {
@@ -297,6 +300,7 @@ export function check(flowPath, skillDir, draft = false) {
     if (by !== "code") report.error(line, "`file=` is only for code steps", "name reference files in the step's prose");
     else if (isAbsolute(target) || target.split("/").includes("..")) report.error(line, `\`file=${target}\` must be a path inside the skill folder`, 'e.g. file="scripts/collect.sh"');
     else if (skillDir === null) {
+      if (!skillChecks) return;
       if (!missingSkill.length) report.gap(line, "cannot check `file=` paths without the target skill folder", SKILL_HINT);
       missingSkill.push(line);
       report.noSkill = true; // the `next:` line names --skill and skill=, not --draft
@@ -485,7 +489,7 @@ export function check(flowPath, skillDir, draft = false) {
 
   const nodes = doc.nodes;
   stats.versions = {skill: headerProp(doc, "skill-version"), skillflow: headerProp(doc, "skillflow-version"), installed: installedVersion()};
-  const head = checkHeader(report, nodes, skillDir, flowPath, stats.versions.installed);
+  const head = checkHeader(report, nodes, skillDir, flowPath, stats.versions.installed, skillChecks);
   const inputs = new Set(), results = [], origins = new Map(); // origins: data name -> the line that names it first
   nodes.forEach((node, index) => {
     if (node.getName() === "skillflow" && index > 0) {
@@ -549,7 +553,7 @@ export function check(flowPath, skillDir, draft = false) {
   for (const [item, [line, kind]] of written) if (!described.has(item) && !declared.has(item)) report.warn(line, `${kind} \`${item}\` has no description`, `say what it is where it first appears: ${kind} ${item} "…"`);
   // a ref is checked against the skill only when the skill folder is known
   const anchors = skillDir === null ? null : findAnchors(skillDir, [...refs.values()].map(([ref]) => ref));
-  if (!anchors && refs.size) report.warn([...refs.values()][0][1], "cannot check `ref=` labels without the target skill folder", SKILL_HINT);
+  if (!anchors && refs.size && skillChecks) report.warn([...refs.values()][0][1], "cannot check `ref=` labels without the target skill folder", SKILL_HINT);
   for (const [ref, line] of refs.values()) if (anchors && !anchors[ref].length)
     report.warn(line, `ref "${ref}" has no defining place in the skill`, "write the label as the skill writes it at a heading, a first table cell, a list item, or a bold label; or remove the ref");
   stats.refs = refs.size;
@@ -573,7 +577,7 @@ export function check(flowPath, skillDir, draft = false) {
  * The first line: `skillflow 1.0`, its `skill-version` against the skill's version, its `skillflow-version` against
  * the `installed` SkillFlow, and the folder that `skill=` names. Returns the `skillflow` node or null.
  */
-function checkHeader(report, nodes, skillDir, flowPath, installed) {
+function checkHeader(report, nodes, skillDir, flowPath, installed, skillChecks) {
   const head = nodes[0]?.getName() === "skillflow" ? nodes[0] : null;
   const first = head && head.entries.filter((entry) => !entry.name);
   if (!head) report.error(1, "the file must start with `skillflow 1.0`", "first line: skillflow 1.0");
@@ -584,14 +588,14 @@ function checkHeader(report, nodes, skillDir, flowPath, installed) {
     for (const [key, value, example] of [["skill-version", stamp, "0.2"], ["skillflow-version", checked, installed ?? "2026.11.16.1"], ["skill", named, "../my-skill"]])
       if (value != null && typeof value !== "string") report.error(line, `\`${key}\` must be a quoted string`, `skillflow 1.0 ${key}="${example}"`);
     const current = skillDir === null ? null : skillVersion(join(skillDir, "SKILL.md"));
-    if (typeof stamp === "string" && skillDir === null) report.warn(line, `cannot compare skill-version ${stamp} with the skill without the target skill folder`, SKILL_HINT);
+    if (typeof stamp === "string" && skillDir === null) { if (skillChecks) report.warn(line, `cannot compare skill-version ${stamp} with the skill without the target skill folder`, SKILL_HINT); }
     else if (typeof stamp === "string" && current !== null && current !== stamp) report.warn(line, `the flow was synced with skill version ${stamp}, but SKILL.md says ${current}`, "run check mode, then sync and update skill-version");
     // a draft has not passed reverse or sync yet, which write the stamp
     else if (stamp == null && current !== null && !report.draft) report.warn(line, `the flow has no skill-version, but SKILL.md says ${current}`, "run check mode, then sync, which writes skill-version");
     if (typeof checked === "string" && installed !== null && compareVersions(checked, installed) === 1)
       report.warn(line, `the flow was checked with SkillFlow ${checked}, newer than the installed SkillFlow ${installed}`, `update SkillFlow to ${checked} or later: an older one may not know the rules this flow follows`);
     // --skill overrides skill=: a folder found another way makes a wrong skill= no error
-    if (typeof named === "string" && skillDir === null && !isFile(join(skillAt(flowPath, named), "SKILL.md")))
+    if (typeof named === "string" && skillDir === null && skillChecks && !isFile(join(skillAt(flowPath, named), "SKILL.md")))
       report.error(line, `skill="${named}" names no folder with SKILL.md: ${skillAt(flowPath, named)}`, "write the path from the flow file to the target skill folder, or pass --skill <dir>");
   }
   return head;

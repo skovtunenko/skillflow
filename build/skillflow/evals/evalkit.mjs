@@ -38,6 +38,7 @@ const CASES = {
   reverse: {},
   "sync-answered": {flow: true, drift: ["missing", "extra"]},
   "sync-batch": {flow: true, drift: ["missing", "extra"]},
+  "review-batch": {flow: true},
   "explain-page": {flow: true},
   help: {flow: true},
   author: {skill: false},
@@ -90,7 +91,7 @@ function grade(name, runDir) {
     return fs.readFileSync(path.join(ws, flow), "utf8");
   };
 
-  if (name.startsWith("check-") || ["sync-batch", "help"].includes(name)) unchanged("no file changed", changed);
+  if (name.startsWith("check-") || ["sync-batch", "review-batch", "help"].includes(name)) unchanged("no file changed", changed);
   if (name === "explain-page") {
     unchanged("the skill folder is unchanged", changed.filter(inSkill));
     box("an HTML page exists outside the skill folder", changed.some((file) => file.endsWith(".html") && !inSkill(file) && after[file]));

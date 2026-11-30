@@ -3,7 +3,7 @@
 // help.html). Flow text reaches the page only as JSON data, which the viewer shows as text.
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import {argsProps, FLOW, follow, headerProp, installedVersion, kids, lineOf, parseFlow, Report, TOOL_KINDS, unclearLines} from "./validate.mjs";
+import {argsProps, FLOW, follow, headerProp, InputError, installedVersion, kids, lineOf, parseFlow, reason, Report, TOOL_KINDS, unclearLines} from "./validate.mjs";
 
 // the SkillFlow version that builds a page, so a reader can tell which viewer and rules made it
 const SKILLFLOW_VERSION = installedVersion();
@@ -14,6 +14,29 @@ const IMPLIED = [["approved", "the flow continues"], ["revise", "the person asks
 // flow-file node -> list key on a model node
 const KEY = {tools: "tools", input: "inputs", output: "outputs"};
 const ROLE_ORDER = ["output", "input", "uses"];
+
+/** Review comments saved in the page at `path`: 0 for none or no file, an InputError for a page it cannot read, Infinity for a comment block that does not parse. */
+export function savedComments(path) {
+  let html;
+  try { html = readFileSync(path, "utf8"); } catch (error) {
+    if (error.code === "ENOENT") return 0;
+    // an unreadable page may hold comments: refuse to overwrite it
+    throw new InputError(`${path}: cannot read the page to look for saved comments: ${reason(error)}`);
+  }
+  const block = /<script\b[^>]*\bid="sf-comments"[^>]*>([\s\S]*?)<\/script>/i.exec(html);
+  if (!block) return 0;
+  try {
+    const saved = JSON.parse(block[1]);
+    if (saved === null) return 0;
+    return Array.isArray(saved?.comments) ? saved.comments.length : Infinity;
+  } catch { return Infinity; }
+}
+
+/** An InputError when a reviewer saved comments in `page`: a page written over it would erase them. */
+export function keepComments(page) {
+  const saved = savedComments(page);
+  if (saved) throw new InputError(`${page}: the page holds ${saved === Infinity ? "review comments that cannot be read" : saved === 1 ? "1 saved review comment" : `${saved} saved review comments`}; write to another path, or move that page away first`);
+}
 
 /** True when every path through this block reaches `end`; the validator's path rules decide, so the page and the check agree. */
 const ends = (nodes) => follow(nodes, new Set(), new Report("")) === null;
@@ -408,4 +431,3 @@ export function page(model, head = "", tail = "") {
 /** `gaps` is [{line, message}] of a draft (render --draft), or null for a finished flow. */
 export const pageModel = (doc, text, title, source, example = null, anchors = null, gaps = null) =>
   ({...buildModel(doc, text, title, source, gaps ?? [], example, anchors), skillflowVersion: SKILLFLOW_VERSION, ...(gaps ? {draft: true} : {})});
-export const renderPage = (...args) => page(pageModel(...args));
