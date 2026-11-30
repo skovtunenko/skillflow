@@ -1,4 +1,4 @@
-// `edit`: the local editor server, its save and conflict rules, the change events, and the offline page.
+// `edit`: the local editor server, its save and conflict rules, the change events, and the removed offline page.
 import assert from "node:assert/strict";
 import {spawn, spawnSync} from "node:child_process";
 import fs from "node:fs";
@@ -190,19 +190,11 @@ test("the event stream tells of a change to the flow file, of a change in the sk
   } finally { await close(); }
 });
 
-test("edit --offline writes one page outside the skill folder and starts no server", () => {
-  const {dir, skill, flow} = skillWith(), page = path.join(dir, "editor.html");
+test("edit has no --offline flag and writes no page", () => {
+  const {dir, flow} = skillWith(), page = path.join(dir, "editor.html");
   const run = (...args) => spawnSync("node", [CLI, "edit", ...args], {encoding: "utf8", cwd: dir});
-  const ok = run(flow, "--offline", page);
-  assert.deepEqual([ok.status, ok.stderr], [0, ""]);
-  assert.match(ok.stdout, /^offline editor of demo\/flow\.kdl -> .*editor\.html\n {2}next: open the page in a browser/);
-  const html = fs.readFileSync(page, "utf8");
-  assert.equal(JSON.parse(/id="sf-editor">([\s\S]*?)<\/script>/.exec(html)[1]).server, false);
-  assert.doesNotMatch(html, /\{\{\w+\}\}/, "every part of the template is filled");
-  const inside = run("demo", "--offline", path.join(skill, "editor.html"));
-  assert.deepEqual([inside.status, inside.stderr.split("\n")[0]], [2, `error: ${path.join(skill, "editor.html")}: the page must be outside the flow file and the skill folder`]);
-  assert.equal(run("demo", "--offline", flow).status, 2);
-  assert.equal(fs.readFileSync(flow, "utf8"), FLOW);
+  const offline = run(flow, "--offline", page);
+  assert.deepEqual([offline.status, offline.stderr.split("\n")[0], fs.existsSync(page)], [2, "error: unknown flag --offline for edit; valid flags: none", false]);
   assert.deepEqual([run("none").status, run("none").stderr.split("\n")[0]], [2, "error: no flow named none; flows here: demo"]);
 });
 

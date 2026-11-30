@@ -231,12 +231,14 @@
   // page draws each valid text anew) reads it too: the address stays only while Help is in view, and Help is built anew at its top.
   readHelpAddress();
   listen(window, 'hashchange', readHelpAddress);
+  // #edit: a rendered page opens in its sandbox editor, as the Playground of the site does
+  if (SANDBOX && location.hash === '#edit') startSandbox();
   var openScn = carry ? false : readScnAddress();
   scnAddressRead = true;
   if (openScn) go({ kind: 'scenario' }, true);
   // an edit page draws an empty flow before its first valid text: the offer of this browser's other comments waits for the flow
   var blankEdit = !!host && !M.flow.length, asked = !!(carry && carry.asked) || !blankEdit;
-  if (extra.length && !(carry && carry.asked) && !blankEdit) showDialog('extra');
+  if (extra.length && !(carry && carry.asked) && !blankEdit && !M.paused) showDialog('extra');
 
   // ---------- the edit page: what the editor may ask of the viewer ----------
   // ring: mark the card whose lines hold `line` and bring it into view; edit: show the Source view in Edit mode
@@ -267,7 +269,7 @@
     return { scale: viewport.clientWidth ? state.scale : 0, left: viewport.scrollLeft, top: viewport.scrollTop, moved: state.moved, levelDown: maxDepth - state.level, override: override, hidden: state.hidden,
       failPaths: state.failPaths, selected: selected, sheet: panel.classList.contains('open'),
       asked: asked, view: state.view, split: state.split, dir: state.dir, order: state.order, ratio: state.ratio, srcMode: state.srcMode, panelShut: !!state.panelShut,
-      comments: comments, rev: rev, updatedAt: updatedAt, savedRev: savedRev, savedAt: savedAt, extra: extra, copyId: copyId, fileVersion: fileVersion, saveHandle: saveHandle, pendingSave: pendingSave, autosaving: autosaving, downloaded: downloaded,
+      comments: comments, rev: rev, updatedAt: updatedAt, savedRev: savedRev, savedAt: savedAt, extra: extra, copyId: copyId, freshKey: freshKey, pristine: PRISTINE, fileVersion: fileVersion, saveHandle: saveHandle, pendingSave: pendingSave, autosaving: autosaving, downloaded: downloaded,
       draft: footDraft() || carriedDraft };
   }
   function dispose() {

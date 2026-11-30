@@ -521,7 +521,7 @@ footer a{margin-left:auto;color:var(--muted)}
 <nav class="tray pages" aria-label="Pages">
 <a class="tb" href="https://github.com/skovtunenko/skillflow" rel="noreferrer" aria-label="GitHub repository"><svg class="g fill" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span class="lbl-t">GitHub</span></a>
 </nav>
-<a class="primary" href="play/" target="_blank" rel="noopener">Playground<svg class="g go" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 8 8M11.5 9.5v4h-9v-9h4"/></svg><span class="sr"> (opens in a new tab)</span></a>
+<a class="primary" href="play/#edit" target="_blank" rel="noopener">Playground<svg class="g go" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 8 8M11.5 9.5v4h-9v-9h4"/></svg><span class="sr"> (opens in a new tab)</span></a>
 </div>
 </div></header>
 
@@ -608,6 +608,7 @@ Load the style-guide skill. Group the changes by type: features first, then fixe
 <li><code>skillflow check</code><span class="mu">to know whether the skill still matches its flow</span><span class="mt"><b>truth</b>none: it compares the two</span><span class="mt"><b>gives</b>a report; no file changes</span></li>
 <li><code>skillflow sync</code><span class="mu">to bring the flow and the skill back in line, after check</span><span class="mt"><b>truth</b>for each difference, the side you choose</span><span class="mt"><b>gives</b>edits to the flow or to the skill</span></li>
 <li><code>skillflow explain</code><span class="mu">the flow explained, shown as a page, or two versions compared</span><span class="mt"><b>truth</b>the flow file</span><span class="mt"><b>gives</b>an explanation, a page, or a comparison</span></li>
+<li><code>skillflow review</code><span class="mu">to act on the comments that a reviewer left on a flow page</span><span class="mt"><b>truth</b>the reviewer's comments</span><span class="mt"><b>gives</b>edits to the flow or to the skill, for the rows you choose</span></li>
 <li><code>skillflow help</code><span class="mu">how to use SkillFlow, or how to write a flow</span><span class="mt"><b>gives</b>an answer about SkillFlow</span></li>
 </ol></div>
 <div class="way code">
@@ -617,7 +618,6 @@ Load the style-guide skill. Group the changes by type: features first, then fixe
 <li><code>page</code><span class="mu">formats and validates the flow, then writes its HTML page</span></li>
 <li><code>lint</code><span class="mu">checks the format and validates the flow; writes nothing</span></li>
 <li><code>edit</code><span class="mu">serves an editor on your computer; the graph follows the text</span></li>
-<li><code>edit --offline</code><span class="mu">writes the editor as one page, like the <a href="play/">Playground</a></span></li>
 </ol>
 <div class="term" role="group" aria-label="Real output of skillflowctl lint"><div class="term-h" aria-hidden="true"><i></i><i></i><i></i><span>terminal</span></div><pre tabindex="0" aria-label="Output of skillflowctl lint"><code><span class="p">$ </span>skillflowctl lint release-notes.kdl
 <span class="ok"><!--lint-release-notes--></span></code></pre></div>
@@ -673,9 +673,9 @@ cp -R skillflow/<wbr>skills/<wbr>skillflow <span class="nw">&lt;skills-folder&gt
 <div class="pgbar">
 <span class="file"><svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5"/></svg>skillflow/flow.kdl</span>
 <nav class="chap" aria-label="Open a section of Help in the playground"><span class="chl"><svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5c2-1 4-1 6 .5 2-1.5 4-1.5 6-.5v9c-2-1-4-1-6 .5-2-1.5-4-1.5-6-.5zM8 4v9"/></svg>Learn</span><!--help-chapters--></nav>
-<a class="primary newtab" href="play/" target="_blank" rel="noopener">Open in a new tab<svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 8 8M11.5 9.5v4h-9v-9h4"/></svg></a>
+<a class="primary newtab" href="play/#edit" target="_blank" rel="noopener">Open in a new tab<svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 8 8M11.5 9.5v4h-9v-9h4"/></svg></a>
 </div>
-<iframe src="play/" title="SkillFlow playground: the flow of SkillFlow in the editor" loading="lazy"></iframe>
+<iframe src="play/#edit" title="SkillFlow playground: the flow of SkillFlow in the editor" loading="lazy"></iframe>
 </div>
 </div></section>
 

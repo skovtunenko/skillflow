@@ -45,13 +45,14 @@
   onBody(toastEl);
   // the Scenario summary is rebuilt on each pick, so a persistent status node announces the new run
   var scnLive = el('div', 'vh'); scnLive.setAttribute('role', 'status'); onBody(scnLive);
+  // bad: true for an error, 'info' for a note that is neither a success nor an error (no check mark)
   // action: [label, function], one button such as Undo; the toast then stays until it is dismissed or the next toast replaces it (WCAG 2.2.1)
   var toastMs = 4000;  // the plain toast time; toast() sets it again for each toast
   function toast(text, bad, action) {
     keepFocus();
-    toastEl.replaceChildren(glyph(bad ? 'fail' : 'check'), el('span', null, text));
+    toastEl.replaceChildren(glyph(bad === 'info' ? 'info' : bad ? 'fail' : 'check'), el('span', null, text));
     if (action) toastEl.append(button('tbtn', action[0], function () { hideToast(); action[1](); }), button('tbtn', glyph('close'), hideToast, 'Dismiss'));
-    toastEl.classList.toggle('bad', !!bad); toastEl.classList.add('on');
+    toastEl.classList.toggle('bad', bad === true); toastEl.classList.add('on');
     // 4 s is time to read a short note; an error stays twice as long, as the reader must take in what went wrong; 0: a toast with an action stays
     toastMs = action ? 0 : bad ? 8000 : 4000; armToast();
   }

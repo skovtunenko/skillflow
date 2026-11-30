@@ -14,8 +14,12 @@
   function listen(target, type, fn, opts) { target.addEventListener(type, fn, opts === true ? { capture: true, signal: life.signal } : Object.assign({ signal: life.signal }, opts)); }
   function onBody(node, before) { pageParts.push(node); document.body.insertBefore(node, before || null); return node; }
   function sized(fn) { var o = new ResizeObserver(fn); sizers.push(o); return o; }
-  // the page as rendered, before the viewer draws into it: Save writes a copy of it with the comments embedded; an edit page saves the page its editor gives
-  var PRISTINE = host ? null : document.documentElement.cloneNode(true);
+  // the page as rendered, before the viewer draws into it: Save writes a copy of it with the comments embedded. The first viewer takes it,
+  // and each next one in this page gets it (a rendered page with its sandbox editor open). EXPORTS: the editor server's page saves the page its editor gives
+  var PRISTINE = carry ? carry.pristine : host ? null : document.documentElement.cloneNode(true), EXPORTS = !!(host && host.page);
+  // M.paused: the sandbox editor draws another text than the page's. The saved page holds the page's text, so a new comment waits for it;
+  // the comments that the page has keep their place in that text, so they can still change or go
+  var PAUSED = 'New comments wait while the text differs from the page. Reset in the editor to add one.';
   var EXEC = { llm: 'LLM', code: 'code', human: 'human' };
   var NODE_W = 256, END_W = 216, FAIL_W = 236, PHASE_W = 256, GAP_Y = 32, GAP_X = sfGeom.GAP_X, PAD = 16, HEAD = 36, INNER_TOP = 60,
     FORK = 16, STACK = 4, FOLD_W = 220, JOIN = 24, MARGIN = 40, MIN_SCALE = 0.2, MAX_SCALE = 2, READABLE = 0.6, LOD_PHASE = 0.32, TOP = 48;  // TOP: screen px kept free under the floating toolbar

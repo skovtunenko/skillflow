@@ -388,6 +388,10 @@ svg.edges .e.lit{stroke:var(--accent);stroke-width:2.25}svg.edges .ah.lit{fill:v
 /* review comments */
 .rvx{flex:none;white-space:nowrap}.rvx .n{font-variant-numeric:tabular-nums;color:var(--muted);background:var(--surface-2);border-radius:999px;padding:0 6px}
 .rvx[aria-disabled=true]{cursor:default;opacity:.55}.rvx[aria-disabled=true]:hover{border-color:var(--line-2)}
+/* with comments, Review is marked: the reader sees at once that the page holds a review to send */
+.rvx:not([aria-disabled=true]){background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}.rvx:not([aria-disabled=true]) .g{color:var(--accent)}
+.rvx:not([aria-disabled=true]) .n{background:var(--accent-fill);color:var(--accent-ink);font-weight:600}
+@media (hover:hover){.rvx:not([aria-disabled=true]):hover{background:color-mix(in srgb,var(--accent) 18%,var(--surface))}}
 .cbadge{position:absolute;transform:translate(-55%,-55%);min-width:22px;height:22px;display:grid;place-items:center;padding:0 5px;font:700 var(--fs-11)/1 var(--sans);font-variant-numeric:tabular-nums;color:var(--accent-ink);background:var(--accent-fill);border:2px solid var(--surface);border-radius:11px 11px 11px 3px;box-shadow:var(--shadow-1);pointer-events:none}
 /* the panel's comments: a plain list under a quiet heading; the composer sits in the panel's foot */
 .grp.rvgrp{margin-top:20px;padding-top:12px;border-top:1px solid var(--line)}
@@ -895,12 +899,13 @@ svg.edges.scn .e.on.flash{animation:scflash .9s ease-out}
 .crumb:nth-last-of-type(n+3),.crumb:nth-last-of-type(n+3)+.sep{display:none}
 }
 @media (max-width:760px){
-.vsource .code{--gut:calc(22px + var(--nw,4ch) + 4px)}
-.vsource .sl{padding-left:22px}
+.vsource .code{--gut:calc(22px + var(--nw,4ch) + 12px)}
+/* the fold toggle fills a 24px gap between the number and the code: a 24px touch target that covers neither */
+.vsource .sl{padding-left:22px;column-gap:24px}
 .vsource button.sn{margin-left:-22px;padding-left:22px}
 .vsource button.sn::before{left:3px}
 .cpin{left:2px;min-width:18px;padding:0 2px}.cpin:not(.in) .n{display:none}
-.vsource .fold{left:calc(22px + var(--nw,4ch) - 2px);width:10px}
+.vsource .fold{left:calc(22px + var(--nw,4ch));width:24px;min-height:24px}
 .snote,.pickbar{margin:4px 8px 10px 30px}
 }
 .node.k-start.io{border-radius:16px;background:var(--surface);border:1.5px dotted var(--line-2)}.node.k-start.io .nh{padding:5px 10px}
@@ -925,14 +930,14 @@ main.main,.view,.stage,.viewport,.srchead{position:static;overflow:visible}
 .main[data-split=cols]{grid-template-columns:calc(var(--ratio,55%) - var(--dw) / 2) var(--dw) minmax(0,1fr)}
 .main[data-split=rows]{grid-template-rows:calc(var(--ratio,55%) - var(--dw) / 2) var(--dw) minmax(0,1fr)}
 .main[data-order=sg]>.vsource{order:1}.main[data-order=sg]>.vdivide{order:2}.main[data-order=sg]>.vgraph{order:3}
-/* the divider's buttons stay in view, a little off the middle, where the grip is */
-/* the divider's buttons float over the views only while the pointer is on the divider or on them, or one of them has focus: at rest they covered the top of the next view.
+/* the divider's buttons float over the views only while the pointer is on the divider or on them, or one of them has the keyboard focus: at rest they covered the top of the next view.
+   A click gives a button the focus but not the keyboard focus, so the buttons go with the pointer; on a touch screen, with no pointer to follow, any focus keeps them.
    z-index 5: above the route of stages (3) and the sticky scenario summary (4) of the next view, which cut off their lower half. The Layout picker swaps and turns too. A short wait before they show lets a pointer cross the divider without a flash; a longer one before they hide lets it reach them */
 .dtools{position:absolute;z-index:5;display:flex;gap:4px;padding:3px;border:1px solid var(--line-2);border-radius:9px;background:var(--surface);box-shadow:var(--shadow-2);
   opacity:0;visibility:hidden;transition:opacity .12s ease .25s,visibility 0s linear .37s}
-.vdivide:hover+.dtools,.dtools:hover,.dtools:focus-within{opacity:1;visibility:visible;transition:opacity .12s ease .1s,visibility 0s linear .1s}
+.vdivide:hover+.dtools,.dtools:hover,.dtools:has(:focus-visible){opacity:1;visibility:visible;transition:opacity .12s ease .1s,visibility 0s linear .1s}
 .vdivide:focus-visible+.dtools{opacity:1;visibility:visible;transition:none}
-@media (hover:none){.vdivide:focus+.dtools{opacity:1;visibility:visible;transition:none}}
+@media (hover:none){.vdivide:focus+.dtools,.dtools:focus-within{opacity:1;visibility:visible;transition:none}}
 .main.dragging>.dtools{opacity:0;visibility:hidden;transition:none}
 .dtools[hidden]{display:none}
 .dtools .icon-btn{width:26px;height:26px}

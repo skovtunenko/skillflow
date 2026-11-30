@@ -232,6 +232,29 @@ test("the place of the cursor selects what fits: a node of the parent, a propert
   for (const node of Object.keys(PROPS)) for (const item of candidates({kind: "prop", node, keys: []}, "", GRAMMAR, tokenize)) assert.ok(item.hint && item.insert.startsWith(item.label), `property ${item.label} of ${node}`);
 });
 
+test("the list leaves out what the file or the block has already, and what cannot go at the place", () => {
+  const nodes = (text) => { const place = context(text, text.length, tokenize); return candidates(place, text, GRAMMAR, tokenize).map((item) => item.label); };
+  const flow = ["phase", "step", "decide", "gate"];
+  // the top level: skillflow 1.0 first and once, context right after it and once, the flow after them, no top-level end
+  assert.deepEqual(nodes(""), ["skillflow"], "an empty file starts with skillflow 1.0");
+  assert.deepEqual(nodes("skillflow 1.0\n\n"), ["context", ...flow], "context right after the first line");
+  assert.deepEqual(at('"no file changes without consent"\n}', "\n\n").labels, flow, "after context: neither skillflow nor context again");
+  assert.deepEqual(at("skillflow 1.0", "\n").labels, [], "nothing goes between skillflow 1.0 and context");
+  assert.deepEqual(nodes("phase p {\n}\n"), flow, "skillflow 1.0 and context go only at the start");
+  assert.deepEqual(nodes("skillflow 1.0\n/-context {\n}\n"), ["context", ...flow], "a context that /- comments out does not count");
+  assert.deepEqual(at('end "the report is ready"', "\n").labels, [], "a node after end never runs");
+  // a block: one catch and one tools line in a step; end only where nothing follows it in its block
+  assert.deepEqual(at('output files "the changed files"', "\n\t").labels, ["input", "output"], "the step has tools and a catch already");
+  assert.ok(!at("when no {", "\n\t\t").labels.includes("end"), "end before the step of the block cuts it");
+  assert.ok(at('"Review the files and write the report."', "\n\t\t").labels.includes("end"), "end as the last node of a when");
+  // names: an outcome once per node; a result of the flow, from context, once per node
+  assert.deepEqual(at("public API?\" by=llm {", "\n\twhen ").labels, [], "yes and no are taken");
+  assert.deepEqual(at("gate approve", ' {\n\t\t\t\twhen rejected "stop"\n\t\t\t\twhen ').labels, ["approved", "revise"], "rejected is taken");
+  assert.deepEqual(at("tools git rg", "\n\toutput ").labels, ["report"], "the named result of the flow");
+  assert.deepEqual(at("tools git rg", "\n\toutput report \"the report\"\n\toutput ").labels, [], "the node writes it already");
+  assert.deepEqual(at('"the review report"', "\n\toutput ").labels, [], "context names its results itself");
+});
+
 test("rank puts a start match first and keeps letters in order; expand gives a template its indent and its fields", () => {
   const items = ["output", "skillflow", "tools", "input"].map((label) => ({label}));
   assert.deepEqual(rank(items, "o").map((item) => item.label), ["output", "skillflow", "tools"]);

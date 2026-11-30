@@ -2,8 +2,20 @@
   // ---------- source view ----------
   var proseBtn = null, sourceBuilt = false, srcLines = [], srcCode = null, srcHead = null, crumbs = null, cnav = null, navPos = null;
   // ---------- the edit page: Read shows the flow file with its comments, Edit shows the editor ----------
-  var modeSeg = null, modeBtns = [], editBox = null, slideModes = null;
+  // SANDBOX: a rendered page with the editor in its head (scripts/edit-page.mjs sandboxHead). Its Edit starts the editor, which draws the page again as its host
+  var modeSeg = null, modeBtns = [], editBox = null, slideModes = null, SANDBOX = !host && !!document.getElementById('sf-editor'), starting = false;
+  function startSandbox() {
+    if (starting) return;
+    starting = true;
+    import('sf/assets/editor/main.mjs').catch(function (e) { starting = false; toast('The editor did not start: ' + e.message, true); });
+  }
   function setSrcMode(mode, quiet) {
+    if (!host) {
+      if (mode === 'edit') return startSandbox();
+      modeBtns.forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.mode === 'read')); });
+      buildSource(); srcHead.insertBefore(modeSeg, srcHead.firstChild); slideModes();
+      return;
+    }
     // the reader keeps their place: the line at the top of one mode comes to the top of the other
     var line = quiet ? 0 : mode !== 'edit' ? host.topLine() : sourceBuilt ? topLine() : 0;
     state.srcMode = mode;
@@ -22,7 +34,7 @@
   function buildModes() {
     modeSeg = el('div', 'seg srcmode'); modeSeg.setAttribute('role', 'group'); modeSeg.setAttribute('aria-label', 'Source mode');
     pageParts.push(modeSeg);  // in Edit mode it sits in the editor's own bar, outside the app
-    modeBtns = [['read', 'eye', 'Read', 'Read the flow as the graph shows it, and comment on its lines'], ['edit', 'edit', 'Edit', 'Edit the text of the flow file']].map(function (m) {
+    modeBtns = [['read', 'eye', 'Read', 'Read the flow as the graph shows it, and comment on its lines'], ['edit', 'edit', 'Edit', host ? 'Edit the text of the flow file' : 'Try changes to the flow in this tab. The page stays as it is: a reload shows its text again']].map(function (m) {
       var b = tipped(button('opt', [glyph(m[1]), m[2]], function () { if (state.srcMode !== m[0]) setSrcMode(m[0]); }), m[3]);
       b.dataset.mode = m[0]; modeSeg.appendChild(b); return b;
     });
@@ -31,7 +43,7 @@
     setSrcMode(state.srcMode, true);
   }
   function buildSource() {
-    if (host && !modeSeg) buildModes();
+    if ((host || SANDBOX) && !modeSeg) buildModes();
     // the read view is built when the reader first asks for it: while they edit, each new text draws the page again
     if (sourceBuilt || state.srcMode === 'edit') return;
     sourceBuilt = true;
@@ -188,14 +200,18 @@
   }
   // the comment field opens under the selected lines at once; a wider selection moves the same field, so typed words stay
   function paintPick(write) {
+    // on another text than the page's the comments pause: a message, and no field that waits for words
+    // the sandbox's Reset is in the note, so the reader need not go to the editor for it
+    if (pick && M.paused) { pick = null; pickFrom = null; if (host && host.reset) toast('New comments wait while the text differs from the page.', 'info', ['Reset', host.reset]); else toast(PAUSED, 'info'); }
     markPick();
     if (!pick) { if (pickBar) { pickBar.remove(); pickBar = null; } return; }
     if (!pickBar) {
       // the visible label says which lines the comment is about, and is the field's name
       var lbl = el('label'), box = composer('', [], 'Add comment', function (v, tags) {
         var p = pick, label = linesLabel(p.from, p.to), owner = ownerOf(p.from), t = owner ? anchors[owner] : null;
+        var now = new Date().toISOString();
         comments.push({ id: newId(), on: 'lines', from: p.from, to: p.to, quote: quoteAt(p.from, p.to - p.from + 1), anchor: owner,
-          kind: t ? t.kind : '', name: t ? t.name : '', text: t ? t.text : '', intents: tags, words: v, at: new Date().toISOString() });
+          kind: t ? t.kind : '', name: t ? t.name : '', text: t ? t.text : '', intents: tags, words: v, created: now, at: now });
         pick = null; pickFrom = null; paintPick(false);
         notesOpen[p.to] = true;  // the new comment shows under its lines at once
         changed(); cursorTo(p.to, true);

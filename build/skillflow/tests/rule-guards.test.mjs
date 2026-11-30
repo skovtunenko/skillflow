@@ -41,6 +41,14 @@ test("file= without the skill folder is one gap, named once", () => {
   assert.deepEqual(report.errors.map(([line, message]) => `${line} ${message}`), ["2 cannot check `file=` paths without the target skill folder"]);
 });
 
+test("skillChecks: false gives no problem about the links to the skill folder, and keeps the path form of file=", () => {
+  const flow = path.join(tmp, "flow.kdl");
+  fs.writeFileSync(flow, 'skillflow 1.0 skill-version="0.1" skill="../nowhere"\nstep a by=code file="scripts/a.sh"\nstep b by=llm ref="demo"\nstep c by=code file="../c.sh"\n');
+  const all = (report) => [...report.errors, ...report.warnings].map(([line, message]) => `${line} ${message}`);
+  assert.ok(all(check(flow, null).report).length > 1, "the links fail the check by default");
+  assert.deepEqual(all(check(flow, null, false, {skillChecks: false}).report), ["4 `file=../c.sh` must be a path inside the skill folder"]);
+});
+
 test("a file= symlink that leads outside the skill is an error", () => {
   fs.writeFileSync(path.join(tmp, "outside.sh"), "echo hi\n");
   fs.symlinkSync(path.join(tmp, "outside.sh"), path.join(skill, "scripts", "link.sh"));
@@ -91,7 +99,7 @@ test("a file= path that climbs out in the middle is an error", () => {
 });
 
 test("render keeps a page whose comment block parses but holds no comment list", async () => {
-  const {savedComments} = await import(skillUrl("scripts/skillflow.mjs"));
+  const {savedComments} = await import(skillUrl("scripts/render.mjs"));
   const page = path.join(tmp, "page.html");
   for (const [block, expected] of [['{"v":2}', Infinity], ["[]", Infinity], ["null", 0], ['{"comments":[]}', 0], ['{"comments":[{}]}', 1]]) {
     fs.writeFileSync(page, `<script type="application/json" id="sf-comments">${block}</script>`);

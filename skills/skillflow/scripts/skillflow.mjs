@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 // SkillFlow helper. Needs Node.js 22 or later; uses only its built-in modules.
-import {readFileSync, realpathSync, writeFileSync} from "node:fs";
+import {realpathSync, writeFileSync} from "node:fs";
 import {basename, dirname, join, relative, resolve, sep} from "node:path";
 import {parseArgs} from "node:util";
 import {InvalidKdlError} from "./_vendor/bgotink-kdl/index.js";
 import {FormatError, formatFlow} from "./fmt.mjs";
 import {findFlows, flowName, resolveTarget, runMenu, skillOf, suggestCommand} from "./ctl.mjs";
 import {runEdit} from "./edit.mjs";
+import {sandboxHead} from "./edit-page.mjs";
 import {real, replaceFile} from "./flow-file.mjs";
 import {runMap, runRules} from "./folder.mjs";
-import {flowStamp, helpFlows, renderPage} from "./render.mjs";
+import {flowStamp, helpFlows, keepComments, page as htmlPage, pageModel} from "./render.mjs";
 import {check, draftGaps, InputError, isFile, KDL_LINES, load, plural, reason, Report, SKILL_HINT, status, summary, syntaxErrors} from "./validate.mjs";
 
 const HERE = import.meta.dirname;
@@ -38,23 +39,6 @@ function runValidate(args) {
   return report.errors.length ? 1 : 0;
 }
 
-/** Review comments saved in the page at `path`: 0 for none or no file, an InputError for a page it cannot read, Infinity for a comment block that does not parse. */
-export function savedComments(path) {
-  let html;
-  try { html = readFileSync(path, "utf8"); } catch (error) {
-    if (error.code === "ENOENT") return 0;
-    // an unreadable page may hold comments: refuse to overwrite it
-    throw new InputError(`${path}: cannot read the page to look for saved comments: ${reason(error)}`);
-  }
-  const block = /<script\b[^>]*\bid="sf-comments"[^>]*>([\s\S]*?)<\/script>/i.exec(html);
-  if (!block) return 0;
-  try {
-    const saved = JSON.parse(block[1]);
-    if (saved === null) return 0;
-    return Array.isArray(saved?.comments) ? saved.comments.length : Infinity;
-  } catch { return Infinity; }
-}
-
 function runRender(args) {
   const skillDir = resolveSkill(args);
   const title = skillDir ? basename(skillDir) : basename(dirname(real(args.flow)));
@@ -73,8 +57,7 @@ function runRender(args) {
     throw new InputError(`${page}: the page must be outside the flow file and the skill folder; pass -o, e.g. -o ${relative(".", outside) || basename(page)}`);
   }
   // a reviewer saved comments in this page: a new render would erase them
-  const saved = savedComments(page);
-  if (saved) throw new InputError(`${page}: the page holds ${saved === Infinity ? "review comments that cannot be read" : saved === 1 ? "1 saved review comment" : `${saved} saved review comments`}; render to another path, or move that page away first`);
+  keepComments(page);
   const {report, stats, anchors} = check(args.flow, skillDir, args.draft);
   if (report.errors.length) {
     console.log(`${status(report, args.flow)} (fix the errors before rendering)`);
@@ -82,7 +65,9 @@ function runRender(args) {
     return 1;
   }
   const {text, doc} = load(args.flow);
-  const html = renderPage(doc, text, title, basename(args.flow), helpFlows(), anchors, draftGaps(report));
+  const model = pageModel(doc, text, title, basename(args.flow), helpFlows(), anchors, draftGaps(report));
+  // the sandbox: Edit in the page's Source view starts the editor on this text, without the skill folder
+  const html = htmlPage(model, sandboxHead(basename(args.flow), title, text));
   try { writeFileSync(page, html); } catch (error) { throw new InputError(`${page}: cannot write: ${reason(error)}`); }
   console.log(`${status(report, args.flow)} -> ${page}`);
   console.log(summary(stats));
@@ -134,7 +119,7 @@ function runLint(args) {
 const COMMANDS = {
   page: {args: ["target"], flags: ["draft"], run: runPage, about: "for a person: format, validate, and write the page of a flow"},
   lint: {args: ["target"], flags: ["draft"], run: runLint, about: "for a person: check the format and validate a flow; write nothing"},
-  edit: {args: ["target"], flags: ["offline"], run: runEdit, about: "for a person: edit a flow in the browser with a live graph; Save writes the flow file"},
+  edit: {args: ["target"], flags: [], run: runEdit, about: "for a person: edit a flow in the browser with a live graph; Save writes the flow file"},
   validate: {args: ["flow"], flags: ["skill", "draft"], run: runValidate, about: "check a flow file; exit 1 on errors"},
   render: {args: ["flow"], flags: ["output", "skill", "draft"], run: runRender, about: "validate, then write an offline interactive HTML page of the flow"},
   fmt: {args: ["flow"], flags: ["check"], run: runFmt, about: "format a flow file in place: one tab for each level, and the same blank lines in every flow"},
@@ -147,7 +132,6 @@ const FLAG = {
   output: ["-o PAGE", "the page to write, outside the skill folder; default:\nSKILL-VERSION.html next to FLOW, or next to the skill folder\nwhen FLOW is inside it"],
   skill: ["--skill DIR", "the target skill folder; default: skill=\"PATH\" on the first line\nof FLOW, else the folder of FLOW or the one above it, whichever\nholds SKILL.md, else the one matching skill folder in the repo"],
   check: ["--check", "write nothing; exit 1 when the file is not formatted, with the\nfirst line that differs"],
-  offline: ["--offline PAGE", "start no server: write the editor as one offline page, outside\nthe skill folder; it saves through the browser"],
   draft: ["--draft", "accept a sketch: missing executors, questions, prose, and\ndata paths become todo lines, not errors; a run without --draft\nmust pass before check or sync"],
 };
 // the launcher skillflowctl sets SKILLFLOW_PROG, so the text names the command that the person typed
@@ -202,7 +186,7 @@ function parse(argv) {
   let parsed;
   try {
     parsed = parseArgs({args: argv, allowPositionals: true,
-      options: {skill: {type: "string"}, output: {type: "string", short: "o"}, offline: {type: "string"}, draft: {type: "boolean"}, check: {type: "boolean"}, help: {type: "boolean", short: "h"}}});
+      options: {skill: {type: "string"}, output: {type: "string", short: "o"}, draft: {type: "boolean"}, check: {type: "boolean"}, help: {type: "boolean", short: "h"}}});
   } catch (error) {
     // Node's own text tells how to pass a positional that starts with '-'; name the flag and the valid ones instead
     const command = known(argv.find((arg) => !arg.startsWith("-")));

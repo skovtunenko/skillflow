@@ -83,9 +83,9 @@
     showView('graph'); go({ kind: 'review' }, false, true);
   });
   // Save and its status: the status is always on screen, so the reader sees whether the comments are in a file
-  var saveLabel = host ? 'Export review page' : 'Save with comments';
+  var saveLabel = EXPORTS ? 'Export review page' : 'Save with comments';
   var saveBtn = button('btn savebtn', [glyph('save'), add(el('span', 'lbl'), document.createTextNode(saveLabel))], function () { saveHtml(); });
-  saveBtn.dataset.tip = host ? 'Export a page for review: the last valid flow and its comments, in one HTML file. Save flow in the editor writes the flow file' : 'Write this page and its comments to one HTML file';
+  saveBtn.dataset.tip = EXPORTS ? 'Export a page for review: the last valid flow and its comments, in one HTML file. Save flow in the editor writes the flow file' : 'Write this page and its comments to one HTML file';
   var sstat = el('span', 'sstat');
   var saveBox = add(el('div', 'savebox tray'), sstat, saveBtn);
   // theme: auto follows the system; a chosen one is kept in this browser only, as a convenience

@@ -337,7 +337,7 @@
     sec('unclear', 'Unclear', 'ask', M.unclear, function (u) {
       return u.node ? item('ask', title(byId[u.node]), plain(u.text), function () { reveal(u.node); go({ kind: 'node', id: u.node }); }) : item('ask', plain(u.text), null, null, null, true);
     }, M.unclear.length > 0 && M.unclear.length <= 5);
-    if (extra.length) parts.push(add(el('div', 'notice'), glyph('comment'), el('span', null, 'This browser has ' + plural(extra.length, 'other comment') + ' on this flow that this page does not have.'),
+    if (extra.length && !M.paused) parts.push(add(el('div', 'notice'), glyph('comment'), el('span', null, 'This browser has ' + plural(extra.length, 'other comment') + ' on this flow that this page does not have.'),
       button('btn', 'Review', function () { showDialog('extra'); }, 'Review the comments that only this browser has')));
     var rv = el('section', 'sec');
     rv.appendChild(comments.length

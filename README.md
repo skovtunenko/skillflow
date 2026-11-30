@@ -105,6 +105,7 @@ has no flow yet. Each mode is a model run and spends tokens.
 | `check` | the flow and the skill | a report of the differences; no file changes |
 | `sync` | each difference, and the side you choose | edits to the flow or to the skill |
 | `explain` | the flow file | an explanation, an HTML page, or a diff of two versions |
+| `review` | the comments that a flow page exported | edits to the flow or to the skill, for the rows you choose |
 | `help` | — | answers about SkillFlow |
 
 ## Use it without an agent
@@ -117,7 +118,6 @@ without a model and spends no tokens.
 | `skillflowctl lint <skill>` | checks the format and validates the flow; writes nothing |
 | `skillflowctl page <skill>` | formats and validates the flow, then writes its HTML page |
 | `skillflowctl edit <skill>` | opens a local editor in the browser; the graph follows the text |
-| `skillflowctl edit <skill> --offline <page>` | writes the editor as one offline page |
 | `skillflowctl` | in a terminal: a menu of flows and actions |
 
 `<skill>` is a flow file, a folder with one flow file, or a skill name.

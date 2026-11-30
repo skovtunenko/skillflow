@@ -5,7 +5,7 @@
   // file about 4 s after each change while this tab stays open. Without the API, each save downloads a copy.
   // downloaded: the last save handed the file to the browser's download, which the reader can still cancel
   var AUTOSAVE_MS = 4000, saveHandle = carry ? carry.saveHandle : null, saveError = '', downloaded = carry ? carry.downloaded : false, autosaveTimer = null;
-  var saveAction = host ? 'Export review page' : 'Save';
+  var saveAction = EXPORTS ? 'Export review page' : 'Save';
   function dirty() { return rev > savedRev; }
   // state: none (no file yet, nothing to save), warn (changes not in a file), busy, ok, err; the long text goes in the
   // header on wide screens, the short one on phones, and the long one is always the tooltip and the accessible name
@@ -17,7 +17,7 @@
     else if (d && !stored) { state = 'err'; long = 'Not kept: press ' + saveAction; short = 'Not kept'; }
     else if (d) { state = 'warn'; long = savedAt ? 'Unsaved since ' + hhmm(savedAt) : 'Not saved to a file yet'; short = 'Unsaved'; }
     else if (savedAt) { state = 'ok'; long = (downloaded ? 'Downloaded ' : 'Saved ') + hhmm(savedAt); short = hhmm(savedAt); }
-    else { state = 'none'; long = host ? 'Review page not exported yet' : 'Not saved to a file yet'; short = host ? 'Not exported' : 'Not saved'; }
+    else { state = 'none'; long = EXPORTS ? 'Review page not exported yet' : 'Not saved to a file yet'; short = EXPORTS ? 'Not exported' : 'Not saved'; }
     sstat.dataset.state = state;
     sstat.replaceChildren(el('i', 'sdot'), el('span', 'full', long), el('span', 'short', short));
     var tip = downloaded && !d ? 'The browser downloaded the page; check that the file is in your downloads.' : saveHandle ? 'Autosave keeps ' + saveHandle.name + ' current while this tab is open.' : d && savedAt ? 'Press ' + saveAction + ' to save again and resume autosave.' : '';
@@ -33,8 +33,8 @@
   }
   // `<` in the JSON becomes \u003c, so reviewer text cannot close the script element it sits in
   function buildSavedHtml(r, t, id) {
-    // an edit page saves the page of its last valid text, without the editor
-    var copy = host ? new DOMParser().parseFromString(host.page(), 'text/html').documentElement : PRISTINE.cloneNode(true), box = copy.querySelector('#sf-comments');
+    // the edit page of the editor server saves the page of its last valid text, without the editor; a rendered page saves itself
+    var copy = EXPORTS ? new DOMParser().parseFromString(host.page(), 'text/html').documentElement : PRISTINE.cloneNode(true), box = copy.querySelector('#sf-comments');
     if (!box) throw new Error('this page has no comment block; render it again');
     box.textContent = JSON.stringify(envelope(r, t, id)).replace(/</g, '\\u003c');
     return '<!doctype html>\n' + copy.outerHTML + '\n';
@@ -50,7 +50,7 @@
     savedRev = r; savedAt = t; saveError = ''; downloaded = false; persist(); renderSaveStatus();
   }
   // an edit page saves the page of its last valid text: while the editor's text has errors, the saved flow is an older one
-  function behind() { var n = host ? host.errors() : 0; return n ? ' The page holds the last valid flow: the editor\'s text has ' + plural(n, 'error') + ' and is not in it.' : ''; }
+  function behind() { var n = EXPORTS ? host.errors() : 0; return n ? ' The page holds the last valid flow: the editor\'s text has ' + plural(n, 'error') + ' and is not in it.' : ''; }
   function failSave(text) { saveError = text; renderSaveStatus(); toast(text, true); }
   function writeTo(h, html) { return h.createWritable().then(function (w) { return w.write(html).then(function () { return w.close(); }); }); }
   // A write to a newly picked file: a redraw while it is on its way hands it to the next viewer (carryOver), and the viewer that is

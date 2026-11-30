@@ -32,6 +32,7 @@ The flow file is the specification; the skill implements it.
 | `skillflow check` | compares the flow with the skill; changes nothing | ✅ / ❌ / ❓ report with evidence |
 | `skillflow sync` | applies check results; asks which side wins per item | edits to the flow file or the skill |
 | `skillflow explain` | explains the flow; renders it as a page; compares versions | explanation, HTML page, semantic diff |
+| `skillflow review` (or paste **Copy for agent** from a page) | proposes one change per review comment; applies the rows you choose | a table of proposals, then edits to the flow file or the skill |
 | `skillflow help` | this page | — |
 
 After an agent changes a skill that has a flow file, it runs check on its own
@@ -110,7 +111,12 @@ view has two modes.
   it, and on keyboard focus. Escape closes the tooltip.
 - **Suggestions.** The editor shows a list of what fits at the cursor: the
   nodes of the parent, the properties of the node, the values of `by=`, the
-  skill's files for `file=`, and the tool names of the text. A typed word
+  skill's files for `file=`, the tool names of the text, the outcome words
+  that the node has not used, and after `output` in a node the named results
+  of the flow. A node that cannot go at the cursor is not in the list: a
+  second `skillflow`, `context`, `catch`, or `tools`, a node above the first
+  lines, a top-level `end`, an `end` before a node, and a node after `end`.
+  A typed word
   opens the list with its first item selected: Enter or Tab inserts it, and
   Tab then goes from field to field of an inserted node. An empty place
   opens the list with nothing selected: Enter and Tab edit the text, and the
@@ -138,9 +144,19 @@ view has two modes.
 
 When the server stops, the text stays in the page. Then Save writes to a file
 that the person links in the browser's file dialog (Chrome and Edge), or
-downloads the flow (other browsers). `edit <skill> --offline <page.html>`
-writes the same editor as one offline page with no server; the page must be
-outside the skill folder, because it holds a copy of the skill's files.
+downloads the flow (other browsers).
+
+A page that `render` writes holds the same editor as a sandbox, for a reader
+with no Node.js. Edit in its Source view starts the editor on the page's text;
+the address `#edit` starts it at once.
+The page holds no file of the skill folder, so the sandbox does not check
+`file=` targets, `ref=` labels, `skill-version`, or `skill=`. Save flow
+writes to a file that the reader links, or downloads the flow; Reset puts the
+page's text back. The page itself never changes: a reload shows its text
+again, and Save of the page writes it as `render` wrote it, with its
+comments. While the drawn text differs from the page's text, the comments
+wait: the page takes no new comment, but its comments can still be edited,
+resolved, or deleted.
 
 ## Script commands
 
@@ -172,7 +188,7 @@ out (an executor, a question, prose, a sentence, a script, a data path) is a
 `render --draft` then draws the page, with the gaps in its header. Run
 `validate` without `--draft` before check or sync.
 `render` writes one offline interactive HTML page: graph, source with a Copy
-button, and help. A reviewer can open a card or an invariant on the page and
+button, help, and the sandbox editor. A reviewer can open a card or an invariant on the page and
 add, edit, resolve, reopen, or delete comments: a tag (Wrong, Confusing,
 Missing, Simplify, Remove), words, or both. Each comment keeps the UTC times
 when it was added, last changed, and resolved; the page shows them in local
@@ -191,8 +207,8 @@ exactly the comments saved in it, on any computer; comments that only the
 browser keeps are offered, never shown on their own. **Review** in the
 header lists the comments, grouped by place, with an Open / Resolved / All
 switch and a tag filter; its copy button copies one instruction that lists
-each open comment with its node or lines, tags, status, and creation time; the toast offers **Show text**. Paste it to the agent: it runs
-`skillflow check` for those places and offers `skillflow sync`. **Delete all**
+each open comment with its node or lines, tags, and status; the toast offers **Show text**. Paste it to the agent: SkillFlow's review mode
+proposes one change per comment by its tags and words, shows them in one table, and applies only the rows you choose. **Delete all**
 clears the comments after a confirmation. The page does not change the flow
 file, and `render` does not overwrite a page that holds saved comments.
 **Route**, the line above the graph, shows each top-level phase, and each
@@ -207,7 +223,7 @@ of the layout and opens a picker: Graph, Source, or both, side by side or one
 above the other, in either order. A tab shows its view alone. With both views
 in view, a drag moves the divider with the pointer; the arrow keys, Home, and
 End move it too, and a double click gives the first sizes back. Its two buttons
-show while the pointer is on the divider or the divider has focus; they swap the
+show while the pointer is on the divider or the divider has the keyboard focus; they swap the
 views (⇅) and turn the split (↻). Only a click acts. On a phone the picker is a sheet at the bottom,
 and the two views are one above the other. The browser remembers the layout.
 **Scenario**, first in the graph toolbar and at the top of the overview,
