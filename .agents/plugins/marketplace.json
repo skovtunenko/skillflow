@@ -1,0 +1,20 @@
+{
+  "name": "skillflow",
+  "interface": {
+    "displayName": "SkillFlow"
+  },
+  "plugins": [
+    {
+      "name": "skillflow",
+      "source": {
+        "source": "local",
+        "path": "./skills"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}
