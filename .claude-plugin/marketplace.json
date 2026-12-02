@@ -1,0 +1,16 @@
+{
+  "name": "skillflow",
+  "owner": {
+    "name": "skovtunenko",
+    "url": "https://github.com/skovtunenko"
+  },
+  "description": "SkillFlow: a declarative language for the intent of an agent skill.",
+  "plugins": [
+    {
+      "name": "skillflow",
+      "source": "./skills",
+      "description": "Describes the workflow of a skill as a KDL flow file, checks and syncs the skill against it, and renders it as an HTML page.",
+      "category": "productivity"
+    }
+  ]
+}

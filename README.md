@@ -79,9 +79,11 @@ The flow of SkillFlow itself is
 
 ## Install
 
-Pick one: the [skills CLI](https://skills.sh/) or
-[kasetto](https://kasetto.dev/). The skill needs Node.js 22 or later; its
-scripts use no packages and no network.
+Pick one: the [skills CLI](https://skills.sh/),
+[kasetto](https://kasetto.dev/), or a plugin for
+[Claude Code](https://code.claude.com/docs/en/discover-plugins) or
+[Codex](https://developers.openai.com/codex/plugins). The skill needs
+Node.js 22 or later; its scripts use no packages and no network.
 
 ```bash
 # skills CLI (skills.sh): installs into the current project
@@ -89,7 +91,30 @@ npx skills add skovtunenko/skillflow
 
 # kasetto: --project, because its default scope is global
 kst add https://github.com/skovtunenko/skillflow --skill skillflow --project
+
+# Claude Code plugin: this repository is its own marketplace
+claude plugin marketplace add skovtunenko/skillflow
+claude plugin install skillflow@skillflow
+
+# Codex plugin: the repository is its marketplace too
+codex plugin marketplace add skovtunenko/skillflow
+codex plugin add skillflow@skillflow
 ```
+
+The plugin holds only the skill, and its version is the version of the
+skill. To get the latest release:
+
+```bash
+# Claude Code: refresh the marketplace, then update the plugin
+claude plugin marketplace update skillflow
+claude plugin update skillflow@skillflow
+
+# Codex
+codex plugin marketplace upgrade skillflow
+```
+
+A plugin loads in the next session of the agent, also after an update.
+It keeps the skill folder in the plugin cache of the tool.
 
 By hand: copy `skills/skillflow` into the skills folder of your agent.
 
@@ -128,8 +153,11 @@ unreadable input. `skillflowctl --help` lists all commands and options.
 
 ```text
 skills/skillflow/   the skill: SKILL.md, flow.kdl, skillflowctl, scripts, references, assets
+skills/             the plugin: the skill, and a plugin manifest for Claude Code and for Codex
 build/skillflow/    tests, the eval kit, and the tool that vendors the KDL parser
 site/               website sources and the examples it shows
+.claude-plugin/     plugin marketplace for Claude Code
+.agents/plugins/    plugin marketplace for Codex
 ```
 
 This repository receives releases from a private source repository.

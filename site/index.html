@@ -304,7 +304,7 @@ pre.prose{margin:0;padding:14px 16px;font-size:var(--fs-12_5);line-height:1.7;wh
 .ig-t>p:last-child{margin:0}
 .iterm{min-width:0;border-radius:16px;background:color-mix(in srgb,var(--ink) 92%,var(--bg));color:var(--bg);box-shadow:var(--shadow-2);overflow:hidden}
 .iterm-h{display:flex;align-items:center;gap:12px;padding:0 12px 0 20px;border-bottom:1px solid color-mix(in srgb,var(--bg) 14%,transparent)}
-.itabs{display:flex;gap:22px;min-width:0;overflow-x:auto;scrollbar-width:none}
+.itabs{display:flex;flex-wrap:wrap;gap:0 22px;min-width:0}
 .itabs button{flex:none;padding:14px 0 12px;border:0;border-bottom:2px solid transparent;background:none;color:color-mix(in srgb,var(--bg) 62%,transparent);font:500 var(--fs-14)/1 var(--sans);cursor:pointer}
 @media (hover:hover){.itabs button:hover{color:var(--bg)}}
 .itabs button[aria-selected=true]{border-bottom-color:var(--accent-fill);color:var(--bg)}
@@ -628,12 +628,16 @@ Load the style-guide skill. Group the changes by type: features first, then fixe
 <section id="start" aria-labelledby="start-h"><div class="wrap ig">
 <div class="ig-t"><div class="sh"><span class="num" aria-hidden="true"></span>
 <h2 id="start-h">Install</h2></div>
-<p>Adds SkillFlow to Claude Code, Codex, Cursor, and more, through <a href="https://skills.sh/" rel="noreferrer">skills.sh</a> or <a href="https://www.kasetto.dev/" rel="noreferrer">kasetto</a>. Needs Node.js 22 or later.</p>
-<p>Then type <code>skillflow help</code> in your agent.</p></div>
+<p>Adds SkillFlow to Claude Code, Codex, Cursor, and more, through <a href="https://skills.sh/" rel="noreferrer">skills.sh</a> or <a href="https://www.kasetto.dev/" rel="noreferrer">kasetto</a>. <a href="https://code.claude.com/docs/en/discover-plugins" rel="noreferrer">Claude Code</a> and <a href="https://developers.openai.com/codex/plugins" rel="noreferrer">Codex</a> can also install it as a plugin. Needs Node.js 22 or later.</p>
+<p>Then type <code>skillflow help</code> in a new session of your agent.</p></div>
 <div class="iterm" role="group" aria-label="Install commands">
-<div class="iterm-h"><div class="itabs" role="tablist" aria-label="Ways to install"><button type="button" role="tab" id="t-cli" aria-controls="p-cli" aria-selected="true">skills CLI</button><button type="button" role="tab" id="t-kst" aria-controls="p-kst" aria-selected="false" tabindex="-1">kasetto</button><button type="button" role="tab" id="t-hand" aria-controls="p-hand" aria-selected="false" tabindex="-1">by hand</button></div><button type="button" class="tb copy" data-copy="tab">Copy</button></div>
+<div class="iterm-h"><div class="itabs" role="tablist" aria-label="Ways to install"><button type="button" role="tab" id="t-cli" aria-controls="p-cli" aria-selected="true">skills CLI</button><button type="button" role="tab" id="t-kst" aria-controls="p-kst" aria-selected="false" tabindex="-1">kasetto</button><button type="button" role="tab" id="t-cc" aria-controls="p-cc" aria-selected="false" tabindex="-1">Claude Code</button><button type="button" role="tab" id="t-cx" aria-controls="p-cx" aria-selected="false" tabindex="-1">Codex</button><button type="button" role="tab" id="t-hand" aria-controls="p-hand" aria-selected="false" tabindex="-1">by hand</button></div><button type="button" class="tb copy" data-copy="tab">Copy</button></div>
 <div class="tps"><div class="tp" role="tabpanel" id="p-cli" aria-labelledby="t-cli"><pre><code>npx skills add skovtunenko/<wbr>skillflow</code></pre></div>
 <div class="tp" role="tabpanel" id="p-kst" aria-labelledby="t-kst"><pre><code>kst add https://<wbr>github.com/<wbr>skovtunenko/<wbr>skillflow --skill skillflow --project</code></pre></div>
+<div class="tp" role="tabpanel" id="p-cc" aria-labelledby="t-cc"><pre><code>claude plugin marketplace add skovtunenko/<wbr>skillflow
+claude plugin install skillflow@skillflow</code></pre></div>
+<div class="tp" role="tabpanel" id="p-cx" aria-labelledby="t-cx"><pre><code>codex plugin marketplace add skovtunenko/<wbr>skillflow
+codex plugin add skillflow@skillflow</code></pre></div>
 <div class="tp" role="tabpanel" id="p-hand" aria-labelledby="t-hand"><pre><code>git clone https://<wbr>github.com/<wbr>skovtunenko/<wbr>skillflow
 cp -R skillflow/<wbr>skills/<wbr>skillflow <span class="nw">&lt;skills-folder&gt;</span>/</code></pre></div></div>
 </div>
@@ -660,7 +664,7 @@ cp -R skillflow/<wbr>skills/<wbr>skillflow <span class="nw">&lt;skills-folder&gt
 <li><div class="bubble"><code>skillflow help</code><button type="button" class="tb copy">Copy</button></div><span>It answers how to use SkillFlow and how to write a flow.</span></li>
 </ul><p>Each message spends model tokens. All <a href="#modes">modes</a>.</p></div></li>
 <li class="is"><div class="is-h"><h3>Or run it yourself</h3><p>A script in the skill folder. No agent, no tokens.</p></div>
-<div class="is-b"><div class="cmd ps"><pre><code>.claude/<wbr>skills/<wbr>skillflow/<wbr>skillflowctl page my-skill</code></pre><button type="button" class="tb copy">Copy</button></div><p>Claude Code keeps the skills of a project in <code>.claude/skills</code>; another agent uses its own folder. With no command, the script shows a menu.</p></div></li>
+<div class="is-b"><div class="cmd ps"><pre><code>.claude/<wbr>skills/<wbr>skillflow/<wbr>skillflowctl page my-skill</code></pre><button type="button" class="tb copy">Copy</button></div><p>Claude Code keeps the skills of a project in <code>.claude/skills</code>; another agent or a plugin uses its own folder. With no command, the script shows a menu.</p></div></li>
 </ol>
 </figure>
 </div></section>
