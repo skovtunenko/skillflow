@@ -38,8 +38,8 @@ code,pre{font-family:var(--mono)}
 .toc a{padding:7px 10px;border-radius:8px;color:var(--muted);font:500 var(--fs-13)/1 var(--sans);text-decoration:none}
 @media (hover:hover){.toc a:hover{color:var(--ink);background:var(--surface-2)}}
 .toc a[aria-current=true]{color:var(--accent);background:var(--accent-soft)}
-/* the section list needs about 1100px with a classic scrollbar; below that the bar keeps only its actions */
-@media (min-width:1100px){.toc{display:flex}}
+/* the section list needs about 1200px with a classic scrollbar; below that the bar keeps only its actions */
+@media (min-width:1200px){.toc{display:flex}}
 @media (min-width:1024px) and (max-width:1279px){.toc a{padding:7px 7px}.pages .lbl-t{display:none}.pages .tb{width:30px;padding:0}}
 .acts{display:flex;align-items:center;gap:8px;margin-left:auto}
 .tray{display:inline-flex;align-items:center;gap:2px;flex:none;padding:3px;border:1px solid var(--line);border-radius:11px;background:color-mix(in srgb,var(--surface-2) 70%,transparent)}
@@ -63,7 +63,7 @@ main{counter-reset:sec}
 .sh{counter-increment:sec}
 .num{display:flex;align-items:center;gap:10px;margin:0 0 12px;font:600 var(--fs-12_5)/1 var(--mono);letter-spacing:.08em;color:var(--accent)}
 .num::before{content:"";width:28px;border-top:1.5px solid currentColor}
-.num::after{content:counter(sec,decimal-leading-zero) " / 09"}
+.num::after{content:counter(sec,decimal-leading-zero) " / 11"}
 h2{font-size:clamp(1.75rem,3vw,2.5rem);line-height:1.08;letter-spacing:-.035em;margin:0 0 14px;text-wrap:balance}
 h3{font-size:var(--fs-16);margin:0;letter-spacing:-.01em}
 p{margin:0 0 12px;max-width:var(--measure);color:var(--ink-2);text-wrap:pretty}
@@ -140,10 +140,12 @@ button.a{cursor:pointer}
 .pb>.a span{font:700 var(--fs-9_5)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2)}
 .z{display:flex;flex-direction:column;align-items:center;padding:12px 10px}
 .fork{position:relative;display:grid;grid-template-columns:repeat(var(--n,2),minmax(0,1fr));width:100%}
-/* the bars join the centers of the first and the last branch */
+/* the top bar joins the centers of the first and the last branch; the bottom bar joins only the branches that go on (--a to --b) */
 .fork::before,.fork::after{content:"";position:absolute;left:calc(50% / var(--n,2));right:calc(50% / var(--n,2));border-top:1.5px solid var(--edge)}
-.fork::before{top:0}.fork::after{bottom:0}.fork.stop::after{display:none}
+.fork::before{top:0}.fork.stop::after{display:none}
+.fork::after{bottom:0;left:calc((2 * var(--a,0) + 1) * 50% / var(--n,2));right:calc((2 * (var(--n,2) - 1 - var(--b,1)) + 1) * 50% / var(--n,2))}
 .br{display:flex;flex-direction:column;align-items:center;min-width:0;padding:0 4px}
+.br .ep{max-width:100%}
 .br .ed{flex:1 0 10px}
 .lbl{font:600 var(--fs-11)/1.6 var(--mono);color:var(--muted)}
 
@@ -259,6 +261,23 @@ pre.prose{margin:0;padding:14px 16px;font-size:var(--fs-12_5);line-height:1.7;wh
 .term pre .ok{color:var(--code-soft)}
 .ways figcaption{grid-column:1/-1;font-size:var(--fs-13);color:var(--muted)}
 
+/* why not another tool: SkillFlow is the first column, tinted like the chosen column of Why KDL; each cell leads with its verdict */
+.cmp table{min-width:960px}
+.cmp caption{caption-side:bottom;text-align:left;padding:10px 16px;font-size:var(--fs-13);color:var(--muted)}
+.cmp thead th small{display:block;margin-top:4px;font:500 var(--fs-11_5)/1.3 var(--sans);letter-spacing:0;text-transform:none;color:var(--muted)}
+.cmp thead th code{text-transform:none}
+.cmp tbody th{width:170px}
+.cmp td{white-space:normal;font-size:var(--fs-13_5);line-height:1.45}
+.cmp td:nth-child(2),.cmp thead th:nth-child(2){background:color-mix(in srgb,var(--accent-soft) 55%,transparent)}
+.cmp thead th:nth-child(2){color:var(--accent)}
+.cmp td:nth-child(2){color:var(--ink)}
+.cmp :is(.y,.p,.n){display:block;width:max-content;margin-bottom:4px;padding:1px 8px;border-radius:999px;font:650 var(--fs-11_5)/1.5 var(--sans)}
+.cmp .y{background:var(--code-soft);color:var(--code)}
+.cmp .p{background:var(--human-soft);color:var(--human)}
+.cmp .n{background:var(--surface-2);color:var(--muted)}
+.cmp .cost>*{border-top:1px dashed var(--line-2)}
+.cmp .cost .p{background:var(--surface-2);color:var(--ink-2)}
+
 /* section 6: the chosen column */
 .kdlt tbody td:nth-child(2),.kdlt thead th:nth-child(2){background:color-mix(in srgb,var(--accent-soft) 55%,transparent)}
 .kdlt thead th:nth-child(2){color:var(--accent)}
@@ -291,9 +310,30 @@ pre.prose{margin:0;padding:14px 16px;font-size:var(--fs-12_5);line-height:1.7;wh
 
 /* hero: the right column holds the next step, so it is not empty space */
 .hside{display:grid;gap:14px;align-content:end}
+/* below 1024px the diagram sits under the buttons, so it needs its own gap */
+@media (max-width:1023px){.hside{margin-top:clamp(24px,5vw,32px)}}
 .hside .cmd{margin:0}
 /* a wide screen: the title, the one-line install, and the actions on the left; the spec diagram beside them, centred */
 .hmain .cmd{margin:24px 0 14px;max-width:34rem}
+.hmain .sub{margin:0;max-width:40rem;font-size:clamp(1.0625rem,1.35vw,1.25rem);line-height:1.5;color:var(--ink-2)}
+
+/* use cases: three stages of a skill's life; the rule under a stage is dashed while the flow is a draft, accent once it is the norm */
+.uc{display:grid;grid-template-columns:minmax(0,1fr);gap:28px 16px;margin:0}
+@media (min-width:900px){.uc{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.uc-g{display:grid;gap:12px;align-content:start;min-width:0}
+.uc-h{display:flex;align-items:center;gap:10px;padding:0 2px 12px;border-bottom:2px solid var(--line-2)}
+.uc-g.draft .uc-h{border-bottom-style:dashed;border-bottom-color:var(--accent)}
+.uc-g.norm .uc-h{border-bottom-color:var(--accent)}
+.uc-n{display:grid;place-items:center;flex:none;width:26px;height:26px;border-radius:50%;background:var(--accent-fill);color:var(--accent-ink);font:650 var(--fs-12_5)/1 var(--mono)}
+.uc-h h3{font-size:var(--fs-17)}
+.uc-h .st8{margin-left:auto;font:500 var(--fs-12)/1.2 var(--mono);color:var(--muted);text-align:right}
+.uc-c{display:grid;gap:8px;align-content:start;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--shadow-1)}
+@media (hover:hover){.uc-c:hover{border-color:var(--line-2)}}
+.uc-c h4{margin:0;font-size:var(--fs-16);line-height:1.3;letter-spacing:-.01em;color:var(--ink)}
+.uc-c p{margin:0;font-size:var(--fs-14);line-height:1.5}
+.uc-x{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:2px}
+.uc-x code{padding:3px 9px;border-radius:7px;background:var(--xs);color:var(--x);font:650 var(--fs-12_5)/1.4 var(--mono);white-space:nowrap}
+.uc-x .ar{color:var(--muted);font-size:var(--fs-14)}
 @media (min-width:1024px){.hh{align-items:center}}
 /* Install: prose on the left; a terminal on the right, its tabs and Copy in the bar; a command breaks only at a slash or a space */
 .ig{display:grid;grid-template-columns:minmax(0,1fr);gap:20px 0}
@@ -387,7 +427,7 @@ pre.prose{margin:0;padding:14px 16px;font-size:var(--fs-12_5);line-height:1.7;wh
 .eq-b{position:absolute;left:0;right:0;bottom:0;display:grid;justify-items:center;gap:6px;font:600 var(--fs-11_5)/1 var(--mono);letter-spacing:.03em;color:var(--muted)}
 .eq-b::before{content:"";justify-self:stretch;height:12px;border:1.5px solid var(--edge-2);border-top:0;border-radius:0 0 10px 10px}
 .run .eq-b::before{border-style:dashed}
-.eq-t{flex:1 1 0;display:flex;flex-direction:column;gap:6px;min-width:0;padding:4px 6px 10px;border-radius:12px;transition:background .15s,box-shadow .15s}
+.eq-t{flex:1 1 0;display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px 12px 12px;border-radius:12px;transition:background .15s,box-shadow .15s}
 .eq-t>.w{white-space:nowrap;font-size:clamp(1.5rem,2.7vw,2.6rem);font-weight:750;letter-spacing:-.045em;line-height:1.05;color:var(--x)}
 .eq-t>.era{font:600 var(--fs-11_5)/1.3 var(--mono);letter-spacing:.03em;color:var(--muted)}
 /* a part with two folders shows two chips that wrap inside the part, so no chip runs past its frame */
@@ -409,8 +449,9 @@ pre.prose{margin:0;padding:14px 16px;font-size:var(--fs-12_5);line-height:1.7;wh
   .eq-g{grid-column:1/-1;display:grid;gap:12px;padding:0 0 0 14px;border-left:1.5px solid var(--edge-2)}
   .eq-g.run{border-left-style:dashed}
   .eq-g .op,.eq-g+.op{display:none}
-  .eq-b{position:static;justify-items:start;order:-1}.eq-b::before{display:none}
-  .eq-t{display:grid;grid-template-columns:minmax(6.5rem,auto) minmax(0,1fr);align-items:baseline;gap:2px 12px;padding:0}
+  /* a part keeps 10 to 12 px inside its frame, which the pointer draws; the label of the group lines up with the text of the parts */
+  .eq-b{position:static;justify-items:start;order:-1;padding-left:12px}.eq-b::before{display:none}
+  .eq-t{display:grid;grid-template-columns:minmax(6.5rem,auto) minmax(0,1fr);align-items:baseline;gap:2px 12px;padding:10px 12px}
   .eq-t>.w{grid-row:1/span 3;font-size:var(--fs-22)}
   /* the plus moves into the word, so a part reads as a term of the sum */
   .eq-g>.eq-t~.eq-t>.w::before,.run>.eq-t:first-of-type>.w::before{content:"+ ";font-weight:300;color:var(--muted)}
@@ -511,7 +552,7 @@ footer a{margin-left:auto;color:var(--muted)}
 <body>
 <header class="top"><div class="wrap bar">
 <a class="brand" href="#what"><span class="mark"><svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5h4v3H3zM9 10.5h4v3H9zM5 5.5V8h6v2.5"/></svg></span>SkillFlow</a>
-<nav class="toc" aria-label="Sections"><a href="#why">Why</a><a href="#modes">Modes</a><a href="#start">Install</a><a href="#tutorial">Tutorial</a><a href="#playground">Playground</a><a href="#principles">Principles</a><a href="#language">Language</a><a href="#kdl">KDL</a><a href="#licenses">Licenses</a></nav>
+<nav class="toc" aria-label="Sections"><a href="#uses">Use cases</a><a href="#why">Why</a><a href="#compare">Compare</a><a href="#modes">Modes</a><a href="#start">Install</a><a href="#tutorial">Tutorial</a><a href="#playground">Playground</a><a href="#principles">Principles</a><a href="#language">Language</a><a href="#kdl">KDL</a><a href="#licenses">Licenses</a></nav>
 <div class="acts">
 <div class="tray theme" role="group" aria-label="Theme" hidden>
 <button type="button" class="tb icon" data-theme-set="auto" aria-pressed="false" aria-label="System theme" title="System theme"><svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM8 1.5v13M8 4.5 11 3M8 8l5-1.5M8 11.5l4 .5"/></svg></button>
@@ -529,6 +570,7 @@ footer a{margin-left:auto;color:var(--muted)}
 
 <section id="what" class="hero" aria-labelledby="what-h"><div class="wrap">
 <div class="hh"><div class="hmain"><h1 id="what-h">A non-executable <em>intent</em> spec for agent skill workflows.</h1>
+<p class="sub">Steps, branches, and who acts in one file and one graph. Write the flow before the skill, or get it from a skill you have. Then <code>check</code> reports where the skill stops doing what the flow says.</p>
 <div class="cmd"><pre><code>npx skills add skovtunenko/skillflow</code></pre><button type="button" class="tb copy">Copy</button></div>
 <div class="ctas"><a class="primary" href="#playground">Open the Playground<svg class="g go" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a><a class="ghost" href="#start">Other ways to install</a></div></div>
 <div class="hside"><figure class="rel" aria-label="A flow file is a specification: the skill implements it, and nothing executes it">
@@ -554,10 +596,37 @@ footer a{margin-left:auto;color:var(--muted)}
 </figure>
 </div></section>
 
+<section id="uses" aria-labelledby="uses-h"><div class="wrap">
+<div class="sh"><span class="num" aria-hidden="true"></span>
+<h2 id="uses-h">Use cases</h2>
+<div class="lead"><p><strong>Before the skill exists, a flow is a draft. After that, the flow is the norm.</strong> Commands marked <code>by=code</code> run as a script and spend no tokens.</p></div></div>
+<figure class="uc" aria-label="Use cases, in the order of the life of a skill">
+<div class="uc-g draft"><div class="uc-h"><span class="uc-n" aria-hidden="true">1</span><h3>Design</h3><span class="st8">the flow is a draft</span></div>
+<article class="uc-c"><h4>Sketch a skill before you write it</h4><p>Write the steps, the branches, and who acts with your agent, one question at a time.</p><div class="uc-x llm"><code>skillflow author</code></div></article>
+<article class="uc-c"><h4>Try options on the graph</h4><p>Change the text, and the graph redraws at once. No model is involved.</p><div class="uc-x code"><code>skillflowctl edit</code></div></article>
+</div>
+<div class="uc-g"><div class="uc-h"><span class="uc-n" aria-hidden="true">2</span><h3>Understand</h3><span class="st8">the flow explains</span></div>
+<article class="uc-c"><h4>Map a skill that you did not write</h4><p>Your agent reads the skill folder and writes its flow and its graph.</p><div class="uc-x llm"><code>skillflow reverse</code></div></article>
+<article class="uc-c"><h4>Review a skill with a domain expert</h4><p>The expert comments on nodes of a page, not on <code>SKILL.md</code>. Your agent applies the comments that you accept.</p><div class="uc-x"><span class="code"><code>skillflowctl page</code></span><span class="ar" aria-hidden="true">→</span><span class="llm"><code>skillflow review</code></span></div></article>
+</div>
+<div class="uc-g norm"><div class="uc-h"><span class="uc-n" aria-hidden="true">3</span><h3>Maintain</h3><span class="st8">the flow is the norm</span></div>
+<article class="uc-c"><h4>Find drift after an edit</h4><p>Each node gets ✅, ❌, or ❓, with the file and the line as evidence.</p><div class="uc-x llm"><code>skillflow check</code></div></article>
+<article class="uc-c"><h4>Fix drift on the side you choose</h4><p>For each difference, you choose: change the skill, or change the flow.</p><div class="uc-x llm"><code>skillflow sync</code></div></article>
+</div>
+</figure>
+</div></section>
+
 <section id="why" aria-labelledby="why-h"><div class="wrap">
 <div class="sh"><span class="num" aria-hidden="true"></span>
 <h2 id="why-h">Why the language exists</h2>
-<div class="lead"><p><strong>A flow file states intent. Nothing executes it.</strong> Most workflow languages are imperative or need a runtime. A skill is a prompt, which Andrej Karpathy calls Software 3.0, mixed with code, so each node of a flow names who acts.</p></div></div>
+<div class="lead"><p><strong>Nobody can review a workflow that is spread across prose.</strong> In <code>SKILL.md</code>, steps, branches, and who acts are mixed into paragraphs. A flow file gives each one a line. A skill is prompts and code, so each node names who acts.</p></div></div>
+<div class="pair">
+<div><div class="pane-h">SKILL.md</div><pre class="prose" tabindex="0" aria-label="Part of a SKILL.md file">Run `scripts/collect.sh &lt;tag&gt;`. If it exits with a non-zero code, the tag does not exist: tell the user and stop.
+
+Load the style-guide skill. Group the changes by type: features first, then fixes.</pre></div>
+<div class="to" aria-hidden="true"><span><svg class="g" viewBox="0 0 16 16"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span></div>
+<div><div class="pane-h">flow.kdl</div><pre class="kdl" tabindex="0" aria-label="The same part as a flow"><code><!--flow-body:why--></code></pre></div>
+</div>
 <figure class="eq" aria-label="What a skill ships, what joins it at run time, and which executor runs each part">
 <div class="eq-f">
 <span class="eq-l">skill</span><span class="op" aria-hidden="true">=</span>
@@ -579,19 +648,29 @@ footer a{margin-left:auto;color:var(--muted)}
 </div>
 <figcaption>Software 1.0, 2.0, 3.0: terms of Andrej Karpathy, from his talk <a href="https://www.youtube.com/watch?v=LCEmiRjPEtQ" rel="noreferrer">Software Is Changing (Again)</a>, 2025. The mapping to the parts of a skill is SkillFlow's.</figcaption>
 </figure>
-
-<div class="pair">
-<div><div class="pane-h">SKILL.md</div><pre class="prose" tabindex="0" aria-label="Part of a SKILL.md file">Run `scripts/collect.sh &lt;tag&gt;`. If it exits with a non-zero code, the tag does not exist: tell the user and stop.
-
-Load the style-guide skill. Group the changes by type: features first, then fixes.</pre></div>
-<div class="to" aria-hidden="true"><span><svg class="g" viewBox="0 0 16 16"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span></div>
-<div><div class="pane-h">flow.kdl</div><pre class="kdl" tabindex="0" aria-label="The same part as a flow"><code><!--flow-body:why--></code></pre></div>
-</div>
 <figure class="ce" aria-label="Why a flow writes skill= on a step">
 <div class="ce-c"><span class="ce-k"><b>1</b>A model cannot unload text</span><p>Text that enters the context stays there until the session resets or the conversation is compacted.</p></div>
 <div class="to" aria-hidden="true"><span><svg class="g" viewBox="0 0 16 16"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span></div>
 <div class="ce-c"><span class="ce-k"><b>2</b>So the flow shows where a skill loads</span><p><code>skill=style-guide</code> on the step <code>draft</code> loads the style guide. Every node after <code>draft</code> runs with it.</p></div>
 </figure>
+</div></section>
+
+<section id="compare" aria-labelledby="compare-h"><div class="wrap">
+<div class="sh"><span class="num" aria-hidden="true"></span>
+<h2 id="compare-h">Why not another tool</h2>
+<div class="lead"><p><strong>Other tools specify a feature, draw a picture, or run the workflow.</strong> SkillFlow specifies the workflow of one skill, names who acts at each step, and checks the skill against it.</p></div></div>
+<div class="tw wide cmp" tabindex="0" role="region" aria-label="SkillFlow compared with other ways to specify a skill"><table>
+<caption>Read in the official documentation of each tool on 2026-12-05. — means that the documentation does not say.</caption>
+<thead><tr><th></th><th scope="col">SkillFlow</th><th scope="col">Prose in <code>SKILL.md</code></th><th scope="col">Spec-driven tools<small>OpenSpec, Spec Kit, Kiro</small></th><th scope="col">Diagram<small>Mermaid</small></th><th scope="col">BPMN 2.0</th><th scope="col">Workflow runtime<small>LangGraph, Step Functions</small></th></tr></thead>
+<tbody>
+<tr><th scope="row">What it describes</th><td>The workflow of one skill</td><td>Instructions, with no required form</td><td>Requirements, design, and tasks of a change</td><td>Nodes and edges</td><td>A business process</td><td>A program that the runtime executes</td></tr>
+<tr><th scope="row">Who acts at each step</th><td><span class="y">Yes</span><code>by=llm</code>, <code>by=code</code>, <code>by=human</code></td><td><span class="n">No</span></td><td><span class="n">No</span>no field per step</td><td><span class="n">No</span></td><td><span class="p">Partly</span>a person or a service; no model</td><td><span class="p">Partly</span>in the code; no declared field</td></tr>
+<tr><th scope="row">A parser rejects a wrong spec</th><td><span class="y">Yes</span>the validator</td><td><span class="p">Partly</span>the frontmatter only</td><td><span class="p">Partly</span>OpenSpec checks the file structure</td><td><span class="p">Partly</span>the syntax only</td><td><span class="y">Yes</span>XML Schema</td><td><span class="y">Yes</span></td></tr>
+<tr><th scope="row">Checks the implementation against the spec</th><td><span class="y">Yes</span><code>check</code>: ✅ ❌ ❓ per node, with file and line</td><td><span class="n">No</span>it is the implementation</td><td><span class="p">Partly</span>OpenSpec: an AI review of the code. Spec Kit, Kiro: —</td><td><span class="n">—</span></td><td><span class="n">No</span></td><td><span class="n">No</span>the code is the spec</td></tr>
+<tr><th scope="row">Runs with no engine</th><td><span class="y">Yes</span>your agent runs the skill as it is</td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="p">Partly</span>an executable model needs an engine</td><td><span class="n">No</span>the runtime executes it</td></tr>
+<tr class="cost"><th scope="row">New syntax to learn</th><td><span class="p">Yes</span>KDL 2.0 and a small set of nodes</td><td>None</td><td>None: Markdown</td><td>Mermaid syntax</td><td>The notation and its XML</td><td>The API of the runtime</td></tr>
+</tbody>
+</table></div>
 </div></section>
 
 <section id="modes" aria-labelledby="modes-h"><div class="wrap">
