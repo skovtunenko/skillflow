@@ -260,7 +260,9 @@ for (const dir of readdirSync(vendorDir).sort()) {
   const pin = JSON.parse(read(join(vendorDir, dir, "PIN.json")));
   const url = [...helpHtml.matchAll(/<a href="(https:[^"]+)"[^>]*>([^<]+)<\/a>/g)].find(([, , text]) => text === pin.package)?.[1];
   if (!url) fail(`assets/help.html has no link whose text is ${pin.package}; the site links each third-party part to its project`);
-  parts.push({name: pin.package, version: pin.version, url, ...licenseParts(read(join(vendorDir, dir, "LICENSE.md")))});
+  // the license file keeps the package's own name: LICENSE.md (@bgotink/kdl) or LICENSE (@replit/codemirror-vim-core)
+  const license = ["LICENSE.md", "LICENSE"].map((name) => join(vendorDir, dir, name)).find((file) => existsSync(file)) ?? fail(`scripts/_vendor/${dir} has no LICENSE.md or LICENSE`);
+  parts.push({name: pin.package, version: pin.version, url, ...licenseParts(read(license))});
 }
 for (const part of parts) if (!part.copyright) fail(`the license of ${part.name} has no Copyright line`);
 // one card per part; a figure, so the notices do not count as section prose

@@ -139,6 +139,21 @@ view has two modes.
   many. The browser's Undo takes a step of the history back and replaces
   none. A text that comes from the disk goes after the last edit and
   replaces none. The history holds 400 edits and ends with the visit.
+- **Vim mode.** The `Vim` switch in the editor's bar gives the text Vim
+  keys: Normal, Insert, Visual, Visual Line, and Visual Block mode, motions,
+  operators, text objects, counts, registers, marks, macros, `.`, search,
+  and `:` commands such as `:s` and `:g`. `=` gives lines the indent of
+  Enter, and `gc` adds or removes a `//` comment. After `c`, `I`, or `A` of
+  a Visual Block, typing, a paste, Backspace, Delete, Enter, and Tab change
+  each line of the block. Backspace in Replace mode gives back the replaced
+  characters. Marks over the text show the other lines of a Visual Block,
+  a cursor on each line of a block, and the matches of a search until
+  `:noh`. A status line under the
+  text shows the mode, and a `:` command opens in it. `u` takes back the whole change of one command, with the text that its Insert run typed, and Ctrl+R puts it back, as in Vim; an arrow key or a click in Insert mode starts a new change. Both go through the browser's history, which its Undo key and the history bar share. `:w` saves as Save
+  does. Insert mode keeps the suggestions and the indent on Enter; Escape
+  closes an open list first. Tab in Normal mode leaves the text. The switch
+  is off by default, and the browser keeps it for the next editor. Off, the
+  text and the cursor stay.
 - **Also.** Format (the `fmt` command). The browser's Undo and Redo work in
   the text.
 

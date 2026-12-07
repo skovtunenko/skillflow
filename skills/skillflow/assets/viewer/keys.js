@@ -34,7 +34,8 @@
   if (host) KEY_GROUPS.push({ id: 'edit', name: 'Source in Edit mode', rows: [['[Ctrl]/[⌘]+[S]', 'Save the flow file'], ['[F8]; [Shift]+[F8]', 'Next or previous problem'],
     ['[Alt]+[Shift]+[F]', 'Format the text'], ['[Ctrl]/[⌘]+[Enter]', 'Check and draw again'],
     ['[Alt]+[↓]; [Ctrl]+[Space]', 'Show what fits at the cursor'], ['[↓]', 'Go into the open list'], ['[Enter]; [Tab]', 'Insert the selected item; Tab then goes to the next field'],
-    ['[Tab] after a word', 'Complete the word'], ['[Esc]', 'Close the list'], ['[Esc], then [Tab]', 'Leave the text']] });
+    ['[Tab] after a word', 'Complete the word'], ['[Esc]', 'Close the list'], ['[Esc], then [Tab]', 'Leave the text'],
+    ['Vim switch on: [:][w] [Enter]; [Tab] in Normal mode', 'Save the flow file; leave the text']] });
   var KEY_NAME = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc', Control: 'Ctrl', Meta: '⌘', ' ': 'Space', '-': '−', '=': '+' };
   var keysMenu = el('div', 'tmenu tkeys'); keysMenu.id = 'sf-keys'; keysMenu.popover = 'auto'; keysMenu.tabIndex = -1;
   keysMenu.setAttribute('role', 'dialog'); keysMenu.setAttribute('aria-labelledby', 'sf-keys-h');
