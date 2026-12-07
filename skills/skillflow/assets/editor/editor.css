@@ -63,16 +63,16 @@ html[data-dirty] #save{background:var(--accent-fill);border-color:var(--accent-f
 #src{overflow:auto;background:transparent;color:transparent;caret-color:var(--ink);resize:none;outline:none;z-index:1}
 /* Vim mode: a block caret in Normal and Visual mode where the browser draws one (caret-shape); elsewhere the bar caret */
 #src[data-vim=normal],#src[data-vim^=visual]{caret-shape:block;caret-color:color-mix(in srgb,var(--accent) 55%,transparent)}
-/* the status line under the text, as in Vim: the mode at the start, then the : command line or a message. It shows while Vim mode
-   is on, so the text keeps its height when a command opens, and the bar above keeps its width */
-#vim-line:not([hidden]){flex:none;display:flex;align-items:center;gap:10px;padding:3px 14px;border-top:1px solid var(--line);background:var(--surface-2);font:13px/var(--lh) var(--mono)}
-#vim-st{flex:none;min-width:7ch;padding:0 6px;border-radius:4px;text-align:center;font:600 11px/var(--lh) var(--mono);letter-spacing:.04em;white-space:nowrap;color:var(--accent);background:var(--accent-soft)}
+/* Vim's status line: a cell of its own at the start of the Problems bar, under the text, so Vim mode adds no row. The cell has one
+   width for every mode, and a : command or a message opens over the rest of the bar: nothing in the bar moves */
+#vim-line:not([hidden]){flex:none;align-self:stretch;box-sizing:border-box;width:122px;display:flex;align-items:center;margin:-4px 6px -4px -12px;padding:0 10px 0 12px;border-right:1px solid var(--line);background:var(--surface-2);font:13px/var(--lh) var(--mono)}
+#vim-st{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;padding:0 6px;border-radius:4px;text-align:center;font:600 11px/var(--lh) var(--mono);letter-spacing:.04em;white-space:nowrap;color:var(--accent);background:var(--accent-soft)}
 #vim-st[data-mode=insert]{color:var(--code);background:var(--code-soft)}
 #vim-st[data-mode^=visual]{color:var(--llm);background:var(--llm-soft)}
 #vim-st[data-mode=replace]{color:var(--fail);background:var(--fail-soft)}
 #vim-st[data-mode=command-line]{color:var(--human);background:var(--human-soft)}
 @media (forced-colors:active){#vim-st{border:1px solid CanvasText}}
-#vim-cmd{flex:1;min-width:0;height:var(--lh);white-space:pre;overflow:hidden;text-overflow:ellipsis}
+#vim-cmd:not([hidden]){position:absolute;top:0;bottom:0;left:122px;right:0;z-index:1;display:flex;align-items:center;padding:0 12px;background:var(--surface-2);color:var(--ink);white-space:pre;overflow:hidden;text-overflow:ellipsis}
 /* vim.js writes font-family:monospace into its prompt, a generic font with other metrics: the line would grow when : opens */
 #vim-cmd *{font:inherit!important}
 #vim-cmd input{all:unset;width:calc(100% - 2ch);font:inherit}
@@ -94,7 +94,7 @@ html[data-dirty] #save{background:var(--accent-fill);border-color:var(--accent-f
 
 /* the list gives its room back before the text goes below seven lines, and folds to its bar */
 .problems{flex:0 1 auto;min-height:0;max-height:32%;display:flex;flex-direction:column;border-top:1px solid var(--line);font-size:var(--fs-12)}
-.pbar{flex:none;display:flex;align-items:center;gap:6px;padding:4px 12px;color:var(--muted)}
+.pbar{position:relative;flex:none;display:flex;align-items:center;gap:6px;padding:4px 12px;color:var(--muted)}
 #p-toggle{display:inline-flex;align-items:center;gap:4px;min-height:24px;padding:0 6px 0 2px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;font-weight:700;text-transform:uppercase;letter-spacing:.06em;cursor:pointer}
 #p-toggle .g{transition:transform .15s}#p-toggle[aria-expanded=false] .g{transform:rotate(-90deg)}
 @media (hover:hover){#p-toggle:hover{color:var(--ink);background:var(--surface-2)}}
@@ -140,6 +140,8 @@ html[data-status=draft] #st-main{color:var(--todo);background:color-mix(in srgb,
 #conflict form{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
 /* beside the graph the bar keeps one row: the time of the edit is then the slider's tip */
 @container sfe (max-width:760px){#tlabel,#save .lbl,.sfe-aids .tb .lbl{display:none}.sfe-hist{flex-basis:130px;min-width:130px}}
+/* a narrow pane with the Vim cell: the Problems toggle keeps only its arrow on screen, and its name for a screen reader */
+@container sfe (max-width:520px){.pbar:has(#vim-line:not([hidden])) #p-toggle>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
 @media (max-width:760px){
   /* three rows: the mode and Save; the history; the helps for the text and the file's state */
   .sfe-acts{display:contents}

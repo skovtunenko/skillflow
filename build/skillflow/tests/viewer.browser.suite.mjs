@@ -3677,6 +3677,53 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     } finally { await close(); }
   });
 
+  test("vim: Visual mode keeps its moving end in view, and the : and / fields have a name for a screen reader", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const {page, close} = await vimEditor("vim-head");
+    // the line of the moving end of the selection is in view
+    const HEAD_SHOWN = "(() => { const a = document.getElementById('src'), at = a.selectionDirection === 'backward' ? a.selectionStart : a.selectionEnd, top = (a.value.slice(0, at).split('\\n').length - 1) * 20; return top >= a.scrollTop && top < a.scrollTop + a.clientHeight; })()";
+    const NAME = "document.querySelector('#vim-line input').getAttribute('aria-label')";
+    try {
+      const long = Array.from({length: 120}, (_, i) => `line ${i}`).join("\n");
+      await page.eval(SET(long, 0));
+      await vim(page, "V60j");
+      assert.equal(await page.eval(HEAD_SHOWN), true, "a selection down: the last line is in view");
+      await vim(page, "<Esc>G");
+      await vim(page, "V60k");
+      assert.equal(await page.eval(HEAD_SHOWN), true, "a selection up: the first line is in view");
+      await vim(page, "<Esc>:");
+      assert.equal(await page.eval(NAME), "Vim command");
+      await vim(page, "<Esc>/");
+      assert.equal(await page.eval(NAME), "Vim search");
+      await vim(page, "<Esc>?");
+      assert.equal(await page.eval(NAME), "Vim search");
+      await vim(page, "<Esc>");
+    } finally { await close(); }
+  });
+
+  test("vim: each : command that the help names works", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const {page, close} = await vimEditor("vim-ex");
+    try {
+      await vimCases(t, page, [[":delete with a range", 0, ":1,2d<CR>", "c", "a\nb\nc"], [":sort", 0, ":sort<CR>", "a\nb\nc", "c\na\nb"],
+        [":join", 0, ":1,2j<CR>", "a b\nc", "a\nb\nc"], [":yank and :put", 0, ":1y<CR>:2pu<CR>", "a\nb\na", "a\nb"],
+        [":normal", 0, ":%norm Ax<CR>", "ax\nbx", "a\nb"], [":u and :red", 0, "x:u<CR>:red<CR>", "bc", "abc"],
+        [":substitute on every line", 0, ":%s/a/z/g<CR>", "zz\nbz", "aa\nba"], [":global and :vglobal", 0, ":g/x/d<CR>:v/y/d<CR>", "y", "x\ny\nz"],
+        [":sort with a range", 0, ":%sort<CR>", "a\nb", "b\na"],
+        // a mapping stays for the next keys of this page: each case removes its own, and the last one keeps it
+        [":noremap and :unmap", 0, ":noremap Q x<CR>Q:unmap Q<CR>Q", "bc", "abc"], [":map and :unmap", 0, ":map Q x<CR>Q:unmap Q<CR>", "bc", "abc"],
+        [":nmap", 0, ":nmap Q dd<CR>Q", "b", "a\nb"]]);
+      for (const [keys, want] of [[":reg<CR>", /Registers/], [":marks<CR>", /Marks/]]) {
+        await t.test(keys, async () => {
+          await vim(page, "<Esc><Esc>");
+          await page.eval(SET("abc", 0));
+          await vim(page, keys);
+          assert.match(await page.eval("document.getElementById('vim-cmd').textContent"), want);
+        });
+      }
+    } finally { await close(); }
+  });
+
   test("vim: off in Visual or Insert mode, a change from outside, a selection, an empty undo, and H keep Vim's state right", async (t) => {
     if (unavailable) return t.skip(unavailable);
     const {page, close} = await vimEditor("vim-state");
@@ -3754,7 +3801,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     } finally { await close(); }
   });
 
-  test("layout: the view tabs stay in the middle of the header in Read and Edit mode; Vim's mode is in a status line under the text, and the bar keeps its rows", async (t) => {
+  test("layout: the view tabs stay in the middle of the header in Read and Edit mode; Vim's mode is a cell of the Problems bar, which keeps its place, and the bar keeps its rows", async (t) => {
     if (unavailable) return t.skip(unavailable);
     // how far the middle of the tabs is from the middle of the header, in px
     const MIDDLE = "(() => { const t = document.querySelector('.vswitch').getBoundingClientRect(), b = document.querySelector('.vswitch').parentElement.getBoundingClientRect(); return Math.abs(Math.round(t.left + t.width / 2 - b.left - b.width / 2)); })()";
@@ -3780,20 +3827,36 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
         }
       }
       await served.size(1440, 900);
-      // Vim on: the bar has the same rows; the status line under the text shows the mode, and a : command opens in it, not over the text
+      // Vim on: the bar and the text keep their size; the mode is a cell of its own at the start of the Problems bar, under the text
       await served.eval(AUTO(false));
-      const bar = await served.eval(BOX("#sfe-bar"));
+      const bar = await served.eval(BOX("#sfe-bar")), ed = await served.eval(BOX(".ed")), pbar = await served.eval(BOX(".pbar"));
       assert.equal(await served.eval(VIM_ON), "NORMAL");
-      const [, edBottom, edHeight] = await served.eval(BOX(".ed")), [lineTop] = await served.eval(BOX("#vim-line"));
-      assert.deepEqual([await served.eval(BOX("#sfe-bar")), await served.eval("document.getElementById('sfe-bar').contains(document.getElementById('vim-st'))"), lineTop >= edBottom,
-        await served.eval("document.getElementById('vim-st').dataset.mode")], [bar, false, true, "normal"]);
+      const LEFT = (selector) => `Math.round(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().left)`;
+      const CELL = `[${LEFT("#p-toggle")}, Math.round(document.getElementById('vim-line').getBoundingClientRect().width)]`;
+      assert.deepEqual([await served.eval(BOX("#sfe-bar")), await served.eval(BOX(".ed")), await served.eval(BOX(".pbar")),
+        await served.eval("document.querySelector('.pbar').contains(document.getElementById('vim-st'))"), await served.eval("document.getElementById('vim-st').dataset.mode")],
+      [bar, ed, pbar, true, "normal"], "no new row: the mode is in the Problems bar");
+      const cell = await served.eval(CELL);
+      assert.ok(cell[0] > (await served.eval("Math.round(document.getElementById('vim-line').getBoundingClientRect().right)")), "the Problems label comes after the Vim cell");
+      // a : command opens over the rest of the Problems bar: nothing under it moves, and the text keeps its height
       await vim(served, ":");
-      assert.deepEqual([await served.eval(MODE), await served.eval("!!document.querySelector('#vim-cmd input')"), (await served.eval(BOX(".ed")))[2]], ["COMMAND", true, edHeight], "the text keeps its height");
-      await vim(served, "<Esc>i");
-      assert.deepEqual([await served.eval(MODE), await served.eval("document.getElementById('vim-st').dataset.mode")], ["INSERT", "insert"]);
+      const [cmdLeft, cmdRight, lineRight, pbarRight] = await served.eval("[document.getElementById('vim-cmd'), document.getElementById('vim-line'), document.querySelector('.pbar')].map((e) => e.getBoundingClientRect()).flatMap((b, i) => i === 0 ? [Math.round(b.left), Math.round(b.right)] : [Math.round(b.right)])");
+      assert.deepEqual([await served.eval(MODE), await served.eval("!!document.querySelector('#vim-cmd input')"), await served.eval(BOX(".ed")), await served.eval(BOX(".pbar")), await served.eval(CELL)],
+        ["COMMAND", true, ed, pbar, cell], "the text, the bar, and the cell keep their places");
+      assert.deepEqual([cmdLeft >= lineRight, cmdRight], [true, pbarRight], "the command line covers the rest of the bar");
+      // each mode has the same cell: the Problems bar does not move
+      for (const [keys, mode] of [["<Esc>i", "INSERT"], ["<Esc>v", "VISUAL"], ["<Esc><C-v>", "VISUAL BLOCK"], ["<Esc>V", "VISUAL LINE"], ["<Esc>R", "REPLACE"]]) {
+        await vim(served, keys);
+        assert.deepEqual([await served.eval(MODE), await served.eval(CELL)], [mode, cell], mode);
+      }
       await vim(served, "<Esc>");
+      // a phone: the Problems bar with the Vim cell fits; the state of the file keeps at least its first word (OK), and the toggle its name
+      await served.size(375, 812);
+      assert.deepEqual(await served.eval("(() => { const p = document.querySelector('.pbar'); return [p.scrollWidth <= p.clientWidth, document.getElementById('st-main').clientWidth >= 40, document.getElementById('p-toggle').textContent.trim()]; })()"),
+        [true, true, "Problems"], "375 px: the bar fits");
+      await served.size(1440, 900);
       await served.eval(VIM_OFF);
-      assert.deepEqual([await served.eval("document.getElementById('vim-line').hidden"), await served.eval(BOX("#sfe-bar"))], [true, bar]);
+      assert.deepEqual([await served.eval("document.getElementById('vim-line').hidden"), await served.eval(BOX("#sfe-bar")), await served.eval(BOX(".pbar"))], [true, bar, pbar]);
     } finally { await close(); }
   });
 
