@@ -348,6 +348,9 @@ export function vimMode(code, {save, status, line, bar}) {
         if (event.key === "Escape" || event.key === "Enter") { event.preventDefault(); event.stopPropagation(); close(); }
       });
       input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) close(); }));
+      // the prompt's prefix before the field is not its label: ":" is a command, "/" and "?" a search, any other prompt (y/n of :s///c) names itself
+      const prefix = input.parentElement.textContent.trim();
+      input.setAttribute("aria-label", prefix === ":" ? "Vim command" : prefix === "/" || prefix === "?" ? "Vim search" : prefix);
       input.focus();
       return close;
     },

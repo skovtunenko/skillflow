@@ -122,8 +122,8 @@ export function codePane(tokenize, {onInput, onLine, grammar, auto}) {
 
   return {
     area, paint, jumpTo, cursorLine,
-    /** Bring the cursor's line into view. */
-    reveal: () => reveal(cursorLine()),
+    /** Bring the cursor's line into view: of a selection, the line of its moving end (Vim's Visual mode). */
+    reveal: () => reveal(area.value.slice(0, area.selectionDirection === "backward" ? area.selectionStart : area.selectionEnd).split("\n").length),
     /** True while the list is open or a template's fields are to fill: Escape is theirs. */
     get suggesting() { return aid.open || aid.filling; },
     /** The line at the top of the view; with `line`, that line comes to the top. */
