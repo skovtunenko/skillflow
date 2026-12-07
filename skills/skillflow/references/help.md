@@ -148,8 +148,16 @@ view has two modes.
   each line of the block. Backspace in Replace mode gives back the replaced
   characters. Marks over the text show the other lines of a Visual Block,
   a cursor on each line of a block, and the matches of a search until
-  `:noh`. A status line under the
-  text shows the mode, and a `:` command opens in it. `u` takes back the whole change of one command, with the text that its Insert run typed, and Ctrl+R puts it back, as in Vim; an arrow key or a click in Insert mode starts a new change. Both go through the browser's history, which its Undo key and the history bar share. `:w` saves as Save
+  `:noh`. The mode shows in a cell at the start of the Problems bar, and a
+  `:` command or a message of Vim opens over the rest of that bar. The `:`
+  commands are `:w` (save), `:s` and `:%s` (substitute, with the flags `g`
+  and `c`), `:g` and `:v` (run a command on each line that matches or does
+  not match), `:d` (delete), `:sort`, `:j` (join), `:y` and `:pu` (yank and
+  put), `:norm` (run Normal keys on each line), `:u` and `:red` (undo and
+  redo), `:noh`, `:reg` and `:marks` (show the registers and marks), and
+  `:map`, `:nmap`, `:noremap`, and `:unmap`. Each takes a line range, such
+  as `:1,3d` or `:%sort`. `:q`, `:wq`, and `:e` do not exist: the editor is
+  a page, not a window. `u` takes back the whole change of one command, with the text that its Insert run typed, and Ctrl+R puts it back, as in Vim; an arrow key or a click in Insert mode starts a new change. Both go through the browser's history, which its Undo key and the history bar share. `:w` saves as Save
   does. Insert mode keeps the suggestions and the indent on Enter; Escape
   closes an open list first. Tab in Normal mode leaves the text. The switch
   is off by default, and the browser keeps it for the next editor. Off, the
