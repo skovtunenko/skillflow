@@ -97,8 +97,9 @@ async function launchOnce() {
       // a leave dialog would block a reload: record it and accept it
       dialogs.push(m.params);
       send("Page.handleJavaScriptDialog", {accept: true}, m.sessionId);
-    }
+    } else if (m.method === "Network.requestWillBeSent") requests.push(m.params.request.url);
   };
+  const requests = []; // the URLs that a page asked for after page.offline()
   // `ready`: an expression that is true once the page can be used; the default is the viewer's
   async function open(url, ready = "typeof window.skillflow.review === 'function'") {
     const {targetId} = await send("Target.createTarget", {url: "about:blank"});
@@ -163,10 +164,30 @@ async function launchOnce() {
       async key(key, code, keyCode) {
         for (const type of ["rawKeyDown", "keyUp"]) await send("Input.dispatchKeyEvent", {type, key, code, windowsVirtualKeyCode: keyCode}, sessionId);
       },
-      // an editing command of the browser, such as "undo", as its key gives it
-      async command(name) {
-        await send("Input.dispatchKeyEvent", {type: "rawKeyDown", commands: [name]}, sessionId);
+      // an editing command of the browser, such as "undo", as its key gives it; modifiers as for press, such as 4 for ⌘
+      async command(name, modifiers = 0) {
+        await send("Input.dispatchKeyEvent", {type: "rawKeyDown", commands: [name], modifiers}, sessionId);
       },
+      // a real key as a keyboard gives it: keydown with its text, so a key that the page does not take types it.
+      // modifiers: Alt 1, Ctrl 2, Meta 4, Shift 8; a capital letter has Shift
+      async press(key, modifiers = 0) {
+        const named = {Escape: [27], Enter: [13, "\r"], Tab: [9], Backspace: [8], Delete: [46], ArrowDown: [40], ArrowLeft: [37]}[key];
+        if (/^[A-Z]$/.test(key)) modifiers |= 8;
+        const text = named ? named[1] : modifiers & 7 ? undefined : key;
+        const code = named ? key : /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : /^\d$/.test(key) ? `Digit${key}` : undefined;
+        const windowsVirtualKeyCode = named ? named[0] : /^[a-z\d]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : undefined;
+        await send("Input.dispatchKeyEvent", {type: text ? "keyDown" : "rawKeyDown", key, code, windowsVirtualKeyCode, modifiers, text, unmodifiedText: text}, sessionId);
+        await send("Input.dispatchKeyEvent", {type: "keyUp", key, code, windowsVirtualKeyCode, modifiers}, sessionId);
+      },
+      // text that an IME commits, as Input.insertText gives it
+      ime: (text) => send("Input.insertText", {text}, sessionId),
+      // no network from here on; page.requests() lists the URLs the page asked for since then
+      async offline() {
+        await send("Network.enable", {}, sessionId);
+        await send("Network.emulateNetworkConditions", {offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1}, sessionId);
+        requests.length = 0;
+      },
+      requests: () => [...requests],
       // a typed character, as a keyboard gives it: the focused field gets beforeinput and input
       async char(text) {
         // the key goes down first: Chrome drops a character that comes after a key which the browser handled itself, such as Undo
@@ -3472,6 +3493,515 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     await page.until(DRAWN);
     const seen = await page.eval(EDITOR);
     assert.deepEqual([seen.status, seen.problems, seen.view.split(" ")[2], await page.eval(TEXT)], ["ok", [], "edit", EXAMPLE]);
+  });
+
+  // ---------- Vim mode of the editor: the same cases for each engine; every key is a real key of Chrome ----------
+  const VIM_KEYS = {"<Esc>": ["Escape"], "<CR>": ["Enter"], "<Tab>": ["Tab"], "<BS>": ["Backspace"], "<Del>": ["Delete"], "<C-r>": ["r", 2], "<C-v>": ["v", 2], "<Left>": ["ArrowLeft"]};
+  /** Press `keys` as Vim writes them: one character per key, and <Esc>, <CR>, <C-r> for named keys. */
+  const vim = async (page, keys) => { for (const [token] of keys.matchAll(/<[^>]+>|./gsu)) { const [key, modifiers = 0] = VIM_KEYS[token] ?? [token]; await page.press(key, modifiers); } };
+  const VIM_ON = "(() => { const box = document.getElementById('vim'); if (!box.checked) box.click(); document.getElementById('src').focus(); return document.getElementById('vim-st').textContent; })()";
+  const VIM_OFF = "(() => { const box = document.getElementById('vim'); if (box.checked) box.click(); return true; })()";
+  const MODE = "document.getElementById('vim-st').textContent";
+  // a new text with the cursor at `at`: the engine follows it before its next key
+  const SET = (text, at) => `(() => { const a = document.getElementById('src'); a.focus(); a.value = ${JSON.stringify(text)}; a.dispatchEvent(new Event('input', {bubbles: true})); a.setSelectionRange(${at}, ${at}); return true; })()`;
+  // "As you type": the input event of SET would open the list of suggestions, which takes the next Escape
+  const AUTO = (on) => `(document.getElementById('auto').checked = ${on}, true)`;
+  const CURSOR = "document.getElementById('src').selectionStart";
+  // one check per pause in typing; its time in the tooltip changes with each check
+  const CHECKED = "[document.getElementById('st-main').dataset.tip, document.documentElement.dataset.renders, document.getElementById('scrub').max].join('|')";
+  const VT = 'alpha beta gamma\n  delta "quoted text" end\nlast line';
+  // [keys, cursor offset after them] from offset 0 of VT; the offsets are the ones of Vim itself
+  const VIM_MOVES = [["l", 1], ["3l", 3], ["3lh", 2], ["j", 17], ["jk", 0], ["w", 6], ["wwb", 6], ["e", 4], ["$", 15], ["$0", 0], ["j^", 19],
+    ["G", 43], ["Ggg", 0], ["2w", 11], ["fg", 11], ["tg", 10], ["$Fb", 6], ["$Tb", 7], ["2fa", 9],
+    ["/gam<CR>", 11], ["/a<CR>", 4], ["/a<CR>n", 9], ["/a<CR>nN", 4], ["$?beta<CR>", 6]];
+  // [start offset, keys, text after them]
+  const VIM_EDITS = [[0, "x", "lpha beta gamma\n" + VT.slice(17)], [0, "dd", VT.slice(17)], [0, "dw", VT.slice(6)], [6, "d$", "alpha \n" + VT.slice(17)],
+    [0, "cwomega<Esc>", "omega" + VT.slice(5)], [7, "ciwXY<Esc>", "alpha XY" + VT.slice(10)], [26, 'ci"new<Esc>', VT.replace("quoted text", "new")], [26, 'di"', VT.replace("quoted text", "")],
+    [0, "yyp", "alpha beta gamma\n" + VT], [0, "jyykP", '  delta "quoted text" end\n' + VT], [0, "vlld", VT.slice(3)], [0, "Vjd", "last line"], [0, "vey$p", VT.replace("gamma", "gammaalpha")],
+    [0, "iX<Esc>", "X" + VT], [0, "aX<Esc>", "aX" + VT.slice(1)], [20, "IX<Esc>", VT.replace("  delta", "  Xdelta")], [0, "AX<Esc>", VT.replace("gamma", "gammaX")],
+    [0, "oX<Esc>", VT.replace("gamma\n", "gamma\nX\n")], [20, "OX<Esc>", VT.replace("gamma\n", "gamma\n  X\n")], [0, "xxu", VT.slice(1)], [0, "xxu<C-r>", VT.slice(2)],
+    [0, "Gdd", VT.slice(0, VT.lastIndexOf("\n"))], [0, ":3d<CR>", VT.slice(0, VT.lastIndexOf("\n"))]];
+  // the features beyond the agreed scope, measured but not required: [name, start offset, keys, text or cursor offset after them, text]
+  const VIM_EXTRAS = [["dot repeat of dw", 0, "dw.", VT.slice(11)], ["dot repeat of a change", 0, "cwX<Esc>w.", "X X" + VT.slice(10)],
+    ["Visual Block", 0, "<C-v>jld", 'pha beta gamma\ndelta "quoted text" end\nlast line'], ["named register", 0, '"ayyj"ap', 'alpha beta gamma\n  delta "quoted text" end\nalpha beta gamma\nlast line'],
+    ["mark", 0, "wmaG`a", 6], ["macro", 0, "qaxq@a", VT.slice(2)], ["macro with Insert mode", 0, "qaIX<Esc>jq@a", VT.replace("alpha", "Xalpha").replace("  delta", "  Xdelta")],
+    ["search and replace", 0, ":s/beta/BETA/<CR>", VT.replace("beta", "BETA")], ["matching bracket", 2, "%", 6, "f { x }"], ["indent operator", 0, ">>", "\t" + VT],
+    ["Replace mode", 0, "RXY<Esc>", "XYc", "abc"],
+    // :g runs its command on each line that matches; the line handles follow the lines that the earlier runs deleted
+    ["global command on lines next to each other", 0, ":g/ta/d<CR>", "last line"], ["inverted global command", 0, ":v/ta/d<CR>", VT.slice(0, VT.lastIndexOf("\n"))],
+    ["global command that deletes a matching line ahead", 0, ":g/a/+1d<CR>", "a1\nb\nc", "a1\na2\nb\nc"],
+    // equal lines: the handles and the marks follow the line that vim.js changed, not the first place where the texts differ
+    ["global command on equal lines", 0, ":g/x/d<CR>", "y", "x\nx\ny"], ["global command on empty lines", 0, ":g/^$/d<CR>", "a\nb", "a\n\n\nb"],
+    ["mark on one of two equal lines", 0, "jmaggdd'a", 0, "x\nx\ny"],
+    // = and gc: the indent of Enter, and a KDL line comment
+    ["auto indent", 0, "=G", "a {\n\tb {\n\t\tc\n\t}\n}", "a {\n  b {\nc\n\t\t}\n  }"], ["line comment", 0, "gcj", "// a\n\t// b\nc", "a\n\tb\nc"],
+    ["line comment off", 0, "gcj", "a\n\tb\nc", "// a\n\t//b\nc"]];
+
+  /** A page of the editor with Vim mode on and the text in view, beside the graph. */
+  async function vimEditor(name) {
+    const opened = await editor(name), page = await (await fresh()).open(opened.url, DRAWN);
+    await page.size(1440, 900);
+    await page.eval(AUTO(false));
+    assert.equal(await page.eval(VIM_ON), "NORMAL");
+    return {...opened, page};
+  }
+  /** Each case of `cases` as a subtest; returns the number that failed, so a report can count them. */
+  async function vimCases(t, page, cases) {
+    for (const [name, at, keys, want, text = VT] of cases) {
+      await t.test(`${name}: ${keys}`, async () => {
+        await vim(page, "<Esc><Esc>");
+        await page.eval(SET(text, at));
+        await vim(page, keys);
+        assert.equal(await page.eval(typeof want === "number" ? CURSOR : TEXT), want);
+        assert.equal(await page.eval(MODE), "NORMAL");
+      });
+    }
+  }
+
+  test("vim: the agreed scope: modes, motions, edits, undo, and search, each with real keys", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const {page, close} = await vimEditor("vim-scope");
+    try {
+      await vimCases(t, page, VIM_MOVES.map(([keys, at]) => ["motion", 0, keys, at]));
+      await vimCases(t, page, VIM_EDITS.map(([at, keys, text]) => ["edit", at, keys, text]));
+      for (const [keys, mode] of [["v", "VISUAL"], ["V", "VISUAL LINE"], [":", "COMMAND"], ["i", "INSERT"]]) {
+        await t.test(`mode name: ${keys}`, async () => {
+          await vim(page, "<Esc><Esc>");
+          await page.eval(SET(VT, 0));
+          await vim(page, keys);
+          assert.equal(await page.eval(MODE), mode);
+          await vim(page, "<Esc>");
+          assert.equal(await page.eval(MODE), "NORMAL");
+          assert.equal(await page.eval(TEXT), VT, "a mode change does not change the text");
+        });
+      }
+    } finally { await close(); }
+  });
+
+  test("vim: features beyond the agreed scope, measured for the report", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const {page, close} = await vimEditor("vim-extras");
+    try { await vimCases(t, page, VIM_EXTRAS); } finally { await close(); }
+  });
+
+  test("vim: a character beyond the BMP, changes before Insert mode, typing in a Visual Block, a dialog after a dialog, a deleted mark, and a character in Normal mode", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const {page, close} = await vimEditor("vim-review");
+    const LINE_TEXT = "[document.getElementById('vim-line').hidden, document.getElementById('vim-cmd').textContent]";
+    try {
+      await vimCases(t, page, [["Replace mode over a character beyond the BMP", 0, "RX<Esc>", "Xabc", "😀abc"],
+        ["dot repeat of Backspace after a character beyond the BMP", 0, "i😀<BS><Esc>.", "abc", "abc"],
+        // the new line of o comes before Insert mode starts: `.` repeats only the typed X
+        ["dot repeat of o", 0, "oX<Esc>.", "abc\nX\nX\ndef", "abc\ndef"],
+        ["typing in a Visual Block", 0, "<C-v>jcX<Esc>", "Xbc\nXef", "abc\ndef"],
+        // the confirmation is a new dialog that the : dialog opens as it closes
+        ["confirmed substitution", 0, ":s/abc/X/gc<CR>yy", "X X", "abc abc"],
+        ["mark on a deleted line", 0, "jlmaddgg'a", 0, "aa\nbb\ncc"]]);
+      await t.test("an error of a : command stays in the status line", async () => {
+        await vim(page, "<Esc><Esc>");
+        await page.eval(SET("abc", 0));
+        await vim(page, ":unknown<CR>");
+        const [hidden, text] = await page.eval(LINE_TEXT);
+        assert.equal(hidden, false);
+        assert.match(text, /Not an editor command/);
+      });
+      await t.test("a character that comes without a key in Normal mode changes nothing, also where the editor dedents a }", async () => {
+        await vim(page, "<Esc><Esc>");
+        await page.eval(SET("a {\n\t\n}", 5)); // after the tab
+        await page.ime("}");
+        assert.equal(await page.eval(TEXT), "a {\n\t\n}");
+        assert.equal(await page.eval(MODE), "NORMAL");
+      });
+    } finally { await close(); }
+  });
+
+  test("vim: Backspace, Delete, Enter, Tab, and a paste on each line of a Visual Block, Backspace in Replace mode, and the marks over the text", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const {page, close} = await vimEditor("vim-block");
+    const MARKS = (kind) => `[...document.querySelectorAll('#decor .d-${kind}')].map((mark) => mark.style.top)`;
+    try {
+      await vimCases(t, page, [["Backspace in a Visual Block", 0, "<C-v>jIXY<BS><Esc>", "Xabc\nXdef", "abc\ndef"],
+        ["Backspace at the start of the lines of a Visual Block", 0, "<C-v>jI<BS>X<Esc>", "Xabc\nXdef", "abc\ndef"],
+        ["Delete in a Visual Block", 0, "<C-v>jI<Del><Esc>", "bc\nef", "abc\ndef"],
+        ["Enter in a Visual Block, then typing on each new line", 1, "<C-v>jI<CR>X<Esc>", "a\nXbc\nd\nXef", "abc\ndef"],
+        ["Enter in a Visual Block keeps the indent", 3, "<C-v>jI<CR><Esc>", "  a\n  b\n  c\n  d", "  ab\n  cd"],
+        ["Tab in a Visual Block", 0, "<C-v>jI<Tab><Esc>", "\tabc\n\tdef", "abc\ndef"],
+        ["dot repeat of a Visual Block insert with Backspace", 0, "<C-v>jIXY<BS><Esc>.", "XXabc\nXXdef", "abc\ndef"],
+        ["Backspace in Replace mode", 0, "RXY<BS><Esc>", "Xbcd", "abcd"],
+        ["Backspace in Replace mode before the start of the run", 1, "RX<BS><BS>Y<Esc>", "Ybcd", "abcd"],
+        ["Backspace in Replace mode after the line end", 0, "RXYZ<BS><BS><Esc>", "Xb", "ab"],
+        ["dot repeat of Backspace in Replace mode", 0, "RXY<BS><Esc>l.", "XXcd", "abcd"],
+        // Enter and Tab of Replace mode are typed characters that Backspace takes back
+        ["Backspace after Enter in Replace mode", 0, "RX<CR><BS><BS><Esc>", "abcd", "abcd"], ["Backspace after Tab in Replace mode", 0, "RX<Tab><BS><BS><Esc>", "abcd", "abcd"],
+        // a line that a block edit leaves as it is must not make vim.js skip the first change of the next Insert run
+        ["dot repeat after a Visual Block edit that leaves a line", 1, "<C-v>jI<Del><Esc>0iX<Esc>j0.", "Xa\nXa", "ab\na"]]);
+      await t.test("a paste with a line for each line of a Visual Block", async () => {
+        await vim(page, "<Esc><Esc>");
+        await page.eval(SET("abc\ndef", 0));
+        await vim(page, "<C-v>jI");
+        await page.eval("document.getElementById('src').dispatchEvent(new InputEvent('beforeinput', {inputType: 'insertFromPaste', data: '1\\n2', bubbles: true, cancelable: true})), true");
+        await vim(page, "<Esc>");
+        assert.equal(await page.eval(TEXT), "1abc\n2def");
+      });
+      await t.test("the other lines of a Visual Block, the cursors of a block in Insert mode, and the matches of a search show over the text", async () => {
+        await vim(page, "<Esc><Esc>");
+        await page.eval(SET(VT, 0));
+        await vim(page, "<C-v>jjl");
+        assert.deepEqual(await page.eval(MARKS("sel")), ["0px", "20px"], "the lines that the text field does not show");
+        await vim(page, "<Esc>");
+        assert.deepEqual(await page.eval(MARKS("sel")), []);
+        await page.eval(SET(VT, 0));
+        await vim(page, "<C-v>jjI");
+        assert.deepEqual(await page.eval(MARKS("caret")), ["20px", "40px"], "a cursor on each other line");
+        await vim(page, "<Esc>");
+        assert.deepEqual(await page.eval(MARKS("caret")), []);
+        await vim(page, "/ta<CR>");
+        await page.until(`document.querySelectorAll('#decor .d-match').length === 2`);
+        assert.deepEqual(await page.eval(MARKS("match")), ["0px", "20px"], "beta and delta");
+        await vim(page, ":noh<CR>");
+        assert.deepEqual(await page.eval(MARKS("match")), []);
+        await vim(page, "/ta<CR>");
+        await page.until(`document.querySelectorAll('#decor .d-match').length === 2`);
+        await page.eval(VIM_OFF);
+        assert.deepEqual(await page.eval(MARKS("match")), [], "off: no marks");
+        await page.eval(VIM_ON);
+        await vim(page, "j");
+        assert.deepEqual(await page.eval(MARKS("match")), [], "on again: the old search shows no marks");
+        // a match over a line end: a mark on each of its lines
+        await page.eval(SET("xa\nby", 0));
+        await vim(page, "/a\\nb<CR>");
+        await page.until(`document.querySelectorAll('#decor .d-match').length === 2`);
+        assert.deepEqual(await page.eval(MARKS("match")), ["0px", "20px"]);
+        await vim(page, ":noh<CR>");
+      });
+    } finally { await close(); }
+  });
+
+  test("vim: off in Visual or Insert mode, a change from outside, a selection, an empty undo, and H keep Vim's state right", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const {page, close} = await vimEditor("vim-state");
+    const LINE_OF_CURSOR = "(() => { const a = document.getElementById('src'); return a.value.slice(0, a.selectionStart).split('\\n').length - 1; })()";
+    try {
+      // a fresh page has nothing to undo: u leaves the text and the cursor
+      await page.eval(SET(VT, 5));
+      await vim(page, "u");
+      if (await page.eval(TEXT) === VT) assert.equal(await page.eval(CURSOR), 5, "an empty undo does not move the cursor");
+      // off in Visual mode: the cursor stays at the head of the selection
+      await page.eval(SET(VT, 2));
+      await vim(page, "vll");
+      await page.eval(VIM_OFF);
+      assert.equal(await page.eval(CURSOR), 4);
+      // off in Insert mode and on again: the old Insert run is gone, and `.` repeats only the new one
+      await page.eval(VIM_ON);
+      await page.eval(SET("abc", 0));
+      await vim(page, "iX");
+      await page.eval(VIM_OFF);
+      await page.eval(VIM_ON);
+      await vim(page, "iY<Esc>$.");
+      assert.equal(await page.eval(TEXT), "XYabYc");
+      // a change from outside in Visual mode ends it: the next x deletes one character, not the old range
+      await page.eval(SET(VT, 0));
+      await vim(page, "vj");
+      await page.eval(SET("one two\nthree", 0));
+      await sleep(50);
+      await vim(page, "x");
+      assert.deepEqual([await page.eval(TEXT), await page.eval(MODE)], ["ne two\nthree", "NORMAL"]);
+      // a selection made outside Vim's keys (the mouse) is what x deletes
+      await page.eval(SET("abcdef", 0));
+      await page.eval("(document.getElementById('src').setSelectionRange(2, 5), true)");
+      await sleep(50);
+      await vim(page, "x");
+      assert.equal(await page.eval(TEXT), "abf");
+      // H goes to the first line in view, not to the first line of the text
+      await vim(page, "<Esc>");
+      await page.eval(SET(Array.from({length: 120}, (_, i) => `line ${i}`).join("\n"), 0));
+      await page.eval("(document.getElementById('src').scrollTop = 50 * 20, true)");
+      await sleep(50);
+      await vim(page, "H");
+      assert.equal(await page.eval(LINE_OF_CURSOR), 50);
+    } finally { await close(); }
+  });
+
+  test("vim: off by default, kept in localStorage, and off again keeps the text, the cursor, and the plain editor; no key runs twice", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const {url: at, close} = await editor("vim-toggle");
+    try {
+      const page = await (await fresh()).open(at, DRAWN);
+      await page.size(1440, 900);
+      assert.deepEqual(await page.eval("[document.getElementById('vim').checked, document.getElementById('vim-line').hidden, 'vim' in document.getElementById('src').dataset]"), [false, true, false]);
+      // off: a key types as before
+      await page.eval(SET(VT, 0));
+      await vim(page, "x");
+      assert.equal(await page.eval(TEXT), "x" + VT);
+      // on, off, and on again three times: one x deletes one character
+      for (let i = 0; i < 3; i++) { await page.eval(VIM_ON); await page.eval(VIM_OFF); }
+      await page.eval(VIM_ON);
+      await page.eval(SET(VT, 0));
+      await vim(page, "x");
+      assert.equal(await page.eval(TEXT), VT.slice(1), "one listener: one x, one character");
+      // the choice is kept: after a reload the editor starts in Normal mode
+      await page.reload();
+      await page.until(DRAWN);
+      assert.deepEqual(await page.eval("[document.getElementById('vim').checked, document.getElementById('vim-st').textContent]"), [true, "NORMAL"]);
+      // off at a cursor: the text and the cursor stay, and keys type there
+      await page.eval(SET(VT, 7));
+      await vim(page, "w");
+      await page.eval(VIM_OFF);
+      assert.deepEqual([await page.eval(TEXT), await page.eval(CURSOR), await page.eval("'vim' in document.getElementById('src').dataset")], [VT, 11, false]);
+      await vim(page, "Z");
+      assert.equal(await page.eval(TEXT), VT.replace("gamma", "Zgamma"));
+      assert.equal(await page.eval("localStorage.getItem('skillflow-vim')"), "off");
+    } finally { await close(); }
+  });
+
+  test("layout: the view tabs stay in the middle of the header in Read and Edit mode; Vim's mode is in a status line under the text, and the bar keeps its rows", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    // how far the middle of the tabs is from the middle of the header, in px
+    const MIDDLE = "(() => { const t = document.querySelector('.vswitch').getBoundingClientRect(), b = document.querySelector('.vswitch').parentElement.getBoundingClientRect(); return Math.abs(Math.round(t.left + t.width / 2 - b.left - b.width / 2)); })()";
+    const BOX = (selector) => `(() => { const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom), Math.round(b.height)]; })()`;
+    // a rendered page loads the editor's style sheet only on Edit: the header keeps its columns
+    const page = await (await fresh()).open(url(render(tmp, EXAMPLE, "layout-tabs")));
+    await page.size(1440, 900);
+    await page.until("!!document.querySelector('.vswitch')");
+    const read = await page.eval(MIDDLE);
+    await page.eval("(document.getElementById('vt-source').click(), document.querySelector('.srcmode [data-mode=edit]').click(), true)");
+    await page.until(DRAWN);
+    assert.deepEqual([read, await page.eval(MIDDLE)], [0, 0], "Read and Edit mode");
+    const {url: at, close} = await editor("layout-server");
+    try {
+      const served = await (await fresh()).open(at, DRAWN);
+      // the editor of skillflowctl edit has the viewer's header too: the tabs in the middle, nothing over them, no sideways scroll
+      const CLEAR = "(() => { const v = document.querySelector('.vswitch').getBoundingClientRect(); return Math.round(Math.min(document.querySelector('.barutils').getBoundingClientRect().left - v.right, v.left - document.querySelector('.binfo').getBoundingClientRect().right)) >= 8 && document.documentElement.scrollWidth <= innerWidth; })()";
+      for (const width of [1440, 1001, 1000, 761]) {
+        await served.size(width, 900);
+        for (const mode of ["read", "edit"]) {
+          await served.eval(`(document.querySelector('.srcmode [data-mode=${mode}]').click(), true)`);
+          assert.deepEqual([await served.eval(MIDDLE), await served.eval(CLEAR)], [0, true], `the editor of skillflowctl edit, ${width} px, ${mode}`);
+        }
+      }
+      await served.size(1440, 900);
+      // Vim on: the bar has the same rows; the status line under the text shows the mode, and a : command opens in it, not over the text
+      await served.eval(AUTO(false));
+      const bar = await served.eval(BOX("#sfe-bar"));
+      assert.equal(await served.eval(VIM_ON), "NORMAL");
+      const [, edBottom, edHeight] = await served.eval(BOX(".ed")), [lineTop] = await served.eval(BOX("#vim-line"));
+      assert.deepEqual([await served.eval(BOX("#sfe-bar")), await served.eval("document.getElementById('sfe-bar').contains(document.getElementById('vim-st'))"), lineTop >= edBottom,
+        await served.eval("document.getElementById('vim-st').dataset.mode")], [bar, false, true, "normal"]);
+      await vim(served, ":");
+      assert.deepEqual([await served.eval(MODE), await served.eval("!!document.querySelector('#vim-cmd input')"), (await served.eval(BOX(".ed")))[2]], ["COMMAND", true, edHeight], "the text keeps its height");
+      await vim(served, "<Esc>i");
+      assert.deepEqual([await served.eval(MODE), await served.eval("document.getElementById('vim-st').dataset.mode")], ["INSERT", "insert"]);
+      await vim(served, "<Esc>");
+      await served.eval(VIM_OFF);
+      assert.deepEqual([await served.eval("document.getElementById('vim-line').hidden"), await served.eval(BOX("#sfe-bar"))], [true, bar]);
+    } finally { await close(); }
+  });
+
+  test("vim: Normal mode types nothing; Tab leaves the text; Insert mode keeps the list of suggestions, its Escape, and the indent on Enter", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const {page, close} = await vimEditor("vim-insert");
+    try {
+      await page.eval(SET(VT, 0));
+      for (const key of ["Ж", "\\", "#", "*", "Enter", "Backspace"]) await page.press(key);
+      assert.equal(await page.eval(TEXT), VT, "keys that are no edit command change no text");
+      // Insert mode at the end of a block's first line: Enter indents one level as without Vim
+      const flow = "skillflow 1.0\n\nphase one {\n}\n";
+      await page.eval(SET(flow, flow.indexOf("{") + 1));
+      await page.eval(AUTO(true));
+      await vim(page, "a<CR>");
+      assert.equal(await page.eval(MODE), "INSERT");
+      assert.equal(await page.eval(TEXT), "skillflow 1.0\n\nphase one {\n\t\n}\n", "the indent on Enter");
+      // a typed word opens the list; the first Escape closes it, the second one goes to Normal mode
+      await vim(page, "st");
+      assert.equal(await page.eval("document.getElementById('pop').hidden"), false, "the list opens in Insert mode");
+      await vim(page, "<Esc>");
+      assert.deepEqual([await page.eval("document.getElementById('pop').hidden"), await page.eval(MODE)], [true, "INSERT"]);
+      await vim(page, "<Esc>");
+      assert.equal(await page.eval(MODE), "NORMAL");
+      // Enter in the list inserts the template, as without Vim
+      await vim(page, "Ae");
+      assert.equal(await page.eval("document.getElementById('pop').hidden"), false);
+      await page.press("Enter");
+      assert.match(await page.eval(TEXT), /\tstep name by=llm "what the step does"/);
+      await vim(page, "<Esc><Esc>");
+      // IME text goes in as typed in Insert mode
+      await vim(page, "o");
+      await page.ime("日本語");
+      await vim(page, "<Esc>");
+      assert.match(await page.eval(TEXT), /\n\t日本語\n/);
+      // Tab in Normal mode moves the focus out of the text
+      await page.press("Tab");
+      assert.notEqual(await page.eval("document.activeElement.id"), "src");
+    } finally { await close(); }
+  });
+
+  test("vim: an edit runs the check and redraws once; a motion runs no check; the cursor rings its card; :w and the editor's keys save and draw", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const {page, flow, close} = await vimEditor("vim-pipeline");
+    try {
+      await sleep(300);
+      const quiet = await page.eval(CHECKED);
+      // motions only: the cursor goes to the line of `step draft`, and that card gets the ring
+      await vim(page, `gg${lineOf(EXAMPLE, "step draft")}Gjk`);
+      await sleep(400);
+      assert.equal(await page.eval(CHECKED), quiet, "a motion runs no check and draws nothing");
+      assert.equal(await page.eval("document.querySelector('.canvas .node.sfx-cur .nm')?.textContent"), "draft");
+      // one edit: one check, one draw, one changed card, the dirty mark
+      const renders = Number(await page.eval("document.documentElement.dataset.renders"));
+      await vim(page, "/type<CR>ciwkind<Esc>");
+      await page.until(`Number(document.documentElement.dataset.renders) === ${renders + 1}`);
+      await sleep(300);
+      assert.deepEqual([(await page.eval(EDITOR)).marks, (await page.eval(EDITOR)).dirty, Number(await page.eval("document.documentElement.dataset.renders"))], [[0, 1], true, renders + 1]);
+      // :w saves as Save does
+      await vim(page, ":w<CR>");
+      await page.until("!document.documentElement.hasAttribute('data-dirty')");
+      assert.equal(fs.readFileSync(flow, "utf8"), EXAMPLE.replace("by type", "by kind"));
+      // the editor's keys in Normal mode: Ctrl+S saves, Ctrl+Enter draws again, Alt+Shift+F formats, F8 goes to a problem
+      await vim(page, "x");
+      await page.press("s", 2);
+      await page.until("!document.documentElement.hasAttribute('data-dirty')");
+      const drawn = Number(await page.eval("document.documentElement.dataset.renders"));
+      await page.press("Enter", 2);
+      await page.until(`Number(document.documentElement.dataset.renders) > ${drawn}`);
+      const spaced = EXAMPLE.replace("\tinput tag", "  input tag");
+      await page.eval(SET(spaced, 0));
+      await page.press("F", 1 | 8);
+      assert.equal(await page.eval(TEXT), formatFlow(spaced), "Alt+Shift+F formats");
+      assert.equal(await page.eval(MODE), "NORMAL");
+    } finally { await close(); }
+  });
+
+  test("vim: u and Ctrl+r undo native typing and Vim edits in one history; the history bar follows; Format and a change on disk keep Vim working", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const {page, flow, close} = await vimEditor("vim-undo");
+    try {
+      const line = lineOf(EXAMPLE, "tools gh"), start = EXAMPLE.split("\n").slice(0, line - 1).join("\n").length + 1;
+      await page.eval(`(document.getElementById('src').setSelectionRange(${start}, ${start}), true)`);
+      // native typing in Insert mode, then a Vim edit
+      await vim(page, "A cli<Esc>");
+      const typed = EXAMPLE.replace("tools gh", "tools gh cli");
+      assert.equal(await page.eval(TEXT), typed);
+      await page.until(`document.getElementById('scrub').max === '1'`);
+      await sleep(1100); // a pause ends a run of typing: the next edit is an edit of its own (history.mjs PAUSE)
+      await vim(page, "dd");
+      const deleted = typed.replace("\t\ttools gh cli\n", "");
+      assert.equal(await page.eval(TEXT), deleted);
+      await page.until(`document.getElementById('scrub').max === '2'`);
+      // u: back to the typed text, then to the text before; the history bar shows those edits and makes no new one
+      await vim(page, "u");
+      assert.equal(await page.eval(TEXT), typed);
+      // the Insert run is one change, as in Vim: one more u takes all its typing back
+      await vim(page, "u");
+      assert.equal(await page.eval(TEXT), EXAMPLE);
+      const steps = 2;
+      await page.until("document.getElementById('scrub').value === '0'");
+      assert.equal(await page.eval("document.getElementById('scrub').max"), "2", "Undo makes no new edit");
+      await vim(page, "<C-r>".repeat(steps));
+      assert.equal(await page.eval(TEXT), deleted);
+      await page.until("document.getElementById('scrub').value === '2'");
+      // the browser's own Undo key (⌘Z) goes the same way
+      await page.command("undo", 4);
+      assert.equal(await page.eval(TEXT), typed);
+      // the history bar sets an earlier text: Vim edits that text
+      await page.eval(CLICK("h-back"));
+      await page.eval(CLICK("h-back"));
+      assert.equal(await page.eval(TEXT), EXAMPLE);
+      await page.eval("(document.getElementById('src').focus(), document.getElementById('src').setSelectionRange(0, 0), true)");
+      await vim(page, "x");
+      assert.equal(await page.eval(TEXT), EXAMPLE.slice(1));
+      // Format puts a new text: Vim edits the new text
+      const spaced = EXAMPLE.replace("\tinput tag", "  input tag");
+      await page.eval(SET(spaced, 0));
+      await page.eval(CLICK("fmt"));
+      assert.equal(await page.eval(TEXT), formatFlow(spaced));
+      await page.eval("(document.getElementById('src').focus(), document.getElementById('src').setSelectionRange(0, 0), true)");
+      await vim(page, "dw");
+      assert.equal(await page.eval(TEXT), formatFlow(spaced).replace("skillflow ", ""));
+      // a change on disk loads a new text when nothing is unsaved: Vim edits the new text
+      await page.press("s", 2);
+      await page.until("!document.documentElement.hasAttribute('data-dirty')");
+      writeOutside(flow, "// new\n" + EXAMPLE);
+      await page.until(`document.getElementById('src').value.startsWith('// new')`);
+      await page.eval("(document.getElementById('src').focus(), document.getElementById('src').setSelectionRange(0, 0), true)");
+      await vim(page, "dd");
+      assert.equal(await page.eval(TEXT), EXAMPLE);
+    } finally { await close(); }
+  });
+
+  test("vim: u and Ctrl+r take back and put back the whole change of one command, with its Insert run, as Vim does", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const {page, close} = await vimEditor("vim-undo-blocks");
+    try {
+      await vimCases(t, page, [["an Insert run is one change", 0, "Aabc<Esc>u", "x", "x"], ["Ctrl+r puts the Insert run back", 0, "Aabc<Esc>u<C-r>", "xabc", "x"],
+        ["o and its Insert run", 0, "oone two<Esc>u", "x", "x"], ["cw with its typed word", 0, "cwomega<Esc>u", "alpha beta", "alpha beta"],
+        ["an arrow key in Insert mode starts a new change", 0, "Afoo<Left>bar<Esc>u", "xfoo", "x"], ["the change before the arrow key", 0, "Afoo<Left>bar<Esc>uu", "x", "x"],
+        ["a macro is one change", 0, "qaxxq@au", "cdef", "abcdef"], ["the keys that record a macro are a change each", 0, "qaxxq@auu", "bcdef", "abcdef"],
+        ["a dot repeat is one change", 0, "cwX<Esc>w.u", "X beta gamma", "alpha beta gamma"],
+        ["a Visual Block insert is one change", 0, "<C-v>jIXY<Esc>u", "abc\ndef", "abc\ndef"], ["a Replace run is one change", 0, "RXYZ<Esc>u", "abcd", "abcd"],
+        ["a : command is one change", 0, ":%s/a/z/<CR>u", "a1\na2\nb", "a1\na2\nb"], ["a count of u", 0, "xxx2u", "bcd", "abcd"],
+        ["typing that gives the old text back", 0, "Aab<BS><BS>c<Esc>u", "x", "x"], ["and its redo", 0, "Aab<BS><BS>c<Esc>u<C-r>", "xc", "x"],
+        ["the change before typing that gave the old text back", 0, "Aq<Esc>Aab<BS><BS>c<Esc>uu", "x", "x"], ["a run that ends on its old text keeps its steps for the change before", 0, "Aq<Esc>Aab<BS><BS><Esc>u", "x", "x"], ["a Replace run that ends on its old text", 0, "Aq<Esc>Rab<BS><BS><Esc>u", "x", "x"], ["two runs that end on their old text", 0, "Aq<Esc>Aa<BS><Esc>Ab<BS><Esc>u", "x", "x"], ["Ctrl+r passes the steps that a change left to the next", 0, "Aq<Esc>Aab<BS><BS>c<Esc>uu<C-r><C-r>", "xqc", "x"], ["a : command with confirmations is one change", 0, ":%s/a/z/gc<CR>yyu", "a1\na2\nb", "a1\na2\nb"], ["two changes back and forward", 0, "Aab<Esc>Acd<Esc>uu<C-r><C-r>", "xabcd", "x"], ["a new change ends the redo", 0, "Aab<Esc>uAcd<Esc>u<C-r>", "xcd", "x"]]);
+      // a mouse click in Insert mode starts a new change, as an arrow key does
+      await vim(page, "<Esc><Esc>");
+      await page.eval(SET("abc\ndef", 0));
+      await vim(page, "AXY");
+      const box = await page.eval("(() => { const r = document.getElementById('src').getBoundingClientRect(); return [r.left, r.top]; })()");
+      const char = await page.eval("(() => { const s = document.createElement('span'); s.textContent = 'x'.repeat(100); s.style.cssText = 'position:absolute;white-space:pre;font:13px ui-monospace,\"SF Mono\",Menlo,Consolas,monospace'; document.body.append(s); const w = s.getBoundingClientRect().width / 100; s.remove(); return w; })()");
+      for (const type of ["mousePressed", "mouseReleased"]) await page.mouse(type, box[0] + 14 + char * 1.2, box[1] + 10 + 20 + 10);
+      await vim(page, "Z<Esc>");
+      assert.equal(await page.eval(TEXT), "abcXY\ndZef");
+      await vim(page, "u");
+      assert.equal(await page.eval(TEXT), "abcXY\ndef", "u takes back the text typed after the click");
+      await vim(page, "u");
+      assert.equal(await page.eval(TEXT), "abc\ndef", "a second u takes back the text typed before it");
+    } finally { await close(); }
+  });
+
+  test("vim: Unicode, empty lines, tabs, and the last line break stay whole; a mouse click places the Normal cursor", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const {page, close} = await vimEditor("vim-text");
+    try {
+      const text = "α😀β\n\n\tx y\n";
+      for (const [at, keys, want] of [[0, "lx", "αβ\n\n\tx y\n"], [0, "x", "😀β\n\n\tx y\n"], [0, "jdd", "α😀β\n\tx y\n"], [0, "Gx", text], [0, "jjwx", "α😀β\n\n\t y\n"], [0, "jjdd", "α😀β\n\n"], [0, "jjyyP", "α😀β\n\n\tx y\n\tx y\n"]]) {
+        await t.test(keys, async () => {
+          await vim(page, "<Esc><Esc>");
+          await page.eval(SET(text, at));
+          await vim(page, keys);
+          assert.equal(await page.eval(TEXT), want);
+        });
+      }
+      // a click on the text puts the Normal cursor there
+      await page.eval(SET(VT, 0));
+      const box = await page.eval("(() => { const r = document.getElementById('src').getBoundingClientRect(); return [r.left, r.top]; })()");
+      const char = await page.eval("(() => { const s = document.createElement('span'); s.textContent = 'x'.repeat(100); s.style.cssText = 'position:absolute;white-space:pre;font:13px ui-monospace,\"SF Mono\",Menlo,Consolas,monospace'; document.body.append(s); const w = s.getBoundingClientRect().width / 100; s.remove(); return w; })()");
+      for (const type of ["mousePressed", "mouseReleased"]) await page.mouse(type, box[0] + 14 + char * 8.2, box[1] + 10 + 20 + 10);
+      await vim(page, "x");
+      assert.equal(await page.eval(TEXT), VT.replace('  delta "', '  delta '));
+    } finally { await close(); }
+  });
+
+  test("vim: a rendered page works offline in Vim mode, asks the network for nothing, and Reset keeps Vim working", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const file = render(tmp, EXAMPLE, "vim-offline"), html = fs.readFileSync(file, "utf8");
+    const map = JSON.parse(/<script type="importmap">([\s\S]*?)<\/script>/.exec(html)[1]).imports;
+    assert.deepEqual(Object.values(map).filter((target) => !target.startsWith("data:text/javascript;base64,")), [], "every module is in the page");
+    const modules = Object.values(map).map((target) => Buffer.from(target.split(",")[1], "base64").toString("utf8")).join("\n");
+    assert.deepEqual([/^\s*(?:import|export)\b[^;]*?\bfrom\s*["'](?![.]|sf\/|node:)[^"']+["']/m.test(modules), /node_modules|https?:\/\/[^"'\s]*\.m?js/.test(modules)], [false, false], "no bare, node_modules, or remote import");
+    const page = await (await fresh()).open(url(file) + "#edit");
+    await page.until(DRAWN);
+    await page.offline();
+    await page.size(1440, 900);
+    await page.until(DRAWN);
+    assert.equal(await page.eval(VIM_ON), "NORMAL");
+    await page.eval("(document.getElementById('src').setSelectionRange(0, 0), true)");
+    await vim(page, "dwu<C-r>");
+    assert.equal(await page.eval(TEXT), EXAMPLE.replace("skillflow ", ""));
+    await page.eval(CLICK("reset"));
+    assert.equal(await page.eval(TEXT), EXAMPLE);
+    await page.eval("(document.getElementById('src').focus(), document.getElementById('src').setSelectionRange(0, 0), true)");
+    await vim(page, "x");
+    assert.equal(await page.eval(TEXT), EXAMPLE.slice(1));
+    assert.deepEqual(page.requests().filter((address) => !/^(file|data):/.test(address)), [], "no request leaves the page");
   });
 
 });

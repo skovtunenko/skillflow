@@ -61,6 +61,21 @@ html[data-dirty] #save{background:var(--accent-fill);border-color:var(--accent-f
 #hl .l{height:var(--lh);padding-right:14px;width:max-content;min-width:100%}
 #hl .l.cur{background:color-mix(in srgb,var(--accent) 7%,transparent)}
 #src{overflow:auto;background:transparent;color:transparent;caret-color:var(--ink);resize:none;outline:none;z-index:1}
+/* Vim mode: a block caret in Normal and Visual mode where the browser draws one (caret-shape); elsewhere the bar caret */
+#src[data-vim=normal],#src[data-vim^=visual]{caret-shape:block;caret-color:color-mix(in srgb,var(--accent) 55%,transparent)}
+/* the status line under the text, as in Vim: the mode at the start, then the : command line or a message. It shows while Vim mode
+   is on, so the text keeps its height when a command opens, and the bar above keeps its width */
+#vim-line:not([hidden]){flex:none;display:flex;align-items:center;gap:10px;padding:3px 14px;border-top:1px solid var(--line);background:var(--surface-2);font:13px/var(--lh) var(--mono)}
+#vim-st{flex:none;min-width:7ch;padding:0 6px;border-radius:4px;text-align:center;font:600 11px/var(--lh) var(--mono);letter-spacing:.04em;white-space:nowrap;color:var(--accent);background:var(--accent-soft)}
+#vim-st[data-mode=insert]{color:var(--code);background:var(--code-soft)}
+#vim-st[data-mode^=visual]{color:var(--llm);background:var(--llm-soft)}
+#vim-st[data-mode=replace]{color:var(--fail);background:var(--fail-soft)}
+#vim-st[data-mode=command-line]{color:var(--human);background:var(--human-soft)}
+@media (forced-colors:active){#vim-st{border:1px solid CanvasText}}
+#vim-cmd{flex:1;min-width:0;height:var(--lh);white-space:pre;overflow:hidden;text-overflow:ellipsis}
+/* vim.js writes font-family:monospace into its prompt, a generic font with other metrics: the line would grow when : opens */
+#vim-cmd *{font:inherit!important}
+#vim-cmd input{all:unset;width:calc(100% - 2ch);font:inherit}
 #src:focus-visible{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 55%,transparent)}
 #src::selection{background:color-mix(in srgb,var(--accent) 28%,transparent);color:transparent}
 .sq-error{text-decoration:underline wavy var(--err) 1px;text-underline-offset:4px;background:color-mix(in srgb,var(--err) 7%,transparent)}
@@ -68,6 +83,13 @@ html[data-dirty] #save{background:var(--accent-fill);border-color:var(--accent-f
 .sq-todo{text-decoration:underline dotted var(--todo) 1.5px;text-underline-offset:4px}
 #flash{position:absolute;left:0;right:0;height:var(--lh);pointer-events:none;opacity:0}
 #flash.go{animation:sfeFlash 1.2s ease-out}
+/* marks over the text in Vim mode: the other lines of a Visual Block, a cursor on each line of a block, the matches of a search */
+#decor{position:absolute;top:10px;left:14px;pointer-events:none}
+#decor i{position:absolute;height:var(--lh)}
+.d-sel{background:color-mix(in srgb,var(--accent) 28%,transparent)}
+.d-caret{min-width:2px;background:var(--ink)}
+.d-match{background:color-mix(in srgb,var(--warn) 30%,transparent);border-radius:2px}
+@media (forced-colors:active){#decor i{forced-color-adjust:none;background:Highlight}#decor .d-match{background:Mark}}
 @keyframes sfeFlash{0%{opacity:1;background:color-mix(in srgb,var(--accent) 30%,transparent)}100%{opacity:0}}
 
 /* the list gives its room back before the text goes below seven lines, and folds to its bar */
@@ -156,5 +178,3 @@ html[data-dirty] .srcmode [data-mode=edit]::after{content:"";width:6px;height:6p
 /* a short editor (Split on a phone): the bar is one row that scrolls sideways and the text keeps fewer lines, so the text and the
    Problems bar stay in the box; when even that does not fit, the box scrolls (#sf-park cuts what is outside it) */
 @container sfe (max-height:420px){.sfe-bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}.sfe-hist,.sfe-acts{flex:none}.sfe-acts{flex-wrap:nowrap}.ed{min-height:4lh}}
-/* the edit page's header has one more tab: the controls at the right keep their width, and the title gives way */
-@media (min-width:761px){.bar{grid-template-columns:minmax(0,1fr) auto auto}}

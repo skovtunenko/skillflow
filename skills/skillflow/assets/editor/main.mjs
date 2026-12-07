@@ -16,6 +16,7 @@ import {prefsPair, readPrefs} from "./layout.mjs";
 import {byLine, problemAt, problemList, stepProblem} from "./problems.mjs";
 import {canLink, download, linkFile, serverStore} from "./store.mjs";
 import {changedLines, isDirty, opened, outside, toDisk, toEditor} from "./sync.mjs";
+import {vimMode} from "./vim-adapter.mjs";
 
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
@@ -466,6 +467,11 @@ $("save").addEventListener("click", save);
 $("link").addEventListener("click", link);
 $("dl-flow").addEventListener("click", downloadFlow);
 $("reset").addEventListener("click", reset);
+// Vim keys in the text field, off until the person turns them on; :w saves as the Save button does
+const vim = vimMode(code, {save, status: $("vim-st"), line: $("vim-cmd"), bar: $("vim-line")});
+$("vim").checked = kept("skillflow-vim", "off");
+vim.toggle($("vim").checked);
+$("vim").addEventListener("change", (event) => { keep("skillflow-vim", event.target.checked); vim.toggle(event.target.checked); code.area.focus({preventScroll: true}); });
 
 document.addEventListener("keydown", (event) => {
   const command = event.metaKey || event.ctrlKey;

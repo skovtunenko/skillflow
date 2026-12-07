@@ -43,7 +43,8 @@ const ownFiles = () => ({
   "/app/SKILL.md": readFileSync(join(SKILLFLOW, "SKILL.md"), "utf8"),
   "/app/references/example.md": readFileSync(join(SKILLFLOW, "references", "example.md"), "utf8"),
   // the notices that the Help view shows
-  ...Object.fromEntries(["PIN.json", "LICENSE.md"].map((name) => [`/app/scripts/_vendor/bgotink-kdl/${name}`, readFileSync(join(SKILLFLOW, "scripts", "_vendor", "bgotink-kdl", name), "utf8")])),
+  ...Object.fromEntries([["bgotink-kdl", "PIN.json"], ["bgotink-kdl", "LICENSE.md"], ["codemirror-vim-core", "PIN.json"], ["codemirror-vim-core", "LICENSE"]]
+    .map(([dir, name]) => [`/app/scripts/_vendor/${dir}/${name}`, readFileSync(join(SKILLFLOW, "scripts", "_vendor", dir, name), "utf8")])),
 });
 
 /**

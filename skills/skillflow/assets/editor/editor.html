@@ -13,6 +13,8 @@
         <i class="sep"></i>
         <button type="button" class="tb" id="ws" aria-pressed="false" aria-label="Show spaces and tabs" data-tip="Show spaces as dots and tabs as arrows"><svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M11.5 3H7a2.75 2.75 0 0 0 0 5.5h1.5M8.5 3v10M11 3v10"/></svg></button>
         <i class="sep"></i>
+        <label class="tog" data-tip="Vim keys in the text: Normal, Insert, Visual, and : commands. Off: the text field types as usual"><input type="checkbox" role="switch" id="vim">Vim</label>
+        <i class="sep"></i>
         <button type="button" class="tb" id="fmt" aria-label="Format" data-tip="Rewrite the text in the standard SkillFlow layout (Alt+Shift+F)"><svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3.5h10M7 8h6M3 12.5h10M3 6.2 4.8 8 3 9.8"/></svg><span class="lbl">Format</span></button>
       </div>
       <span id="st-file" role="status"></span>
@@ -26,6 +28,7 @@
   </div>
   <div class="ed"><div id="gutter" aria-hidden="true"></div>
     <div class="edcode"><div id="hl" aria-hidden="true"></div><textarea id="src" spellcheck="false" wrap="off" autocapitalize="off" autocomplete="off" aria-label="Flow text" aria-describedby="keys" aria-autocomplete="list" aria-controls="pop"></textarea><ul id="pop" role="listbox" aria-label="Suggestions" hidden></ul></div><div id="ruler" aria-hidden="true"></div></div>
+  <div id="vim-line" hidden><span id="vim-st" role="status"></span><div id="vim-cmd" hidden></div></div>
   <div class="problems" id="pbox">
     <div class="pbar">
       <button type="button" id="p-toggle" aria-expanded="true" aria-controls="problems" data-tip="Show or hide the list of problems"><svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg><span>Problems</span></button>
@@ -37,7 +40,7 @@
     </div>
     <p class="vh" id="p-say" role="status"></p><ul id="problems" aria-label="Problems"></ul>
   </div>
-  <p class="vh" id="keys">Ctrl or ⌘ with S saves. Ctrl or ⌘ with Enter draws again. Alt+Shift+F formats. F8 goes to the next problem. Alt with the Down arrow shows what fits at the cursor. Escape, then Tab leaves the text.</p>
+  <p class="vh" id="keys">Ctrl or ⌘ with S saves. Ctrl or ⌘ with Enter draws again. Alt+Shift+F formats. F8 goes to the next problem. Alt with the Down arrow shows what fits at the cursor. Escape, then Tab leaves the text. In Vim mode, Tab in Normal mode leaves the text.</p>
   <p class="vh" id="pop-say" aria-live="polite"></p>
 </div>
 <dialog id="conflict" aria-labelledby="cf-title">
