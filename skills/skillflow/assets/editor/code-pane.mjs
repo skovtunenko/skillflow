@@ -17,7 +17,8 @@ const marked = (text) => escapeHtml(text).replace(/[ \t]/g, (char) => `<span cla
  */
 export function codePane(tokenize, {onInput, onLine, grammar, auto}) {
   const area = document.getElementById("src"), layer = document.getElementById("hl"), gutter = document.getElementById("gutter"), ruler = document.getElementById("ruler");
-  const state = {problems: new Map(), line: 0, leaving: false, marks: false, loading: false};
+  // decor: the marks of decorate(), drawn over the text as the #flash is
+  const state = {problems: new Map(), line: 0, leaving: false, marks: false, loading: false, decor: ""};
   const aid = suggester(area, document.getElementById("pop"), document.getElementById("pop-say"), {tokenize, grammar, auto});
   const insert = (text) => document.execCommand("insertText", false, text); // the browser's Undo takes it back
   const cursorLine = () => area.value.slice(0, area.selectionStart).split("\n").length;
@@ -34,7 +35,7 @@ export function codePane(tokenize, {onInput, onLine, grammar, auto}) {
     layer.innerHTML = lines.map((html, index) => {
       const problem = state.problems.get(index + 1);
       return `<div class="l${problem ? " sq-" + problem.kind : ""}${index + 1 === current ? " cur" : ""}">${html || " "}</div>`;
-    }).join("") + '<div class="l"> </div><div id="flash"></div>';
+    }).join("") + `<div class="l"> </div><div id="flash"></div><div id="decor">${state.decor}</div>`;
     gutter.innerHTML = lines.map((_, index) => {
       const problem = state.problems.get(index + 1);
       const title = problem ? ` data-tip="${tipOf(index + 1, problem)}"` : "";
@@ -45,11 +46,16 @@ export function codePane(tokenize, {onInput, onLine, grammar, auto}) {
     follow();
   }
 
+  /** Bring `line` into view when it is not. */
+  const reveal = (line) => {
+    const top = (line - 1) * LINE;
+    if (top < area.scrollTop || top > area.scrollTop + area.clientHeight - 3 * LINE) area.scrollTop = Math.max(0, top - area.clientHeight / 3);
+  };
   /** Select `line`, bring it into view, and flash it. */
   function jumpTo(line, focus = true) {
     const lines = area.value.split("\n"), start = lines.slice(0, line - 1).reduce((sum, text) => sum + text.length + 1, 0), top = (line - 1) * LINE;
     area.setSelectionRange(start, start + (lines[line - 1] ?? "").length);
-    if (top < area.scrollTop || top > area.scrollTop + area.clientHeight - 3 * LINE) area.scrollTop = Math.max(0, top - area.clientHeight / 3);
+    reveal(line);
     if (focus) area.focus({preventScroll: true});
     state.line = line;
     paint();
@@ -84,8 +90,8 @@ export function codePane(tokenize, {onInput, onLine, grammar, auto}) {
     // after Escape the next Tab moves the focus, so the keyboard can leave the field; an Escape that closes the list does not count
     const leaving = state.leaving && event.key === "Tab";
     state.leaving = event.key === "Escape" && !aid.open && !aid.filling;
-    // an IME's Enter ends its composition: no key of the editor runs then
-    if (event.isComposing || leaving || aid.key(event) || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    // an IME's Enter ends its composition: no key of the editor runs then; a key that Vim mode took is not typing
+    if (event.isComposing || event.defaultPrevented || leaving || aid.key(event) || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     const before = area.value.slice(0, area.selectionStart);
     // Enter keeps the indent of its line, and adds a level after `{`; Tab indents, as fmt writes it
     let text = event.key === "Enter" ? newLine(before.slice(before.lastIndexOf("\n") + 1)) : event.key === "Tab" ? "\t" : null;
@@ -116,12 +122,25 @@ export function codePane(tokenize, {onInput, onLine, grammar, auto}) {
 
   return {
     area, paint, jumpTo, cursorLine,
+    /** Bring the cursor's line into view. */
+    reveal: () => reveal(cursorLine()),
+    /** True while the list is open or a template's fields are to fill: Escape is theirs. */
+    get suggesting() { return aid.open || aid.filling; },
     /** The line at the top of the view; with `line`, that line comes to the top. */
     topLine(line) { if (line) area.scrollTop = (line - 1) * LINE; return Math.round(area.scrollTop / LINE) + 1; },
     /** Open the list of what fits at the cursor. */
     suggest: () => aid.ask(),
     /** Show or hide the marks of spaces and tabs. */
     showSpaces(on) { state.marks = on; paint(); },
+    /**
+     * Draw marks over the text, without a new highlight: [{line, col, width, kind}], with 0-based lines and columns of the monospace text.
+     * kind: "sel" (a selected range), "caret" (a second cursor), or "match" (a match of a search).
+     */
+    decorate(marks) {
+      state.decor = marks.map(({line, col, width, kind}) => `<i class="d-${kind}" style="top:${line * LINE}px;left:${col}ch;width:${width}ch"></i>`).join("");
+      const decor = layer.querySelector("#decor");
+      if (decor) decor.innerHTML = state.decor;
+    },
     /** Show the problems of a check: Map of line -> {kind, items}. */
     mark(problems) { state.problems = problems; paint(); },
     /** Put `text` in the place of the whole text. `undoable`: the browser's Undo brings the old text back. */

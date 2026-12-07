@@ -1,0 +1,14 @@
+{
+  "package": "@replit/codemirror-vim-core",
+  "version": "0.1.0",
+  "tarball": "https://registry.npmjs.org/@replit/codemirror-vim-core/-/codemirror-vim-core-0.1.0.tgz",
+  "integrity": "sha512-1i6EBKpcNfDKvTmTh6N6g9lL6udD5t+uFNh4JCqozRnVlvUGOps7h/QzS2ne4zcvPUjvApKpmcP7Grc3fNbZiQ==",
+  "repository": "https://github.com/replit/codemirror-vim/tree/master/packages/codemirror-vim-core",
+  "files": {
+    "vim.js": "a8c2887193e966a6d1c4acf01105a0b6e8ed11e8ff26dfe3bb8a898649efe650",
+    "LICENSE": "aa8f65819a471c1a25fb3c0816c5a75e45f009b7899d292ee3cc70d9dbdd8f7e"
+  },
+  "source": {
+    "commit": "263bfbbd6a9b95d3e9c5c772df72358f301a791a"
+  }
+}

@@ -397,12 +397,12 @@ export const viewerScript = () => "/* SkillFlow interactive viewer v2. Reads the
 // the viewer's DOM-free files in assets/viewer-lib/: each declares one name, `sf…`, which the viewer reads; Node tests run each alone
 export const VIEWER_LIBS = ["text.js", "comments.js", "kdl.js", "geometry.js"];
 
-/** help.html with the notices of the third-party code: the version from the pin of the vendored parser, and the text of its license file. */
+/** help.html with the notices of the third-party code: the version from the pin of each vendored part, and the text of its license file. */
 function helpHtml() {
-  const vendor = join(import.meta.dirname, "_vendor", "bgotink-kdl"), read = (name) => readFileSync(join(vendor, name), "utf8");
-  return readFileSync(join(ASSETS, "help.html"), "utf8")
-    .replace("<!--kdl-version-->", () => escapeHtml(JSON.parse(read("PIN.json")).version))
-    .replace("<!--kdl-license-->", () => escapeHtml(read("LICENSE.md").trim()));
+  const read = (dir, name) => readFileSync(join(import.meta.dirname, "_vendor", dir, name), "utf8");
+  return [["kdl", "bgotink-kdl", "LICENSE.md"], ["vim", "codemirror-vim-core", "LICENSE"]].reduce((html, [part, dir, license]) => html
+    .replace(`<!--${part}-version-->`, () => escapeHtml(JSON.parse(read(dir, "PIN.json")).version))
+    .replace(`<!--${part}-license-->`, () => escapeHtml(read(dir, license).trim())), readFileSync(join(ASSETS, "help.html"), "utf8"));
 }
 
 /** The page of `model`. `head` and `tail` are HTML that an edit page adds: at the end of the head, and after the page script. */
