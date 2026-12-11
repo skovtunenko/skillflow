@@ -171,7 +171,11 @@ downloads the flow (other browsers).
 
 A page that `render` writes holds the same editor as a sandbox, for a reader
 with no Node.js. Edit in its Source view starts the editor on the page's text;
-the address `#edit` starts it at once.
+the address `#edit` starts it at once. Copy link gives an address that holds
+the text (`#kdl=` and the text compressed); that address opens its text in
+the Graph view, with the editor ready in the Source view, and nothing goes
+to a server. A link longer than 32,000 characters
+is refused, as some browsers and chats cut it.
 The page holds no file of the skill folder, so the sandbox does not check
 `file=` targets, `ref=` labels, `skill-version`, or `skill=`. Save flow
 writes to a file that the reader links, or downloads the flow; Reset puts the
