@@ -1,6 +1,6 @@
 {
   "name": "skillflow",
-  "version": "2026.1207.4",
+  "version": "2026.1211.1",
   "description": "Describes the workflow of a skill as a KDL flow file, checks and syncs the skill against it, and renders it as an HTML page.",
   "author": {
     "name": "skovtunenko",

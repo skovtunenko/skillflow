@@ -14,6 +14,7 @@ import {escapeHtml, htmlLines} from "./highlight.mjs";
 import {atLast, goTo, noEdits, record} from "./history.mjs";
 import {prefsPair, readPrefs} from "./layout.mjs";
 import {byLine, problemAt, problemList, stepProblem} from "./problems.mjs";
+import {flowHash, LINK_LIMIT, readFlowHash} from "./flow-link.mjs";
 import {canLink, download, linkFile, serverStore} from "./store.mjs";
 import {changedLines, isDirty, opened, outside, toDisk, toEditor} from "./sync.mjs";
 import {vimMode} from "./vim-adapter.mjs";
@@ -44,6 +45,10 @@ const state = {sync: opened(boot.files[boot.flow]), store: boot.server ? serverS
 const empty = JSON.parse($("flow-model").textContent);
 // the sandbox: the page's own text, which Reset puts back and which the page's comments are about
 const sandbox = !boot.server, original = toEditor(boot.files[boot.flow]);
+// a `#kdl=` address holds a flow of its own (flow-link.mjs): the sandbox opens it in place of the page's text, as a file it has not changed
+let fromLink = null, linkError = null;
+if (sandbox) try { fromLink = await readFlowHash(location.hash); } catch (error) { linkError = error; }
+if (fromLink !== null) { fromLink = toEditor(fromLink); state.sync = opened(fromLink); }
 const example = helpFlows(); // the flows that the Help view draws
 
 const stored = () => { try { return localStorage.getItem("skillflow-editor"); } catch { return null; } };
@@ -68,7 +73,8 @@ function mount(place) {
 
 // what the viewer asks of the editor (assets/viewer/: model.js, source.js, navigation.js, save.js)
 const host = {
-  start: readPrefs(document.cookie || stored(), matchMedia("(max-width: 760px)").matches),
+  // a flow of a link starts on its Graph alone: the reader came to see that flow; the choices of this browser keep the rest
+  start: {...readPrefs(document.cookie || stored(), matchMedia("(max-width: 760px)").matches), ...(fromLink !== null && {view: "graph", split: ""})},
   toolbar: $("sfe-bar"),
   mount,
   park: () => mount(null),
@@ -432,6 +438,15 @@ function reset() {
   toast("The text of the page is back. The history bar goes back to your edits.");
 }
 
+/** Copy link of the sandbox: an address that opens the editor's text in this page. The address bar takes it too, so a blocked clipboard still leaves it there. */
+async function copyLink() {
+  const link = location.href.split("#")[0] + await flowHash(code.area.value);
+  if (link.length > LINK_LIMIT) return toast(`The link would have ${link.length} characters, more than ${LINK_LIMIT}: some browsers and chats cut it. Download the flow instead.`, true, ["Download flow", downloadFlow]);
+  try { history.replaceState(null, "", link); } catch { /* no address in this host */ }
+  try { await navigator.clipboard.writeText(link); } catch { return toast("The clipboard is blocked here. The link is in the address bar: copy it from there.", true); }
+  toast(`Copied a link to this text (${link.length} characters). It opens the editor on the text; nothing goes to a server.`);
+}
+
 /** The download of the flow: the browser saves a copy, which the page cannot see, so the text still counts as unsaved. */
 function downloadFlow() {
   download(boot.name, toDisk(code.area.value, state.sync.ending), "text/plain");
@@ -467,6 +482,7 @@ $("save").addEventListener("click", save);
 $("link").addEventListener("click", link);
 $("dl-flow").addEventListener("click", downloadFlow);
 $("reset").addEventListener("click", reset);
+$("share").addEventListener("click", copyLink);
 // Vim keys in the text field, off until the person turns them on; :w saves as the Save button does
 const vim = vimMode(code, {save, status: $("vim-st"), line: $("vim-cmd"), bar: $("vim-line")});
 $("vim").checked = kept("skillflow-vim", "off");
@@ -488,16 +504,18 @@ window.addEventListener("beforeunload", (event) => { if (isDirty(state.sync, cod
 let events = null; // the server's stream of file changes; null in the sandbox of a rendered page and after the person links a file
 code.area.setAttribute("aria-label", `Text of ${boot.name}`);
 foldProblems((() => { try { return localStorage.getItem("skillflow-problems") === "shut"; } catch { return false; } })(), false);
-code.setText(original);
+code.setText(fromLink ?? original);
 code.area.setSelectionRange(0, 0);
 run();
 // the sandbox starts on Edit: the person asked for the editor
 if (sandbox) {
-  $("reset").hidden = false;
+  $("reset").hidden = $("share").hidden = false;
   $("save").dataset.tip = "Write the text to a flow file that you pick (Ctrl+S or ⌘S). The page itself does not change";
-  state.ui.edit();
+  if (fromLink === null) state.ui.edit();
 }
 if (inView()) code.area.focus({preventScroll: true});
+if (fromLink !== null) toast("This is the flow of the link. Edit in the Source view changes it; Reset puts the page's flow back.", "info");
+else if (linkError) toast(`The link holds no flow text (${linkError.message}). The editor shows the page's flow.`, true);
 if (boot.server) {
   events = new EventSource("events");
   events.addEventListener("flow", (event) => fromOutside(JSON.parse(event.data).text));

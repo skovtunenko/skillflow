@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import {after, before, describe, test as nodeTest} from "node:test";
 import {pathToFileURL} from "node:url";
+import zlib from "node:zlib";
 import {dataCases} from "./data-paths.cases.mjs";
 import {SKILL, skillUrl} from "./skill-path.mjs";
 const {startEditor} = await import(skillUrl("scripts/edit.mjs"));
@@ -3493,6 +3494,25 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     await page.until(DRAWN);
     const seen = await page.eval(EDITOR);
     assert.deepEqual([seen.status, seen.problems, seen.view.split(" ")[2], await page.eval(TEXT)], ["ok", [], "edit", EXAMPLE]);
+  });
+
+  test("sandbox: a #kdl= address opens its own flow in the editor, Copy link puts the edited text into the address, and a broken address keeps the page's flow", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const file = render(tmp, EXAMPLE, "sandbox-link"), linked = EXAMPLE.replace("nothing is published", "nothing ships");
+    // zlib in Node writes the address as the Fieldcraft site build does
+    const hash = "#kdl=" + zlib.deflateRawSync(linked).toString("base64url"), TOAST = "(document.querySelector('.toast span')?.textContent ?? '')";
+    let page = await (await fresh()).open(url(file) + hash);
+    await page.until(`${DRAWN} && ${TOAST}.includes('flow of the link')`);
+    const seen = await page.eval(EDITOR);
+    // the Graph alone: the reader came to see the flow
+    assert.deepEqual([seen.status, seen.problems, seen.dirty, seen.view, await page.eval(TEXT)], ["ok", [], false, "graph  read", linked]);
+    await page.eval(`(() => { const a = document.getElementById('src'); a.value = a.value.replace('nothing ships', 'nothing leaves'); a.dispatchEvent(new Event('input', {bubbles: true})); return true; })()`);
+    await page.eval(CLICK("share"));
+    await page.until(`location.hash !== ${JSON.stringify(hash)}`);
+    assert.equal(zlib.inflateRawSync(Buffer.from((await page.eval("location.hash")).slice(5), "base64url")).toString(), linked.replace("nothing ships", "nothing leaves"));
+    page = await (await fresh()).open(url(file) + "#kdl=***");
+    await page.until(`${DRAWN} && ${TOAST}.includes('holds no flow text')`);
+    assert.equal(await page.eval(TEXT), EXAMPLE);
   });
 
   // ---------- Vim mode of the editor: the same cases for each engine; every key is a real key of Chrome ----------

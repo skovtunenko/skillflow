@@ -231,8 +231,8 @@
   // page draws each valid text anew) reads it too: the address stays only while Help is in view, and Help is built anew at its top.
   readHelpAddress();
   listen(window, 'hashchange', readHelpAddress);
-  // #edit: a rendered page opens in its sandbox editor, as the Playground of the site does
-  if (SANDBOX && location.hash === '#edit') startSandbox();
+  // #edit: a rendered page opens in its sandbox editor, as the Playground of the site does; #kdl=: on the flow that the address holds
+  if (SANDBOX && (location.hash === '#edit' || location.hash.indexOf('#kdl=') === 0)) startSandbox();
   var openScn = carry ? false : readScnAddress();
   scnAddressRead = true;
   if (openScn) go({ kind: 'scenario' }, true);
