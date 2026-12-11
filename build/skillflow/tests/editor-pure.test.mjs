@@ -308,3 +308,16 @@ test("history: a run of typing is one edit; a new text at an earlier edit replac
   // record changes no history that it gets
   assert.deepEqual([texts(back), back.at], [["A", "Abcd", "Abcde", "Abcde\n"], 1]);
 });
+
+test("the flow address holds the text: it reads back as it was, refuses a broken address, and stops a text that inflates past its limit", async () => {
+  const {flowHash, readFlowHash, TEXT_LIMIT} = await import(skillUrl("assets/editor/flow-link.mjs"));
+  for (const text of ["skillflow 1.0\n", "skillflow 1.0\nstep \"Привіт, світ ✓\" {\n}\n", ""]) {
+    const hash = await flowHash(text);
+    assert.match(hash, /^#kdl=[A-Za-z0-9_-]*$/, "base64url, with no padding");
+    assert.equal(await readFlowHash(hash), text);
+  }
+  assert.equal(await readFlowHash("#edit"), null);
+  await assert.rejects(readFlowHash("#kdl=***"));
+  await assert.rejects(readFlowHash("#kdl=AAAA"), "not deflate data");
+  await assert.rejects(readFlowHash(await flowHash("x".repeat(TEXT_LIMIT + 1))), /longer than/);
+});
