@@ -7,6 +7,7 @@ import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:
 import {pathToFileURL} from "node:url";
 import {parseArgs} from "node:util";
 import vm from "node:vm";
+import {deflateRawSync} from "node:zlib";
 
 const SITE = import.meta.dirname;
 const MAX_WORDS = 60;
@@ -62,7 +63,7 @@ if (!light || !dark) fail("assets/viewer.css has no :root or :root[data-theme=da
 const viewerCss = `:root{${light}}\n@media (prefers-color-scheme:dark){:root:not([data-theme=light]){${dark}}}\n:root[data-theme=dark]{${dark}}\n` + (css.match(/\.tk-[a-z]+(?:,\.tk-[a-z]+)*\{[^}]*\}/g) ?? []).join("\n");
 
 // the skill's own parser and page model: the graphs and the code-graph pairing come from them, not from the text
-const {parseFlow} = await import(pathToFileURL(join(skill, "scripts", "validate.mjs")).href);
+const {check, parseFlow} = await import(pathToFileURL(join(skill, "scripts", "validate.mjs")).href);
 const {buildModel} = await import(pathToFileURL(join(skill, "scripts", "render.mjs")).href);
 const models = new Map();
 const load = (name, text) => models.set(name, {text, model: buildModel(parseFlow(text), text, name, `${name}.kdl`, [])});
@@ -141,7 +142,7 @@ function graphHtml(name, pair, marks) {
 }
 
 // the tutorial: tutorial/<n>-<slug>.kdl, numbered from 1 with no gap. Line 1 of each is "// <title> | <sentence>"; the rest is a
-// flow that the validator accepts. Each step changes the flow, and the last one is the flow of the first example.
+// flow that the validator accepts. The last step covers the specification phase of Contract Mode.
 const TUTOR_WORDS = 20;
 const steps = readdirSync(join(SITE, "tutorial")).filter((name) => name.endsWith(".kdl"))
   .map((file) => ({file, n: Number(/^(\d+)-[a-z0-9-]+\.kdl$/.exec(file)?.[1])})).sort((a, b) => a.n - b.n);
@@ -161,7 +162,23 @@ steps.forEach((step, i) => {
   if (i && step.text === steps[i - 1].text) fail(`${where} does not change the flow of step ${i}`);
 });
 if (!steps.length) fail("tutorial/ has no step");
-if (steps.at(-1).text !== example("release-notes").text) fail(`tutorial/${steps.at(-1).file} must end at the flow of examples/release-notes.kdl`);
+// The public export puts the canonical flow next to this script.
+const bundled = join(SITE, "contract-mode.kdl");
+const contract = existsSync(bundled) ? bundled : join(SITE, "../../../build/engineering/contract-mode/flow.kdl");
+const {report} = check(contract, null, false, {skillChecks: false});
+if (report.errors.length) fail(`${contract}: ${report.errors.join("\n")}`);
+const full = read(contract);
+load("contract-mode", full);
+const original = walk(example("contract-mode").model.flow);
+for (const node of walk(example(`tutorial-${steps.length}`).model.flow)) {
+  if (node.name && !original.some((n) => n.kind === node.kind && n.name === node.name && n.by === node.by))
+    fail(`tutorial: check ${node.kind} ${node.name} against Contract Mode`);
+}
+function playground(text) {
+  const link = "play/#kdl=" + deflateRawSync(text).toString("base64url");
+  if (link.length > 32000) fail("tutorial: playground link exceeds 32000 characters");
+  return link;
+}
 
 // the language on the site: each node, property, and executor of the validator is in an example or a tutorial step, or listed
 // here with the reason. A release that adds one to the language stops the build until the site shows it or lists it here.
@@ -280,6 +297,8 @@ const template = read(join(SITE, "index.html"));
 const FAVICON = `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="#3b5bdb"/><path d="M3 2.5h4v3H3zM9 10.5h4v3H9zM5 5.5V8h6v2.5" transform="translate(2 2) scale(.75)" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>')}">`;
 
 const fills = {"favicon": FAVICON, "version": escapeHtml(version),"viewer-css": viewerCss, "license-notices": notices, "tutorial-rail": tutorial.rail, "tutorial-panels": tutorial.panels,"steps": String(steps.length), "help-chapters": helpLinks, "lint-release-notes": escapeHtml(lint["release-notes.kdl"] ?? fail("examples/release-notes.kdl is missing"))};
+fills["lesson-link"] = playground(steps.at(-1).text);
+fills["contract-link"] = playground(full);
 // `pair` variants pair code lines with graph nodes; use them only inside the <figure data-pair> of one example
 const page = template.replace(/<!--(flow|flow-body|flow-pair|graph|graph-pair):([\w-]+)-->/g, (_, kind, name) =>
   kind.startsWith("graph") ? graphHtml(name, kind === "graph-pair") : flowHtml(name, kind === "flow-body", kind === "flow-pair"))

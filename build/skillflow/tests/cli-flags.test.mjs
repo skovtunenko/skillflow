@@ -8,6 +8,8 @@ import {test} from "node:test";
 import {SKILL} from "./skill-path.mjs";
 
 const CLI = path.join(SKILL, "scripts/skillflow.mjs");
+delete process.env.NODE_USE_SYSTEM_CA; // children print keychain errors to stderr in a sandbox
+
 const run = (...args) => spawnSync("node", [CLI, ...args], {encoding: "utf8"});
 /** The stderr lines of a run that must exit 2. */
 const fails = (...args) => {

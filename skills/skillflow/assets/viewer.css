@@ -200,6 +200,16 @@ svg.edges.dim{opacity:.35}
 /* opaque, so no dots show through; --depth (set by the viewer) makes a nested phase one step darker */
 background:color-mix(in srgb,var(--phase-ink) calc(var(--phase-a) + var(--depth,0) * 3%),var(--canvas));box-shadow:inset 0 1px 0 rgba(255,255,255,.4)}
 .ghead{position:absolute;left:0;right:0;top:0;height:36px;display:flex;align-items:center;gap:4px;padding:0 6px 0 4px;background:var(--phase-head);border-bottom:1px solid var(--line-2);border-radius:18px 18px 0 0}
+.gnote{position:absolute;padding-block:12px 10px}
+.gnote::before{content:"";position:absolute;inset-block:12px 10px;inset-inline-start:0;width:3px;border-radius:3px;background:var(--accent)}
+.gnote .gdesc{padding-inline:13px 4px;color:var(--ink);font-size:var(--fs-14);line-height:1.45;text-wrap:pretty}
+.gdesc.prose :is(p,li){overflow-wrap:anywhere}
+.gdesc.prose>:last-child{margin-bottom:0}
+.gdesc.preview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.gmore{display:flex;align-items:center;gap:4px;min-height:32px;margin-inline-start:6px;padding:0 7px;border:0;border-radius:6px;cursor:pointer;background:var(--surface);color:var(--accent);font-size:var(--fs-13);font-weight:600;margin-top:6px}
+@media (hover:hover){.gmore:hover{text-decoration:underline}}
+@media (pointer:coarse){.gmore{min-height:44px}}
+.canvas:not([data-lod=full]) .gnote{visibility:hidden}
 .gtoggle{border:0;background:none;cursor:pointer;display:flex;gap:6px;align-items:center;padding:4px 6px;border-radius:6px;flex:none}
 @media (hover:hover){.gtoggle:hover,.ginfo:hover{background:var(--surface)}}
 .gname{font:600 var(--fs-13)/1.3 var(--mono);white-space:nowrap;color:var(--ink)}

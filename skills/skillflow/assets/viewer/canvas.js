@@ -44,7 +44,7 @@
       var gh = add(el('div', 'ghead'), t, info);  // an open phase shows its cards; counts stay on the folded card and the far-zoom tile
       // a wide phase keeps its title near the flow's spine instead of far left
       gh.style.paddingLeft = Math.max(4, Math.min(g.ax - 160, g.w - g.hw - 12)) + 'px';
-      box.appendChild(gh);
+      add(box, gh, g.description);
       groupEls[g.id] = box; canvas.appendChild(box);
     });
     canvas.appendChild(svg);

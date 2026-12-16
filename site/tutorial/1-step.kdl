@@ -1,4 +1,6 @@
-// Start with one step | A step is one action: a name, who acts, and its intent.
+// Propose a decision | The agent proposes an order cancellation rule. The input holds your reply.
 skillflow 1.0
 
-step draft by=llm "Group the changes by type. Revise until the user approves."
+step ask-round by=llm "Allow cancellation only before shipping." {
+	input answers "The user’s decision."
+}

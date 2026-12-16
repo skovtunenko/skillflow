@@ -5,7 +5,7 @@ var sfGeom = (function () {
   function blank() { return { w: 0, h: 0, ax: 0, nodes: [], groups: [], edges: [], labels: [], joins: [], exit: true }; }
   function merge(out, b, dx, dy) {
     b.nodes.forEach(function (n) { out.nodes.push({ id: n.id, x: n.x + dx, y: n.y + dy, w: n.w, h: n.h, att: n.att ? [n.att[0] + dx, n.att[1] + dy] : null }); });
-    b.groups.forEach(function (g) { out.groups.push({ id: g.id, x: g.x + dx, y: g.y + dy, w: g.w, h: g.h, ax: g.ax, hw: g.hw }); });
+    b.groups.forEach(function (g) { out.groups.push({ ...g, x: g.x + dx, y: g.y + dy }); });
     b.edges.forEach(function (e) { out.edges.push({ kind: e.kind, arrow: e.arrow, to: e.to, cond: e.cond, after: e.after, pts: e.pts.map(function (p) { return [p[0] + dx, p[1] + dy]; }) }); });
     b.labels.forEach(function (l) { out.labels.push({ el: l.el, w: l.w, h: l.h, kind: l.kind, x: l.x + dx, y: l.y + dy }); });
     b.joins.forEach(function (j) { out.joins.push([j[0] + dx, j[1] + dy]); });

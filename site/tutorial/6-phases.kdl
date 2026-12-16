@@ -1,28 +1,26 @@
-// Group into phases | A phase names a part of the work; the steps keep their order.
+// Group the rounds | The inner phase groups repeated steps. Its prose explains when to repeat. Approval stays outside.
 skillflow 1.0
 
-phase gather {
-	step collect-changes by=code "Run collect.sh for the tag." {
-		catch {
-			end "the tag does not exist"
+phase specification {
+	phase specification-rounds "Repeat while API decisions remain open." {
+		step ask-round by=llm "Allow cancellation only before shipping." {
+			input answers "The user’s decision."
+		}
+
+		decide stop-in-specification "Did the user say stop contract mode?" by=llm {
+			when yes {
+				end "Give the exit report."
+			}
+		}
+
+		step write-files by=llm "Declare Cancel(OrderID) with the agreed rule in its doc comment."
+
+		step round-check by=code "Type-check the changed files." {
+			catch "Fix errors introduced by the change and check again."
 		}
 	}
 
-	decide size "Is this a major release?" by=llm {
-		when major {
-			step ask-highlights by=llm "Ask which changes come first."
-		}
+	step specification-map by=llm "Show the public API and its errors."
 
-		when regular "The notes have no highlights."
-	}
-}
-
-phase write {
-	step draft by=llm "Group the changes by type. Revise until the user approves."
-
-	gate approved "Did the user approve the draft?"
-
-	step publish by=code "Add the notes to CHANGELOG.md."
-
-	step announce by=human "Post the notes to the team channel."
+	gate confirm-specification "Does the API match your decisions?"
 }

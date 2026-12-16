@@ -1,4 +1,4 @@
-skillflow 1.0 skill-version="2026.12.11.1" skillflow-version="2026.12.07.4"
+skillflow 1.0 skill-version="2026.12.16.5" skillflow-version="2026.12.16.5"
 
 context {
 	input request "what the user asks for, possibly naming a mode, or a review that a flow page exported"
@@ -58,12 +58,16 @@ decide mode ref="Choose the mode" "Which mode does the request need?" by=llm """
 	}
 
 	when author ref="Author" {
-		step draft by=llm "Draft or edit the flow from the user's material by references/authoring.md." {
+		phase draft-rounds "Repeat for each draft while edits or open items remain. Show the semantic diff and open items each time. Validate without --draft before acceptance." {
+			step draft by=llm "Draft or edit the flow from the user's material by references/authoring.md." {
+			}
+
+			step validate-draft by=code file="scripts/skillflow.mjs" "Run fmt and validate --draft." {
+				catch "The agent fixes the draft before showing it."
+			}
 		}
 
-		step validate-draft by=code file="scripts/skillflow.mjs" "Run fmt and validate --draft on each draft and show the open todo items; run validate without --draft before the gate." {
-			catch "The agent fixes the draft before showing it."
-		}
+		step final-validation by=code file="scripts/skillflow.mjs" "Run validate without --draft. Return errors to the draft before asking for acceptance."
 
 		gate accepted "Does the user accept the flow?" "Asked after the validated change is shown as a semantic diff." {
 			when rejected {
