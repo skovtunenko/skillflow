@@ -117,7 +117,7 @@
   var helpFlows = M.example ? [M.example].concat(M.example.pairs || []) : [];
   helpFlows.forEach(function (f) { var us = []; f.lineTo = {}; index(f.flow, f.lineTo, [], us, null, 0); us.forEach(function (u) { u._open = true; }); });
   var maxDepth = units.reduce(function (m, u) { return Math.max(m, u._depth); }, 0);
-  var state = { scale: 1, level: 0, override: {}, hidden: {}, stack: [{ kind: 'overview' }], view: 'graph', W: 0, H: 0, offX: 0, open: {}, scn: {} };
+  var state = { descriptions: !carry || carry.descriptions, scale: 1, level: 0, override: {}, hidden: {}, stack: [{ kind: 'overview' }], view: 'graph', W: 0, H: 0, offX: 0, open: {}, scn: {} };
   state.level = maxDepth;
   // the reader's choices live on when the page draws a changed flow: the fold level counts from the deepest one, which may change
   if (carry) { state.level = Math.max(0, maxDepth - carry.levelDown); state.hidden = carry.hidden; state.failPaths = carry.failPaths; }

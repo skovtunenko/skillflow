@@ -93,9 +93,11 @@
     var pairs = Object.keys(state.scn).filter(function (k) { return cards[k]; }).map(function (k) { return encodeURIComponent(cards[k].name) + '=' + encodeURIComponent(state.scn[k]); });
     return '#scenario' + (pairs.length ? '=' + pairs.join(',') : '');
   }
+  // a #kdl= address holds the flow on screen (editor/flow-link.mjs): Scenario and Help do not write over it, so a reload or a copied address opens that flow
+  function flowAddress() { return location.hash.indexOf('#kdl=') === 0; }
   var scnAddressRead = false; // the first paints run before the address is read and must not clear it
   function writeScnAddress() {
-    if (!scnAddressRead) return;
+    if (!scnAddressRead || flowAddress()) return;
     var want = scenarioOn() ? scnAddress() : '';
     if (want === location.hash || (!want && !/^#scenario(=|$)/.test(location.hash))) return;
     // replaceState: picking outcomes does not fill the browser history; a page opened where history is blocked keeps working

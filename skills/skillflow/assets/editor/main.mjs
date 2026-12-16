@@ -8,6 +8,7 @@ import {FormatError, formatFlow} from "../../scripts/fmt.mjs";
 import {helpFlows, page, pageModel} from "../../scripts/render.mjs";
 import {check, CHILDREN, draftGaps, EXECUTORS, parseFlow, plural, PROPS, SKILL_HINT, status} from "../../scripts/validate.mjs";
 import {boot} from "./boot.mjs";
+import {blockNavigation} from "./blocks.mjs";
 import {codePane} from "./code-pane.mjs";
 import {changes} from "./graph-diff.mjs";
 import {escapeHtml, htmlLines} from "./highlight.mjs";
@@ -29,7 +30,7 @@ const clock = (date) => date.toLocaleTimeString();
 const park = Object.assign(document.createElement("div"), {id: "sf-park"});
 park.append($("sf-editor-ui").content.cloneNode(true));
 document.body.append(park);
-document.body.append($("conflict"));
+document.body.append($("conflict"), $("block-list"));
 const editor = $("sfe");
 // false in Read mode and while the Source view is not shown; the box takes its place first, so the answer is the one of this moment
 const inView = () => { fit(); return editor.checkVisibility({visibilityProperty: true}); };
@@ -57,10 +58,33 @@ let slot = null;
 function fit() {
   const box = slot?.isConnected ? slot.getBoundingClientRect() : {width: 0};
   park.classList.toggle("on", box.width > 0);
-  if (box.width) Object.assign(park.style, {left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px`});
+  if (!box.width) return;
+  let {top, height} = box;
+  // A phone can pan the visual viewport without resizing the layout viewport.
+  // Borrow space from the graph only while the keyboard covers the editor.
+  const view = window.visualViewport;
+  const keyboard = view && view.scale === 1 && innerHeight - view.height > 100;
+  const dialog = $("block-list");
+  const typing = keyboard && (editor.contains(document.activeElement) || dialog.matches(":popover-open"));
+  editor.classList.toggle("typing", Boolean(typing));
+  dialog.style.setProperty("--covered", keyboard ? `${Math.max(0, innerHeight - view.height - view.offsetTop)}px` : "0px");
+  dialog.style.setProperty("--visible", keyboard ? `${view.height}px` : "100dvh");
+  if (typing) {
+    const bottom = view.offsetTop + view.height;
+    top = Math.max(view.offsetTop, Math.min(top, bottom - 280));
+    height = Math.min(bottom - top, Math.max(height, 280));
+  }
+  Object.assign(park.style, {left: `${box.left}px`, top: `${top}px`, width: `${box.width}px`, height: `${height}px`});
 }
 const fitted = new ResizeObserver(fit);
 window.addEventListener("resize", fit);
+window.visualViewport?.addEventListener("scroll", fit);
+window.visualViewport?.addEventListener("resize", () => {
+  fit();
+  if (document.activeElement === code.area) code.reveal();
+});
+editor.addEventListener("focusin", fit);
+editor.addEventListener("focusout", () => queueMicrotask(fit));
 /** The viewer's place for the editor; null: none. A viewer that draws a new text takes its place away and the next one gives its own at once. */
 function mount(place) {
   fitted.disconnect();
@@ -73,8 +97,9 @@ function mount(place) {
 
 // what the viewer asks of the editor (assets/viewer/: model.js, source.js, navigation.js, save.js)
 const host = {
-  // a flow of a link starts on its Graph alone: the reader came to see that flow; the choices of this browser keep the rest
-  start: {...readPrefs(document.cookie || stored(), matchMedia("(max-width: 760px)").matches), ...(fromLink !== null && {view: "graph", split: ""})},
+  start: readPrefs(document.cookie || stored(), matchMedia("(max-width: 760px)").matches),
+  // a flow of a link starts on its Graph alone, over the layout of the page: the reader came to see that flow. Source opens in Edit mode
+  over: fromLink !== null && {view: "graph", split: "", srcMode: "edit"},
   toolbar: $("sfe-bar"),
   mount,
   park: () => mount(null),
@@ -111,16 +136,18 @@ function listFiles(paths) {
 }
 listFiles(Object.keys(boot.files));
 
+const navigation = blockNavigation($("src"), () => code.reveal());
 const code = codePane(state.ui.tokenize, {
   grammar, auto: () => $("auto").checked,
   onInput(event) {
+    navigation.pending();
     showSync();
     state.how = /^history/.test(event.inputType ?? "") ? "undo" : "typed"; // the browser's Undo and Redo say so
     clearTimeout(state.timer);
     // 150 ms: one check per pause in typing, not one per key
     state.timer = setTimeout(() => run(state.how), 150);
   },
-  onLine(line) { state.ui.ring(line); showProblem(problemAt(state.problems, state.active, line)); },
+  onLine(line) { navigation.show(); state.ui.ring(line); showProblem(problemAt(state.problems, state.active, line)); },
 });
 
 // ---------- check and redraw ----------
@@ -141,8 +168,13 @@ function run(how = "set") {
     report = result.report;
     checked = performance.now();
     // the places of ref= labels: the skill folder's, else the ones that render found for the page
-    if (!report.errors.length) model = pageModel(parseFlow(text), text, boot.title, boot.name, example, result.anchors ?? empty.anchors, draftGaps(report));
+    if (!report.errors.length) {
+      const doc = parseFlow(text);
+      model = pageModel(doc, text, boot.title, boot.name, example, result.anchors ?? empty.anchors, draftGaps(report));
+      navigation.index(doc);
+    } else navigation.reset();
   } catch (error) {
+    navigation.reset();
     console.warn("skillflow editor:", error);
     report = {errors: [[null, `the check stopped: ${error.message}`, "this is a defect in SkillFlow, not in the flow; the last valid graph stays"]], todos: [], warnings: [], draft: false};
   }
@@ -316,8 +348,9 @@ function showSync() {
   const dirty = isDirty(state.sync, code.area.value);
   root.toggleAttribute("data-dirty", dirty);
   root.toggleAttribute("data-outside", state.changedOutside);
-  document.title = `${dirty ? "● " : ""}${boot.name} · ${boot.title} · SkillFlow`;
+  document.title = `${dirty ? "● " : ""}${state.store?.name ?? boot.name} · ${boot.title} · SkillFlow`;
   root.toggleAttribute("data-save-error", Boolean(state.saveError));
+  $("unlinked").hidden = !dirty || !!state.store || state.stopped;
   $("st-file").textContent = fileStatus(dirty);
   showNote();
 }
@@ -328,7 +361,7 @@ function fileStatus(dirty) {
   // no server: the conflict is with a file the page cannot reach, so Save goes elsewhere
   if (state.stopped) return `no connection to the editor server${state.changedOutside ? " · the file changed on disk" : ""} · Save ${canLink() ? "picks a file" : "downloads the text"}`;
   if (state.changedOutside) return "changed on disk · Save to compare";
-  if (!state.store) return dirty ? "not saved · no file linked" : "no file linked";
+  if (!state.store) return dirty ? "not saved" : "no file linked";
   return dirty ? "unsaved changes" : state.savedAt ? `saved ${clock(state.savedAt)}` : "no changes";
 }
 
@@ -412,7 +445,20 @@ async function link() {
   // a new or empty file, the text the page loaded, or the editor's own text: nothing to lose, the save writes at once
   const seen = !disk.trim() || disk === state.sync.base || disk === text;
   Object.assign(state, {store: linked.store, sync: seen ? {...state.sync, base: disk} : state.sync, stopped: false, changedOutside: false, saveError: null});
-  $("link").textContent = `Linked: ${linked.store.name}`;
+  const name = linked.store.name, target = $("save-target");
+  // Keep the extension and the end that distinguishes files with the same prefix.
+  const chars = Array.from(name);
+  target.firstElementChild.textContent = chars.slice(0, -8).join("");
+  target.lastElementChild.textContent = chars.slice(-8).join("");
+  target.hidden = false;
+  target.setAttribute("aria-label", `Show full file name: ${name}`);
+  $("full-target").textContent = name;
+  $("link").querySelector(".lbl").textContent = "Change file";
+  $("link").setAttribute("aria-label", `Change file: ${name}`);
+  $("link").dataset.tip = `Change file — currently linked to ${name}`;
+  $("save").dataset.tip = `Save flow to ${name} (Ctrl+S or ⌘S)`;
+  code.area.setAttribute("aria-label", `Text of ${name}`);
+  showSync();
   // the person chose another file: the server's news of its own file no longer applies to this text
   events?.close();
   // another text in the picked file: both versions first, as for a change on disk; "Save my version" then writes

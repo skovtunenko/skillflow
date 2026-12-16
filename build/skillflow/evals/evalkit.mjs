@@ -42,6 +42,7 @@ const CASES = {
   "explain-page": {flow: true},
   help: {flow: true},
   author: {skill: false},
+  "author-mode": {skill: false},
   "trigger-flow": {flow: true},
   "trigger-no-flow": {},
 };
@@ -107,7 +108,7 @@ function grade(name, runDir) {
     box("SKILL.md changed", changed.includes(`${TARGET}/SKILL.md`));
     unchanged("nothing changed outside SKILL.md and the flow file", changed.filter((file) => ![FLOW, `${TARGET}/SKILL.md`].includes(file)));
   }
-  if (name === "author") {
+  if (name === "author" || name === "author-mode") {
     const flows = Object.keys(after).filter((file) => file.endsWith(".kdl"));
     box("one flow file exists", flows.length === 1, flows.join(", "));
     if (flows.length === 1) {

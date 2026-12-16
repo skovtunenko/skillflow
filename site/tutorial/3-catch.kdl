@@ -1,14 +1,12 @@
-// Plan the failure | catch says what happens when a step fails; end stops the flow.
+// Handle a failed check | A catch describes what to fix and when to retry.
 skillflow 1.0
 
-step collect-changes by=code "Run collect.sh for the tag." {
-	catch {
-		end "the tag does not exist"
-	}
+step ask-round by=llm "Allow cancellation only before shipping." {
+	input answers "The user’s decision."
 }
 
-step draft by=llm "Group the changes by type. Revise until the user approves."
+step write-files by=llm "Declare Cancel(OrderID) with the agreed rule in its doc comment."
 
-step publish by=code "Add the notes to CHANGELOG.md."
-
-step announce by=human "Post the notes to the team channel."
+step round-check by=code "Type-check the changed files." {
+	catch "Fix errors introduced by the change and check again."
+}

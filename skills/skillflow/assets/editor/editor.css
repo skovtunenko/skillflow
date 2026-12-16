@@ -8,7 +8,8 @@
 .sfe{container:sfe/size;flex:1;min-width:0;min-height:0;overflow-y:auto;display:flex;flex-direction:column;background:var(--surface);-webkit-font-smoothing:auto;--lh:20px;--err:var(--fail);--warn:var(--ask);--todo:var(--llm)}
 .sfe-bar{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:6px 12px;border-bottom:1px solid var(--line);font-size:var(--fs-12);color:var(--ink-2)}
 /* the history of this visit: one mark for each edit, green when the text was valid; the buttons step, the slider jumps */
-.sfe-hist{flex:1 1 200px;min-width:150px;display:flex;align-items:center;gap:6px}
+.sfe-position{container:position/inline-size;flex:100 1 200px;min-width:min(100%,max(280px,20rem));display:flex;align-items:center;gap:6px}
+.sfe-hist{container:history/inline-size;flex:1;min-width:120px;display:flex;align-items:center;gap:6px}
 .track{position:relative;flex:1;min-width:48px;height:24px}
 #ticks{position:absolute;inset:9px 3px;display:flex;gap:1px;pointer-events:none}
 #ticks i{flex:1;border-radius:2px;background:var(--output);opacity:.45}#ticks i.t-bad{background:var(--err)}#ticks i.t-on{opacity:1}
@@ -21,9 +22,15 @@
 .sfe-hist .icon-btn{background:none}
 @media (hover:hover){.sfe-hist .icon-btn:hover{background:var(--surface-2)}}
 @media (forced-colors:active){#scrub::-webkit-slider-thumb{background:Highlight}#scrub::-moz-range-thumb{background:Highlight}}
-#tlabel{white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums}
+#tlabel{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-variant-numeric:tabular-nums}
 /* the group may get narrower than its parts, which then go to a next row: no button is cut at the edge */
-.sfe-acts{flex:0 1 auto;min-width:0;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px 8px;margin-left:auto}
+.sfe-acts{flex:1 1 auto;min-width:0;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px 8px;margin-left:auto}
+/* Separate the groups when the actions fill their own row. */
+.sfe-aids{margin-inline-end:auto}
+.sfe-aids :is(#ask,#fmt) .g{color:var(--accent);stroke-width:1.75}
+.sfe-file #save{background:var(--accent-soft);color:var(--ink)}
+.sfe-file #save .g{color:var(--accent)}
+html[data-dirty] #save .g{color:inherit}
 /* the helps for the text in a tray (viewer.css .tray): hairlines part what fits here and whether the list comes by itself, the marks of spaces, and Format */
 /* a switch: the knob's side says the state, and the colour says it again */
 .sfe .tog{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 8px 0 4px;border-radius:8px;cursor:pointer;white-space:nowrap;font-weight:500}
@@ -34,7 +41,18 @@
 .tog input:checked::before{transform:translateX(10px)}
 @media (hover:hover){.sfe .tog:hover{background:var(--surface-2);color:var(--ink)}}
 @media (forced-colors:active){.tog input{border:1px solid ButtonText;background:Canvas}.tog input::before{background:ButtonText}.tog input:checked{background:Highlight}}
-#st-file{color:var(--muted);white-space:nowrap}
+.sfe-status{position:relative;display:grid;grid-template-columns:minmax(0,1fr);max-width:100%;line-height:1.2;color:var(--ink);font-weight:600}
+#save-target:not([hidden]){display:flex;min-width:0;width:fit-content;max-width:100%;border:0;padding:0;background:none;color:inherit;font:inherit;cursor:pointer;anchor-name:--save-target}
+#save-target span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+#save-target bdi{flex:none}
+#save-target::after{content:"";position:absolute;inset:0}
+.sfe-status:has(#save-target:not([hidden])){width:7rem}
+#full-target{max-width:min(360px,100vw - 20px);padding:10px 12px;border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-2);background:var(--surface);color:var(--ink);overflow-wrap:anywhere;font:var(--fs-13)/1.4 var(--mono)}
+@supports (position-anchor:--save-target){
+  #full-target{position-anchor:--save-target;inset:auto;top:calc(anchor(bottom) + 20px);left:clamp(10px,anchor(left),100vw - 370px);margin:0;position-try-fallbacks:flip-block}
+}
+@media (hover:hover){#save-target:hover{color:var(--accent);text-decoration:underline}}
+#st-file{font-weight:400;color:var(--muted);overflow-wrap:anywhere;max-width:100%}
 html[data-dirty] #st-file,html[data-outside] #st-file{color:var(--human);font-weight:600}
 html[data-save-error] #st-file{color:var(--fail);font-weight:600}
 html[data-dirty] #save{background:var(--accent-fill);border-color:var(--accent-fill);color:var(--accent-ink);font-weight:600}
@@ -129,7 +147,8 @@ html[data-status=draft] #st-main{color:var(--todo);background:color-mix(in srgb,
 #conflict{width:min(1180px,calc(100vw - 32px));max-height:calc(100dvh - 32px);padding:18px 20px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);box-shadow:var(--shadow-2)}
 #conflict[open]{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:10px}
 #conflict::backdrop{background:#0f111799}
-#conflict h2{margin:0;font-size:var(--fs-17)}#conflict p{margin:0;color:var(--muted);max-width:75ch}
+.toast>span{overflow-wrap:anywhere}
+#conflict h2{overflow-wrap:anywhere;margin:0;font-size:var(--fs-17)}#conflict p{margin:0;color:var(--muted);max-width:75ch}
 .versions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-height:0}
 .versions section{display:grid;grid-template-rows:auto minmax(0,1fr);gap:6px;min-height:0}
 .versions h3{margin:0;font-size:var(--fs-12);text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
@@ -139,15 +158,43 @@ html[data-status=draft] #st-main{color:var(--todo);background:color-mix(in srgb,
 .version .l.chg{background:color-mix(in srgb,var(--warn) 16%,transparent);border-left-color:var(--warn)}
 #conflict form{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
 /* beside the graph the bar keeps one row: the time of the edit is then the slider's tip */
-@container sfe (max-width:760px){#tlabel,#save .lbl,.sfe-aids .tb .lbl{display:none}.sfe-hist{flex-basis:130px;min-width:130px}}
+@container sfe (max-width:760px){#tlabel{display:none}.sfe-position{flex-basis:260px;min-width:min(100%,260px)}}
+/* One row on a laptop: the rare file actions keep their glyph, and the tip says what each does. Touch has no tip, so there the name stays and the glyph goes. */
+@media (hover:hover){@container sfe (max-width:1560px){.sfe-file .btn:not(#save){padding-inline:6px}.sfe-file .btn:not(#save) .lbl{display:none}}}
+@media (hover:none){.sfe-file .btn:not(#save) .g{display:none}}
+.sfe-file,.sfe-aids{max-width:100%;flex-wrap:wrap}
+#link .lbl{overflow-wrap:anywhere;white-space:normal}
+.sfe-file #link{max-width:100%;height:auto;min-height:max(28px,1.5em)}
+@media (pointer:coarse){.sfe-file #link{min-height:36px}}
+.sfe-bar .tray .lbl{line-height:1.25}
+.sfe-bar .tray :is(.btn,.tb),.sfe-bar .tog,.sfe-bar .srcmode .opt{min-height:1.5em}
+/* Compact the trays before one of them needs a separate row. */
+@container sfe (max-width:1660px){
+  .sfe-file .btn{padding-inline:6px}
+  .sfe-aids .tb{padding-inline:6px}
+  .sfe-aids>.sep{margin-inline:1px}
+  .sfe-aids .tog{padding-inline-end:4px}
+}
+@container sfe (max-width:960px){
+  .sfe-aids .tb .lbl,#save .lbl{display:none}
+}
+@container sfe (max-width:380px){
+  .sfe-file .btn{padding-inline:1px}
+  .sfe-aids .tb{padding-inline:3px}
+  .sfe-file,.sfe-aids{gap:1px}
+  .sfe-bar{padding-inline:8px}
+  .sfe-aids>.sep{margin-inline:0}
+  .sfe-aids .tog{padding-inline:3px}
+}
 /* a narrow pane with the Vim cell: the Problems toggle keeps only its arrow on screen, and its name for a screen reader */
 @container sfe (max-width:520px){.pbar:has(#vim-line:not([hidden])) #p-toggle>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
 @media (max-width:760px){
   /* three rows: the mode and Save; the history; the helps for the text and the file's state */
   .sfe-acts{display:contents}
   .sfe-file{order:1;margin-left:auto}
-  .sfe-hist{order:2;flex:1 1 120px;min-width:120px}
-  .sfe-aids{order:3}#st-file{order:4}
+  .sfe-position{order:2;flex:1 1 100%;min-width:120px}
+  .sfe-aids{order:3}.sfe-status{order:4}
+  .sfe-acts:has(#share:not([hidden])) .sfe-status{order:0;margin-inline-start:auto}
   #tlabel{display:none}
   .problems{max-height:38%}
   .versions{grid-template-columns:1fr}.version{max-height:26dvh}
@@ -179,4 +226,58 @@ html[data-status=draft] #st-main{color:var(--todo);background:color-mix(in srgb,
 html[data-dirty] .srcmode [data-mode=edit]::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--human)}
 /* a short editor (Split on a phone): the bar is one row that scrolls sideways and the text keeps fewer lines, so the text and the
    Problems bar stay in the box; when even that does not fit, the box scrolls (#sf-park cuts what is outside it) */
-@container sfe (max-height:420px){.sfe-bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}.sfe-hist,.sfe-acts{flex:none}.sfe-acts{flex-wrap:nowrap}.ed{min-height:4lh}}
+@container sfe (max-height:420px){.sfe-bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}.sfe-position,.sfe-acts{flex:none}.sfe-acts{flex-wrap:nowrap}.ed{min-height:4lh}}
+/* The history track keeps a usable minimum. Drop outer names before shortening the current one. */
+#block-nav:not([hidden]),#block-path:not([hidden]){display:flex;align-items:center;gap:4px;min-width:0}
+#block-nav{flex:0 1 auto;max-width:calc(100% - 126px)}
+#block-back{flex:none;font-variant-numeric:tabular-nums}
+#block-nav button,#block-list button{border:0;background:none;color:var(--ink-2);border-radius:8px;cursor:pointer;font:var(--fs-12)/1.4 var(--mono);padding:4px 6px;min-height:28px}
+#block-nav button{min-width:44px;white-space:nowrap;font-weight:600;background:var(--accent-soft);color:var(--ink);padding-inline:8px}
+#block-nav #block-path{background:var(--accent-soft);color:var(--ink-2);gap:0;min-width:44px;font:500 var(--fs-13)/1.4 var(--sans);border-radius:11px;padding:3px 3px 3px 9px}
+#block-nav button:active{box-shadow:inset 0 2px 3px rgb(0 0 0 / .2)}
+#block-nav button:focus-visible{outline-offset:2px}
+@container position (max-width:420px){#block-path .branch{display:none}}
+#block-path .branch{color:var(--accent);margin-inline-end:6px}
+#block-path span{flex:none;white-space:pre}
+#block-path .current{display:flex;align-items:center;min-width:0;border-radius:8px;font-style:normal;background:var(--accent-fill);color:var(--accent-ink);height:max(28px,1.5em)}
+#block-path b{overflow:hidden;text-overflow:ellipsis;font-weight:600;line-height:max(28px,1.5em);padding-inline:8px 3px}
+#block-path .current svg{width:20px;padding-inline-end:6px}
+#block-path svg{flex:none;width:14px;height:14px}
+#block-list{--panel:min(340px,100vw - 16px);position:fixed;inset:auto;margin:0;width:var(--panel);padding:6px;overflow:auto;overscroll-behavior:contain;scroll-padding-block-start:56px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-2)}
+@media (min-width:761px){
+  #block-list{left:clamp(8px,var(--edge) - var(--panel),100vw - var(--panel) - 8px);top:var(--below);max-height:calc(100dvh - var(--below) - 8px)}
+  #block-list[data-above]{top:auto;bottom:var(--above);max-height:calc(100dvh - var(--above) - 8px)}
+}
+#block-list .block-head,#block-list div button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}
+#block-list .block-head{position:sticky;top:-6px;background:var(--surface);z-index:1;padding:0 2px 4px 10px;font:var(--fs-13)/1.4 var(--sans)}
+#block-list .block-head button{display:grid;place-items:center;width:30px;height:30px;background:var(--surface-2);color:var(--ink-2)}
+#block-list .block-head .g{width:16px;height:16px;stroke-width:1.75}
+#block-list div button{position:relative;text-align:start;overflow-wrap:anywhere;min-height:38px;padding-inline:calc(30px + var(--depth)*14px) 12px;font-size:var(--fs-13)}
+#block-list div button::before{content:"";position:absolute;inset-inline-start:calc(11px + var(--depth)*14px);width:6px;height:6px;border:1.5px solid var(--muted);border-radius:50%}
+#block-list div button:not(:first-child)::after{content:"";position:absolute;inset-inline-start:calc(14px*var(--depth));bottom:50%;height:calc(100% - 8px);width:7px;border-inline-start:1px solid var(--line-2);border-bottom:1px solid var(--line-2);border-end-start-radius:5px}
+#block-list button[aria-current]{background:var(--accent-soft);color:var(--accent);font-weight:600}
+#block-list button[aria-current]::before{background:var(--accent);border-color:var(--accent);box-shadow:0 0 0 3px var(--surface)}
+#block-list div span{flex:none;color:var(--muted);font:500 var(--fs-12)/1.4 var(--mono);font-variant-numeric:tabular-nums}
+#block-list [aria-current] span{color:inherit}
+#block-list button:focus-visible{outline-offset:-2px}
+body:has(#block-list:popover-open) #block-path .current svg{transform:scaleY(-1)}
+@media (pointer:coarse){#block-list div button,#block-list .block-head button{min-width:44px;min-height:44px}}
+@media (prefers-reduced-motion:no-preference){
+  #block-list:popover-open{animation:block-in .14s ease-out}
+  @keyframes block-in{from{opacity:0;transform:translateY(-4px)}}
+}
+@media (hover:hover){
+  #block-nav #block-path:hover{box-shadow:inset 0 0 0 1px var(--accent)}
+  #block-nav #block-back:hover,.sfe-file #save:hover{box-shadow:inset 0 0 0 1px var(--accent)}
+  #block-list div button:not([aria-current]):hover{background:var(--surface-2);color:var(--ink)}
+  #block-list .block-head button:hover{background:var(--accent-soft);color:var(--accent)}
+}
+@container history (max-width:270px){#tlabel{display:none}}
+@container sfe (max-height:420px){.sfe-position{order:-1;flex:0 0 min(360px,100%)}}
+@media (max-width:760px){
+  #block-nav button{min-height:44px}
+  #block-list{inset:auto 0 var(--covered,0px);margin-inline:auto;width:min(420px,100%);max-height:calc(var(--visible,100dvh) - 16px);border-radius:16px 16px 0 0;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+  .ed{font-size:16px}
+  .typing .sfe-bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+  .typing .sfe-position{order:-1;flex:0 0 min(360px,100%)}
+}

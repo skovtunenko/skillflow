@@ -9,6 +9,8 @@ import {SKILL, skillUrl} from "./skill-path.mjs";
 const {ask, flowNames, menuRows, resolveTarget, suggestCommand} = await import(skillUrl("scripts/ctl.mjs"));
 
 const CTL = path.join(SKILL, "skillflowctl");
+delete process.env.NODE_USE_SYSTEM_CA; // children print keychain errors to stderr in a sandbox
+
 const FLOW = "skillflow 1.0\n\nstep a by=llm\n";
 
 /** A folder with the given files: {relative path: text}. With git, a repository that ignores `ignored/`. */

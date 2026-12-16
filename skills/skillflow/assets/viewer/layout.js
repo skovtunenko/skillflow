@@ -84,6 +84,30 @@
     canvas.appendChild(d);
     return { el: d, w: Math.ceil(d.offsetWidth) + 12, h: Math.ceil(d.offsetHeight) };
   }
+  // Measure at the final width so zoom, list spacing and font size cannot hide the last line.
+  function phaseDescription(n, w, ax) {
+    var text = state.descriptions && n.prose && rich(n.prose);
+    if (!text) return null;
+    var width = Math.min(440, w - 2 * PAD);
+    text.classList.add('gdesc');
+    var note = add(el('div', 'gnote'), text);
+    note.style.width = width + 'px';
+    note.style.left = Math.max(PAD, Math.min(ax - width / 2, w - PAD - width)) + 'px';
+    note.style.top = HEAD + 'px';
+    canvas.appendChild(note);
+    if (n._open || text.offsetHeight <= Math.ceil(6 * parseFloat(getComputedStyle(text).lineHeight))) return note;
+    var expanded = !!n._showDescription, label = expanded ? 'Show less' : 'Read more';
+    text.classList.toggle('preview', !expanded);
+    var more = button('gmore', [label, glyph(expanded ? 'up' : 'down')], function () {
+      n._showDescription = !expanded;
+      relayout();
+      var next = groupEls[n.id].querySelector('.gmore');
+      next.focus({ preventScroll: true });
+      if (expanded) next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }, label + ' about ' + n.name);
+    more.setAttribute('aria-expanded', String(expanded));
+    return add(note, more);
+  }
   function measureHead(n) {
     var h = add(el('div', 'ghead measure'), add(el('span', 'gtoggle'), glyph('down'), el('span', 'gtag', 'phase'), el('span', 'gname', n.name)),
       el('span', 'ginfo', 'details'));
@@ -229,12 +253,14 @@
       var inner = series(kids.map(function (k) { return layoutNode(k, free || { l: true, r: true }); })), out = blank(), hw = measureHead(n);
       var w = Math.max(inner.w + 2 * PAD, PHASE_W + 2 * PAD, hw + 16), ix = (w - inner.w) / 2;
       out.w = w; out.ax = inner.nodes.length ? ix + inner.ax : w / 2;
-      out.h = INNER_TOP + inner.h + PAD + (inner.exit ? 8 : 0);
-      out.groups.push({ id: n.id, x: 0, y: 0, w: w, h: out.h, ax: out.ax, hw: hw });
-      if (inner.nodes.length) out.edges.push({ kind: 'main', arrow: true, to: inner.nodes[0].id, pts: [[out.ax, HEAD], [out.ax, INNER_TOP]] });
-      merge(out, inner, ix, INNER_TOP);
+      var description = phaseDescription(n, w, out.ax), extra = description ? description.offsetHeight : 0;
+      var top = INNER_TOP + extra;
+      out.h = top + inner.h + PAD + (inner.exit ? 8 : 0);
+      out.groups.push({ id: n.id, x: 0, y: 0, w: w, h: out.h, ax: out.ax, hw: hw, description: description });
+      if (inner.nodes.length) out.edges.push({ kind: 'main', arrow: true, to: inner.nodes[0].id, pts: [[out.ax, HEAD + extra], [out.ax, top]] });
+      merge(out, inner, ix, top);
       var iex = ix + exitX(inner);
-      if (inner.exit) out.edges.push({ kind: 'main', arrow: false, after: n.id, pts: [[iex, INNER_TOP + inner.h], [iex, out.h]] });
+      if (inner.exit) out.edges.push({ kind: 'main', arrow: false, after: n.id, pts: [[iex, top + inner.h], [iex, out.h]] });
       if (inner.exit && !near(iex, out.ax)) out.ex = iex;
       out.exit = inner.exit;
       hoistEnds(out, w);

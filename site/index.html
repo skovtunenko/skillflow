@@ -511,6 +511,9 @@ pre.prose{margin:0;padding:14px 16px;font-size:var(--fs-12_5);line-height:1.7;wh
 .tnote h3{font-size:clamp(1.2rem,2vw,1.5rem);letter-spacing:-.025em}
 .tnote p{margin:0;font-size:var(--fs-15)}
 .ex.tex{margin:0}
+.tex pre.lines{white-space:normal;tab-size:2}
+.tex pre.lines .ln{display:block;min-height:1.7em;padding-left:5ch;white-space:pre-wrap;overflow-wrap:anywhere}
+.tex pre.lines .ln::before{margin-left:-5ch}
 .tex .cv{padding:22px 14px}
 .tex .delta{display:inline-flex;gap:4px}
 .tag.add,.tag.del{padding:2px 7px;border-radius:999px;font:600 var(--fs-11)/1.3 var(--mono)}
@@ -724,15 +727,15 @@ cp -R skillflow/<wbr>skills/<wbr>skillflow <span class="nw">&lt;skills-folder&gt
 
 <section id="tutorial" aria-labelledby="tutorial-h"><div class="wrap">
 <div class="sh"><span class="num" aria-hidden="true"></span>
-<h2 id="tutorial-h">Tutorial</h2>
-<div class="lead"><p><strong>Write a flow step by step, then use it.</strong> Each step adds one construct and marks the lines and cards that it changed.</p></div></div>
+<h2 id="tutorial-h">Tutorial · Contract Mode</h2>
+<div class="lead"><p><strong>Design an API for cancelling orders.</strong> In Contract Mode, you review the design before implementation. Build a simplified flow for the first phase. Select a card to see its KDL.</p></div></div>
 <figure class="tut" aria-label="Tutorial: a flow in <!--steps--> steps">
 <!--tutorial-rail-->
 <div class="tnav" hidden><span class="tbar" aria-hidden="true"><i></i></span><span class="tpos sr" aria-live="polite"></span><button type="button" class="ghost" data-go="-1"><svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8H3M7 4 3 8l4 4"/></svg>Back</button><button type="button" class="primary" data-go="1">Next<svg class="g go" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button></div>
 <!--tutorial-panels-->
 </figure>
-<div class="tdone"><p>This is the flow at the top of the page. Change it in the Playground, or read how to write a good flow.</p>
-<div class="ctas"><a class="primary" href="#playground">Open the Playground<svg class="g go" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a><a class="ghost" href="play/#h-best" data-help="h-best">Best practices</a></div></div>
+<div class="tdone"><p>In the full flow, find the second round group under <code>decomposition</code>.</p>
+<div class="ctas"><a class="primary" href="<!--lesson-link-->">Edit in Playground</a><a class="ghost" href="<!--contract-link-->">Explore full flow</a><a class="ghost" href="https://github.com/skovtunenko/fieldcraft/blob/main/skills/contract-mode/SKILL.md">Read skill</a><a class="ghost" href="play/#h-best" data-help="h-best">Best practices</a></div></div>
 <figure class="instf use" aria-labelledby="use-h">
 <h3 id="use-h" class="use-h">Use your flow</h3>
 <ol class="inst">

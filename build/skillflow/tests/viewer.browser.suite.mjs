@@ -665,6 +665,60 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     assert.deepEqual(got, {closed: true, focused: true, badge: "var(--fail)", filtered: 1, deleted: 1, restored: 2, draft: "keep me"});
   });
 
+  test("Phase descriptions show the full text, reserve space and toggle without folding", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const flow = 'skillflow 1.0\nphase active "Stay active until **stop**." {\n phase review "For each request, review the draft. ' + HOSTILE.replaceAll('"', '\\"') + ' Wait for approval." {\n step read by=llm "Read."\n }\n}\nphase plain { step done by=llm }\n';
+    const page = await (await fresh()).open(url(render(tmp, flow, "descriptions")));
+    const got = await page.eval(`(() => {
+      const btn = [...document.querySelectorAll('.tb')].find(b => b.textContent === 'Phase descriptions');
+      const read = () => [btn.getAttribute('aria-pressed'), document.querySelectorAll('.gdesc').length,
+        document.querySelectorAll('.ghead').length, document.querySelector('.canvas').offsetHeight];
+      const [outer, inner] = document.querySelectorAll('.gdesc');
+      const bottom = e => e.getBoundingClientRect().bottom, top = e => e.getBoundingClientRect().top;
+      const out = {on: read(), bold: outer.querySelector('strong').textContent, text: inner.textContent,
+        safe: !inner.querySelector('img'), fits: bottom(outer) < top(inner.parentElement) && bottom(inner) < top(document.querySelector('.node.k-step'))};
+      btn.click(); out.off = read(); btn.click(); out.back = read();
+      return out;
+    })()`);
+    assert.deepEqual(got.on.slice(0, 3), ["true", 2, 3]);
+    assert.deepEqual(got.off.slice(0, 3), ["false", 0, 3]);
+    assert.ok(got.off[3] < got.on[3]);
+    assert.deepEqual(got.back, got.on);
+    assert.ok(got.safe && got.fits);
+    assert.equal(got.bold, "stop");
+    assert.equal(got.text, `For each request, review the draft. ${HOSTILE} Wait for approval.`);
+  });
+
+  test("Phase descriptions: a long preview expands by touch and collapses by keyboard on a phone", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const flow = 'skillflow 1.0\nphase work "' + "Keep this mode active for every passage. ".repeat(9) + "x".repeat(90) +
+      ' Stop on request." { step read by=llm "Read." }\n';
+    const page = await (await fresh()).open(url(render(tmp, flow, "long-description")));
+    await page.phone(320, 740);
+    const info = `(() => {
+      const b = document.querySelector('.gmore'), d = document.querySelector('.gdesc');
+      const box = b.getBoundingClientRect();
+      return {expanded: b.getAttribute('aria-expanded'), focused: b === document.activeElement,
+        lines: Math.round(d.offsetHeight / parseFloat(getComputedStyle(d).lineHeight)),
+        fits: d.scrollWidth <= d.clientWidth && box.bottom < document.querySelector('.node.k-step').getBoundingClientRect().top,
+        target: [box.left + box.width / 2, box.top + box.height / 2], height: box.height};
+    })()`;
+    await page.eval(`[...document.querySelectorAll('.tb')].find(b => b.textContent === '1:1').click();
+      document.querySelector('.gmore').scrollIntoView({block:'center', inline:'center', behavior:'instant'})`);
+    const before = await page.eval(info);
+    assert.equal(before.lines, 4);
+    assert.ok(before.fits && before.height >= 44);
+    await page.touch("touchStart", [before.target]);
+    await page.touch("touchEnd", []);
+    await page.until("document.querySelector('.gmore').getAttribute('aria-expanded') === 'true'");
+    const after = await page.eval(info);
+    assert.ok(after.fits && after.focused && after.lines > 6);
+    await page.press("Enter");
+    const folded = await page.eval(info);
+    assert.equal(folded.expanded, "false");
+    assert.ok(folded.focused && folded.fits && folded.lines === 4);
+  });
+
   test("a one-line catch is a footnote until Failures is on; zooming out shows names, then phase tiles", async (t) => {
     if (unavailable) return t.skip(unavailable);
     const flow = 'skillflow 1.0\n\nphase work {\n    step run by=code "Run the full verification command: type-check, build, run every check, and report each failure with its file, its line, and the fix it needs." {\n        catch "- Retry once, then continue."\n    }\n    step next by=llm "Go on."\n}\n';
@@ -2472,6 +2526,50 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
   // a layout of the Layout picker, by its visible name: Graph, Graph | Source, Graph / Source, Source, Source | Graph, Source / Graph
   const PICK = (name) => `(document.getElementById('vt-layout').click(), [...document.querySelectorAll('#sf-layout .th')].find((b) => b.textContent === ${JSON.stringify(name)}).click(), true)`;
 
+  test("editor: block jumps keep the selection and stay above a phone keyboard in either pane order", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const {url: at, close} = await editor("ed-blocks");
+    try {
+      const page = await (await fresh()).open(at, DRAWN);
+      const start = EXAMPLE.indexOf("report that") + 2;
+      for (const [width, height, keyboard] of [[402, 874, 346], [440, 956, 382]]) {
+        await page.size(width, height);
+        for (const layout of ["Source", "Graph / Source", "Source / Graph"]) {
+          await page.eval(PICK(layout));
+          await page.eval(`(() => {
+            const a = document.getElementById("src");
+            a.focus(); a.setSelectionRange(${start}, ${start + 3}, "backward");
+            Object.defineProperty(visualViewport, "height", {configurable: true, value: ${height - keyboard}});
+            visualViewport.dispatchEvent(new Event("resize"));
+          })()`);
+          await page.until("document.getElementById('block-path').textContent.endsWith('catch')");
+          const visible = (selector) => page.eval(`(() => {
+            const r = document.querySelector("${selector}").getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= visualViewport.height && r.right <= innerWidth;
+          })()`);
+          assert.ok(await visible("#block-path"), layout);
+          assert.ok(await visible("#src"), layout);
+          await page.eval(CLICK("block-path"));
+          assert.ok(await visible("#block-list"), layout);
+          assert.deepEqual(await page.eval("[...document.querySelectorAll('#block-list div button')].map(b => b.firstChild.data)"),
+            ["phase gather", "step collect-changes", "catch"]);
+          await page.eval("(document.querySelector('#block-list div button').click(), true)");
+          await page.until("document.getElementById('src').selectionStart === " + EXAMPLE.indexOf("phase gather"));
+          assert.ok(await visible("#block-back"), layout);
+          await page.eval(CLICK("block-back"));
+          assert.deepEqual(await page.eval("(() => {const a = document.getElementById('src'); return [a.selectionStart, a.selectionEnd, a.selectionDirection, a.value];})()"),
+            [start, start + 3, "backward", EXAMPLE]);
+          await page.eval("(delete visualViewport.height, visualViewport.dispatchEvent(new Event('resize')), true)");
+        }
+      }
+      await page.eval(CLICK("block-path"));
+      await page.eval("(document.querySelector('#block-list div button').click(), true)");
+      await page.eval(TYPE(EXAMPLE + "{"));
+      await page.until("document.documentElement.dataset.status === 'fail'");
+      assert.ok(await page.eval("document.getElementById('block-nav').hidden && document.getElementById('block-back').hidden"));
+    } finally { await close(); }
+  });
+
   test("editor: the page runs SkillFlow's own check and render, and its text is set as in the first prototype", async (t) => {
     if (unavailable) return t.skip(unavailable);
     const {url: at, close} = await editor("ed-start");
@@ -2494,6 +2592,26 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       assert.equal(await page.eval(font("#hl .tk-node")), `${mono} | 13px | 20px | 600 | normal | 4 | ${rest}`);
       // the text and its highlighted copy are the same box, so each letter sits under the cursor
       assert.equal(await page.eval("(() => { const a = document.getElementById('src').getBoundingClientRect(), b = document.getElementById('hl').getBoundingClientRect(); return [a.left - b.left, a.top - b.top, a.width - b.width].join(); })()"), "0,0,0");
+    } finally { await close(); }
+  });
+
+  test("editor: Phase descriptions appears with prose and stays off across a redraw", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const {url: at, close} = await editor("ed-descriptions");
+    try {
+      const page = await (await fresh()).open(at, DRAWN);
+      const toggle = "[...document.querySelectorAll('.tb')].find(b => b.textContent === 'Phase descriptions')";
+      assert.equal(await page.eval(`!!${toggle}`), false);
+      const flow = EXAMPLE.replace("phase gather {", 'phase gather "Read the tag." {');
+      await page.eval(TYPE(flow));
+      await page.until("document.querySelector('.gdesc')");
+      await page.eval(`${toggle}.click()`);
+      await page.eval(TYPE(flow.replace("Read the tag.", "Check the tag.")));
+      await page.until("Number(document.documentElement.dataset.renders) >= 3");
+      assert.equal(await page.eval(`${toggle}.getAttribute('aria-pressed')`), "false");
+      assert.equal(await page.eval("document.querySelectorAll('.gdesc').length"), 0);
+      await page.eval(`${toggle}.click()`);
+      assert.equal(await page.eval("document.querySelector('.gdesc').textContent"), "Check the tag.");
     } finally { await close(); }
   });
 
@@ -3388,7 +3506,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.until("window.__file.text !== 'old text'");
       assert.equal(await page.eval("window.__file.text"), mine);
       await page.until("!document.documentElement.hasAttribute('data-dirty')");
-      assert.deepEqual([await page.eval("document.getElementById('link').textContent"), fs.readFileSync(flow, "utf8")], ["Linked: flow.kdl", EXAMPLE]);
+      assert.deepEqual([await page.eval("document.getElementById('save-target').innerText.replace(/\\s/g, '')"), fs.readFileSync(flow, "utf8")], ["flow.kdl", EXAMPLE]);
       // the linked file follows the same rule: a change the page has not seen is not overwritten
       await page.eval(TYPE(EXAMPLE));
       await page.eval("(window.__file.text = 'changed by another program\\n', true)");
@@ -3396,6 +3514,104 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.until("document.getElementById('conflict').open");
       assert.equal(await page.eval("window.__file.text"), "changed by another program\n");
     } finally { await close(); }
+  });
+
+  test("sandbox: wrapped tools start at the left and the block popup follows its trigger and dismisses outside", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const page = await (await fresh()).open(url(render(tmp, EXAMPLE, "sandbox-popup")) + "#edit", DRAWN);
+    await page.size(1052, 900);
+    await page.eval(PICK("Source"));
+    await page.eval(SET(EXAMPLE + "\n", EXAMPLE.indexOf("report that")));
+    await page.until("document.getElementById('block-path').textContent.endsWith('catch')");
+    const aligned = `(() => {
+      const box = s => document.querySelector(s).getBoundingClientRect();
+      return box(".sfe-aids").top >= box(".srcmode").bottom && box(".sfe-aids").left === box(".srcmode").left &&
+        Math.abs(box(".sfe-file").right - box("#block-path").right) < 1;
+    })()`;
+    await page.until(aligned);
+    const open = "document.getElementById('block-list').matches(':popover-open')";
+    await page.eval(CLICK("block-path"));
+    await page.until(`(() => {
+      const popup = document.getElementById("block-list").getBoundingClientRect();
+      const trigger = document.getElementById("block-path").getBoundingClientRect();
+      return Math.abs(popup.right - trigger.right) < 1 && Math.abs(popup.top - trigger.bottom - 6) < 1;
+    })()`);
+    await page.mouse("mousePressed", 4, 110);
+    await page.mouse("mouseReleased", 4, 110);
+    await page.until("!" + open);
+    await page.eval(CLICK("block-path"));
+    await page.eval("document.querySelector('#block-list .block-head button').click()");
+    assert.equal(await page.eval(open), false);
+    await page.eval("document.getElementById('block-path').focus()");
+    await page.press("Enter");
+    await page.until("document.activeElement.matches('#block-list [aria-current]')");
+    await page.key("ArrowUp", "ArrowUp", 38);
+    assert.equal(await page.eval("document.activeElement.firstChild.data"), "step collect-changes");
+    await page.press("Escape");
+    await page.until("!" + open + " && document.activeElement.id === 'block-path'");
+  });
+
+  test("sandbox: the editor fits one row at 1320 with a return jump and three readable block names", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const flow = EXAMPLE.replace("phase gather", "phase check").replace("step collect-changes", "step validate-flow");
+    const page = await (await fresh()).open(url(render(tmp, flow, "sandbox-row")) + "#edit", DRAWN);
+    await page.size(1320, 900);
+    await page.eval(PICK("Source"));
+    await page.eval(SET(flow + "\n", flow.indexOf("report that")));
+    await page.until("document.getElementById('block-path').textContent.endsWith('catch')");
+    await page.eval(CLICK("block-path"));
+    await page.eval("document.querySelector('#block-list div button:last-child').click()");
+    await page.until("document.getElementById('block-back').offsetWidth > 0");
+    const row = `(() => {
+      const bar = document.getElementById("sfe-bar"), box = bar.getBoundingClientRect();
+      const visible = (s) => [...bar.querySelectorAll(s)].filter(e => e.offsetWidth);
+      const issues = visible("button:not(#save-target), label, .track, .sfe-status, #block-path span, #block-path b").filter(e => {
+        const r = e.getBoundingClientRect();
+        return r.left < box.left || r.right > box.right || Math.abs(r.top + r.height / 2 - box.top - box.height / 2) > 1 || e.scrollWidth > e.clientWidth + 1;
+      });
+      return [issues.map(e => e.id || e.outerHTML), box.height,
+        visible("#ask .lbl, #fmt .lbl, #save .lbl").map(e => e.textContent), document.getElementById("block-path").textContent];
+    })()`;
+    // the widths are those of the macOS fonts; with the wider fonts of a Linux runner the path drops its outer name, a file name can shorten,
+    // and the save status can take one more line (49px becomes 56px; a second row of tools would be over 80px)
+    const mac = process.platform === "darwin";
+    const assertRow = async () => {
+      // the path fits its names after the frame that changed its width
+      await page.eval("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))");
+      const [issues, height, labels, names] = await page.eval(row);
+      assert.deepEqual([issues, labels], [[], ["Suggest", "Format", "Save flow"]]);
+      assert.ok(mac ? height === 49 : height >= 49 && height < 60, `the bar is ${height}px high`);
+      assert.ok(names === "check › validate-flow › catch" || !mac && names === "validate-flow › catch", names);
+    };
+    await assertRow();
+    assert.deepEqual(await page.eval("[...document.querySelectorAll('.sfe-file button')].filter(e => e.offsetWidth).map(e => e.getAttribute('aria-label'))"),
+      ["Save flow", "Link to file", "Download flow", "Reset", "Copy link"]);
+    assert.ok(await page.eval("document.getElementById('unlinked').offsetWidth > 0 && document.getElementById('st-file').innerText === 'not saved'"));
+    for (const name of ["my-other-flow.kdl", "onboarding-" + "integration".repeat(12) + "-v42.kdl"]) {
+      await page.eval(`(() => {
+        let disk = "";
+        window.showSaveFilePicker = async () => ({name: ${JSON.stringify(name)}, getFile: async () => ({text: async () => disk}),
+          createWritable: async () => ({write: async text => { disk = text; }, close: async () => {}})});
+        document.getElementById("link").click();
+      })()`);
+      await page.until(`document.title.startsWith(${JSON.stringify(name + " · ")}) && document.getElementById("st-file").innerText.startsWith("saved ")`);
+      await assertRow();
+      assert.deepEqual(await page.eval(`(() => {
+        const target = document.getElementById("save-target"), prefix = target.firstElementChild;
+        return [target.offsetWidth > 0, target.textContent, target.lastElementChild.innerText, prefix.scrollWidth > prefix.clientWidth].slice(0, ${mac ? 4 : 3});
+      })()`), [true, name, name.slice(-8), name !== "my-other-flow.kdl"].slice(0, mac ? 4 : 3));
+      await page.eval(CLICK("save-target"));
+      assert.equal(await page.eval("document.querySelector('#full-target:popover-open').innerText"), name);
+      await page.press("Escape");
+      const renders = (await page.eval(EDITOR)).renders;
+      const next = await page.eval(TEXT) + "\n";
+      await page.eval(SET(next, next.indexOf("report that")));
+      await page.until(`Number(document.documentElement.dataset.renders) > ${renders} && document.title.startsWith(${JSON.stringify("● " + name + " · ")}) && document.querySelector('#block-path:enabled')?.textContent.endsWith('catch')`);
+      await page.eval(CLICK("block-path"));
+      await page.eval("document.querySelector('#block-list div button:last-child').click()");
+      assert.ok(await page.eval("document.getElementById('block-back').offsetWidth > 0"));
+      await assertRow();
+    }
   });
 
   test("sandbox: a rendered page edits its text in the tab, saves itself as rendered, pauses comments on another text, and reloads as rendered", async (t) => {
@@ -3513,6 +3729,44 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     page = await (await fresh()).open(url(file) + "#kdl=***");
     await page.until(`${DRAWN} && ${TOAST}.includes('holds no flow text')`);
     assert.equal(await page.eval(TEXT), EXAMPLE);
+  });
+
+  test("sandbox: Scenario and the section links of Help keep the flow of a #kdl= address, so a reload opens it again", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const file = render(tmp, EXAMPLE, "sandbox-link-kept"), linked = EXAMPLE.replace("nothing is published", "nothing ships");
+    const hash = "#kdl=" + zlib.deflateRawSync(linked).toString("base64url");
+    const page = await (await fresh()).open(url(file) + hash);
+    await page.until(DRAWN);
+    const SCENARIO = "(document.querySelector('.scnbtn').click(), [location.hash, document.querySelector('.scnbtn').getAttribute('aria-pressed')])";
+    assert.deepEqual(await page.eval(SCENARIO), [hash, "true"], "Scenario on");
+    assert.deepEqual(await page.eval(SCENARIO), [hash, "false"], "Scenario off");
+    await page.eval("(document.getElementById('vt-help').click(), document.querySelector('.help-toc a[href=\"#h-best\"]').click(), true)");
+    assert.deepEqual(await page.eval("[location.hash, document.getElementById('v-help').scrollTop > 0]"), [hash, true], "a section link of Help still scrolls");
+    await page.eval(CLICK("vt-graph"));
+    await page.reload(); // waits for the new page: the old one is drawn too
+    await page.until(DRAWN);
+    assert.deepEqual(await page.eval(`[location.hash, ${TEXT}]`), [hash, linked]);
+  });
+
+  test("sandbox: a #kdl= address opens on the Graph alone over the layout that the browser remembers, and the next choice of the reader stays", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const file = render(tmp, EXAMPLE, "sandbox-link-layout"), linked = EXAMPLE.replace("nothing is published", "nothing ships");
+    const hash = "#kdl=" + zlib.deflateRawSync(linked).toString("base64url");
+    const page = await (await fresh()).open(url(file));
+    for (const layout of ["Graph | Source", "Source"]) {
+      await page.go(url(file));
+      await page.eval(PICK(layout));
+      await page.go(url(file) + "?link" + hash); // the query: a change of the part after # alone loads nothing
+      await page.until(DRAWN);
+      assert.equal((await page.eval(EDITOR)).view, "graph  read", `after ${layout}`); // read: the Source view is not built yet
+      await page.eval(CLICK("vt-source"));
+      assert.equal((await page.eval(EDITOR)).view, "source  edit", "Source opens in Edit mode");
+    }
+    await page.eval(PICK("Graph | Source"));
+    const renders = await page.eval("Number(document.documentElement.dataset.renders)");
+    await page.eval(TYPE(linked.replace("nothing ships", "nothing leaves")));
+    await page.until(`Number(document.documentElement.dataset.renders) > ${renders}`);
+    assert.equal((await page.eval(EDITOR)).view, "layout cols edit", "a redraw keeps the layout that the reader picked");
   });
 
   // ---------- Vim mode of the editor: the same cases for each engine; every key is a real key of Chrome ----------

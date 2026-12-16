@@ -1,10 +1,16 @@
 <div class="sfe" id="sfe">
   <div class="sfe-bar" id="sfe-bar">
-    <div class="sfe-hist" role="group" aria-label="History of this visit">
-      <button type="button" class="icon-btn" id="h-back" aria-label="Earlier edit" data-tip="Go to the edit before this one. A new edit there replaces the later ones"><svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></button>
-      <div class="track"><div id="ticks"></div><input type="range" id="scrub" min="0" max="0" value="0" aria-label="History: the edits of this visit"></div>
-      <button type="button" class="icon-btn" id="h-fwd" aria-label="Later edit" data-tip="Go to the edit after this one"><svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button>
-      <span id="tlabel"></span>
+    <div class="sfe-position">
+      <div class="sfe-hist" role="group" aria-label="History of this visit">
+        <button type="button" class="icon-btn" id="h-back" aria-label="Earlier edit" data-tip="Go to the edit before this one. A new edit there replaces the later ones"><svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></button>
+        <div class="track"><div id="ticks"></div><input type="range" id="scrub" min="0" max="0" value="0" aria-label="History: the edits of this visit"></div>
+        <button type="button" class="icon-btn" id="h-fwd" aria-label="Later edit" data-tip="Go to the edit after this one"><svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button>
+        <span id="tlabel"></span>
+      </div>
+      <nav id="block-nav" aria-label="Blocks at the cursor" hidden>
+        <button type="button" id="block-back" data-tip="Return to the selection before the jump" hidden></button>
+        <button type="button" id="block-path" data-tip="Go to a block around the cursor" aria-haspopup="dialog" aria-controls="block-list" popovertarget="block-list"><svg class="g branch" viewBox="0 0 16 16" aria-hidden="true"><circle cx="4" cy="3" r="1.75"/><circle cx="4" cy="13" r="1.75"/><circle cx="12" cy="4" r="1.75"/><path d="M4 5v6m0 0c0-5 8-1 8-5"/></svg><span></span><i class="current"><b></b><svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></i></button>
+      </nav>
     </div>
     <div class="sfe-acts">
       <div class="sfe-aids tray" role="group" aria-label="Text tools">
@@ -17,13 +23,18 @@
         <i class="sep"></i>
         <button type="button" class="tb" id="fmt" aria-label="Format" data-tip="Rewrite the text in the standard SkillFlow layout (Alt+Shift+F)"><svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3.5h10M7 8h6M3 12.5h10M3 6.2 4.8 8 3 9.8"/></svg><span class="lbl">Format</span></button>
       </div>
-      <span id="st-file" role="status"></span>
+      <div class="sfe-status">
+        <span id="unlinked" hidden>No file linked</span>
+        <button type="button" id="save-target" data-tip="Show full file name" popovertarget="full-target" hidden><span></span><bdi></bdi></button>
+        <div id="full-target" popover></div>
+        <span id="st-file" role="status"></span>
+      </div>
       <div class="tray sfe-file" role="group" aria-label="Flow file">
         <button type="button" class="btn" id="save" aria-label="Save flow" data-tip="Write the text to the flow file (Ctrl+S or ⌘S). Export review page in the header writes a page for review instead"><svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5h8.2l2.3 2.3v8.7H3zM5.2 2.5v3h4.6v-3M5.2 13.5V9.3h5.6v4.2"/></svg><span class="lbl">Save flow</span></button>
-        <button type="button" class="btn" id="link" data-tip="Pick the flow file on this computer: Save then writes to it" hidden>Link to file</button>
-        <button type="button" class="btn" id="dl-flow" data-tip="Download the text as a flow file" hidden>Download flow</button>
-        <button type="button" class="btn" id="reset" data-tip="Put the text of the page back. The history bar goes back to your edits" hidden>Reset</button>
-        <button type="button" class="btn" id="share" data-tip="Copy a link that opens this text in the editor. The text is in the link, so nothing goes to a server" hidden>Copy link</button>
+        <button type="button" class="btn" id="link" aria-label="Link to file" data-tip="Link to file — choose where Save flow writes your changes" hidden><svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 12.5V3h5l1.5 2h5v2M1.5 12.5h11l2-5.5h-11z"/></svg><span class="lbl">Link to file</span></button>
+        <button type="button" class="btn" id="dl-flow" aria-label="Download flow" data-tip="Download flow — save a copy on this device" hidden><svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7.5M4.8 7 8 10.2 11.2 7M3 13.5h10"/></svg><span class="lbl">Download flow</span></button>
+        <button type="button" class="btn" id="reset" aria-label="Reset" data-tip="Reset — restore the original text. Use Earlier edit to undo" hidden><svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3v3.5h3.5M3.3 6.5A5 5 0 1 1 3 9.2"/></svg><span class="lbl">Reset</span></button>
+        <button type="button" class="btn" id="share" aria-label="Copy link" data-tip="Copy link — include the editor text in the URL. Anyone with the link can read it" hidden><svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2.2-2.2A2.6 2.6 0 0 0 9 3.3l-.8.8M9.2 6.8a2.6 2.6 0 0 0-3.7 0L3.3 9A2.6 2.6 0 0 0 7 12.7l.8-.8"/></svg><span class="lbl">Copy link</span></button>
       </div>
     </div>
   </div>
@@ -53,3 +64,7 @@
   </div>
   <form method="dialog"><button class="btn" value="later">Decide later</button><button class="btn" value="disk">Use the disk version</button><button value="mine" class="btn primary">Save my version</button></form>
 </dialog>
+<div id="block-list" popover role="dialog" aria-labelledby="block-title">
+  <span class="block-head"><strong id="block-title">Go to block</strong><button type="button" aria-label="Close" popovertarget="block-list" popovertargetaction="hide"><svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"/></svg></button></span>
+  <div></div>
+</div>

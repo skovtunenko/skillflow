@@ -230,6 +230,23 @@
       lv === 0 ? 'Depth 1: every phase and branch is folded' : lv === maxDepth ? 'Depth ' + (lv + 1) + ': everything is open' : 'Depth ' + (lv + 1) + ': open ' + plural(lv, 'nesting level'))));
     tgroup(add(el('span', 'tb tlabel'), glyph('phase'), 'Depth'), depth);
   }
+  if (units.some(function (n) { return n.kind === 'phase' && n.prose; })) {
+    var descriptionsBtn = button('tb', 'Phase descriptions', function () {
+      // Keep the card nearest the middle of the viewport in place on long flows.
+      var middle = (viewport.scrollTop + viewport.clientHeight / 2 - TOP) / state.scale;
+      var anchor = null;
+      Object.values(pos).forEach(function (p) {
+        if (!anchor || Math.abs(p.y - middle) < Math.abs(anchor.y - middle)) anchor = p;
+      });
+      var scroll = viewport.scrollTop;
+      state.descriptions = !state.descriptions;
+      descriptionsBtn.setAttribute('aria-pressed', String(state.descriptions));
+      relayout();
+      if (anchor && scroll) viewport.scrollTop = scroll + (pos[anchor.id].y - anchor.y) * state.scale;
+    });
+    descriptionsBtn.setAttribute('aria-pressed', String(state.descriptions));
+    tgroup(tipped(descriptionsBtn, 'Show or hide the description under each open phase title'));
+  }
   var footFails = Object.keys(byId).filter(function (id) { return id.charAt(0) === 'n' && footable(byId[id]); }).length;
   if (footFails) {
     var failBtn = button('tb', [glyph('fail'), 'Failures', add(el('span', 'n'), String(footFails))], function () {

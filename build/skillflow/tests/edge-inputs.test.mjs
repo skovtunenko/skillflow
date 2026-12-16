@@ -8,6 +8,8 @@ import {tmpDir} from "./tmp.mjs";
 import {SKILL} from "./skill-path.mjs";
 
 const CLI = path.join(SKILL, "scripts/skillflow.mjs");
+delete process.env.NODE_USE_SYSTEM_CA; // children print keychain errors to stderr in a sandbox
+
 const run = (...args) => spawnSync("node", [CLI, ...args], {encoding: "utf8"});
 const tmp = () => tmpDir("sf-edge-");
 const flow = (dir, body) => { const file = path.join(dir, "flow.kdl"); fs.writeFileSync(file, `skillflow 1.0\n${body}`); return file; };
