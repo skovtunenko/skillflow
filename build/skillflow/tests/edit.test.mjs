@@ -11,6 +11,8 @@ const {startEditor} = await import(skillUrl("scripts/edit.mjs"));
 const {replaceFile, saveFlow} = await import(skillUrl("scripts/flow-file.mjs"));
 
 const CLI = path.join(SKILL, "scripts/skillflow.mjs");
+delete process.env.NODE_USE_SYSTEM_CA; // children print keychain errors to stderr in a sandbox
+
 const FLOW = 'skillflow 1.0\n\nstep read by=llm "Read the request."\n\nend "done"\n';
 
 /** A skill folder `demo` with a flow file in it; returns {dir, skill, flow}. */

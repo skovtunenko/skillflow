@@ -1,24 +1,22 @@
-// Fork the path | decide asks one question; each when is one outcome.
+// Allow an early exit | A stop request ends the session before the agent writes files.
 skillflow 1.0
 
-step collect-changes by=code "Run collect.sh for the tag." {
-	catch {
-		end "the tag does not exist"
+step ask-round by=llm "Allow cancellation only before shipping." {
+	input answers "The user’s decision."
+}
+
+decide stop-in-specification "Did the user say stop contract mode?" by=llm {
+	when yes {
+		end "Give the exit report."
 	}
 }
 
-decide size "Is this a major release?" by=llm {
-	when major {
-		step ask-highlights by=llm "Ask which changes come first."
-	}
+step write-files by=llm "Declare Cancel(OrderID) with the agreed rule in its doc comment."
 
-	when regular "The notes have no highlights."
+step round-check by=code "Type-check the changed files." {
+	catch "Fix errors introduced by the change and check again."
 }
 
-step draft by=llm "Group the changes by type. Revise until the user approves."
+step specification-map by=llm "Show the public API and its errors."
 
-gate approved "Did the user approve the draft?"
-
-step publish by=code "Add the notes to CHANGELOG.md."
-
-step announce by=human "Post the notes to the team channel."
+gate confirm-specification "Does the API match your decisions?"

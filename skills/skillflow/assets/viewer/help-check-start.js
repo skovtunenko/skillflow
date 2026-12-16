@@ -36,12 +36,12 @@
     }
     vHelp.addEventListener('scroll', spy, { passive: true });
     spy();
-    // a section link writes the address and scrolls Help itself: the browser's own jump would also scroll a page that holds this one in a frame
+    // a section link writes the address, except over a flow address, and scrolls Help itself: the browser's own jump would also scroll a page that holds this one in a frame
     toc.addEventListener('click', function (e) {
       var a = e.target.closest('a[href^="#h-"]');
       if (!a) return;
       e.preventDefault();
-      try { history.replaceState(null, '', a.getAttribute('href')); } catch (err) { /* no address in this host */ }
+      if (!flowAddress()) try { history.replaceState(null, '', a.getAttribute('href')); } catch (err) { /* no address in this host */ }
       helpTo(a.getAttribute('href').slice(1));
     });
     // the example graphs take their size after the jump and push the section down, and the browser's own jump to the
@@ -232,7 +232,7 @@
   readHelpAddress();
   listen(window, 'hashchange', readHelpAddress);
   // #edit: a rendered page opens in its sandbox editor, as the Playground of the site does; #kdl=: on the flow that the address holds
-  if (SANDBOX && (location.hash === '#edit' || location.hash.indexOf('#kdl=') === 0)) startSandbox();
+  if (SANDBOX && (location.hash === '#edit' || flowAddress())) startSandbox();
   var openScn = carry ? false : readScnAddress();
   scnAddressRead = true;
   if (openScn) go({ kind: 'scenario' }, true);
@@ -267,7 +267,7 @@
     for (var i = state.stack.length - 1; i > 0 && !selected; i--) if (state.stack[i].kind === 'node' && byId[state.stack[i].id]) selected = byId[state.stack[i].id]._anchor || null;
     units.forEach(function (u) { if (state.override[u.id] != null) override[unitKey(u)] = state.override[u.id]; });
     return { scale: viewport.clientWidth ? state.scale : 0, left: viewport.scrollLeft, top: viewport.scrollTop, moved: state.moved, levelDown: maxDepth - state.level, override: override, hidden: state.hidden,
-      failPaths: state.failPaths, selected: selected, sheet: panel.classList.contains('open'),
+      descriptions: state.descriptions, failPaths: state.failPaths, selected: selected, sheet: panel.classList.contains('open'),
       asked: asked, view: state.view, split: state.split, dir: state.dir, order: state.order, ratio: state.ratio, srcMode: state.srcMode, panelShut: !!state.panelShut,
       comments: comments, rev: rev, updatedAt: updatedAt, savedRev: savedRev, savedAt: savedAt, extra: extra, copyId: copyId, freshKey: freshKey, pristine: PRISTINE, fileVersion: fileVersion, saveHandle: saveHandle, pendingSave: pendingSave, autosaving: autosaving, downloaded: downloaded,
       draft: footDraft() || carriedDraft };
@@ -279,6 +279,6 @@
   }
 
   // the page's only global: a read-only API for tests, and for copying the review by hand when the clipboard is blocked.
-  // boot draws another model in this page, in place of this viewer, and keeps the reader's place.
+  // boot draws another model in this page, in place of this viewer, and keeps the reader's place. The layout that a new host asks for (over) wins once.
   window.skillflow = Object.freeze({ route: sfRoute, review: reviewText, saved: sfSaved, saveTo: sfSaveTo, copyId: function () { return copyId; }, check: sfCheck,
-    boot: function (model, nextHost) { var c = carryOver(); if (host) host.park(); dispose(); sfStart(model, nextHost === undefined ? host : nextHost, c); } });
+    boot: function (model, nextHost) { var c = Object.assign(carryOver(), nextHost && nextHost !== host && nextHost.over); if (host) host.park(); dispose(); sfStart(model, nextHost === undefined ? host : nextHost, c); } });

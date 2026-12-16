@@ -1,11 +1,6 @@
 # Example flow file
 
-A complete flow file for an imagined skill `release-notes`, which drafts release
-notes for a git tag and adds them to `CHANGELOG.md`. It uses every node, every
-property, every executor and every tool kind of [grammar.md](grammar.md). The
-validator accepts it without a warning when the skill folder has
-`scripts/collect.sh`, the version `1.2` in `SKILL.md`, and a heading that
-starts with `S2`.
+A complete flow file for an imagined skill `release-notes`, which drafts release notes for a git tag and adds them to `CHANGELOG.md`. It uses every node, every property, every executor and every tool kind of [grammar.md](grammar.md). The validator accepts it without a warning when the skill folder has `scripts/collect.sh`, the version `1.2` in `SKILL.md`, and a heading that starts with `S2`.
 
 ## Contents
 
@@ -93,34 +88,15 @@ phase write ref="S2" {
 
 ## How to read it
 
-- The first line carries the stamps that reverse and sync write:
-  `skill-version` and `skillflow-version`. A flow file that is not next to its
-  `SKILL.md` adds `skill="<path>"` there.
-- Each `invariant` says who keeps it: a person at `gate approved`, the script
-  `collect.sh`, or the model's instructions alone.
-- The three executors: `by=code` runs a script (`collect-changes`, `publish`),
-  `by=llm` is the model, and `by=human` is work the user does alone
-  (`announce`).
-- Data is born once: `changes`, `size`, `highlights` and `draft` each have one
-  line with a description. `output changelog` names the step that delivers the
-  flow's named output.
-- `decide size` is a fork: `when major` holds a step, and `when regular` says in
-  prose why nothing happens. The step in `when major` asks the user, so the
-  answer is an `input` of that step.
-- `tools` names the kind of each tool: `(agent)editor` is a subagent,
-  `(mcp)jira` a tool of an MCP server, and `gh` a CLI with no kind.
-- `phase write ref="S2"` links the phase to the part of the skill that has the
-  label `S2`. `skill=style-guide` on `polish` loads another skill.
-- The three `catch`: in `collect-changes` it ends the flow; in `publish` it
-  reports the error in a step of its own and then ends the flow; in `announce`
-  it is one line of prose, and the flow continues.
+- The first line carries the stamps that reverse and sync write: `skill-version` and `skillflow-version`. A flow file that is not next to its `SKILL.md` adds `skill="<path>"` there.
+- Each `invariant` says who keeps it: a person at `gate approved`, the script `collect.sh`, or the model's instructions alone.
+- The three executors: `by=code` runs a script (`collect-changes`, `publish`), `by=llm` is the model, and `by=human` is work the user does alone (`announce`).
+- Data is born once: `changes`, `size`, `highlights` and `draft` each have one line with a description. `output changelog` names the step that delivers the flow's named output.
+- `decide size` is a fork: `when major` holds a step, and `when regular` says in prose why nothing happens. The step in `when major` asks the user, so the answer is an `input` of that step.
+- `tools` names the kind of each tool: `(agent)editor` is a subagent, `(mcp)jira` a tool of an MCP server, and `gh` a CLI with no kind.
+- `phase write ref="S2"` links the phase to the part of the skill that has the label `S2`. `skill=style-guide` on `polish` loads another skill.
+- The three `catch`: in `collect-changes` it ends the flow; in `publish` it reports the error in a step of its own and then ends the flow; in `announce` it is one line of prose, and the flow continues.
 - The revision loop lives in the prose of `draft`, because loops are prose only.
-- `gate approved` is a human approval checkpoint. Its outcomes `approved`
-  (the flow continues) and `revise` (the draft is redone and the gate asks
-  again) are implied and never written. `when rejected` adds an outcome that
-  ends the flow.
-- Comments: `// ?` marks a place where the skill text is unclear, `//` is a
-  note for the reader of the file, `/* … */` sits inside a line, and `/-`
-  comments out the whole node `tweet`.
-- Strings: `"…"`, a multi-line `"""` string with a list and bold text in
-  `draft`, and a raw string `#"…"#` that holds quotes in `announce`.
+- `gate approved` is a human approval checkpoint. Its outcomes `approved` (the flow continues) and `revise` (the draft is redone and the gate asks again) are implied and never written. `when rejected` adds an outcome that ends the flow.
+- Comments: `// ?` marks a place where the skill text is unclear, `//` is a note for the reader of the file, `/* … */` sits inside a line, and `/-` comments out the whole node `tweet`.
+- Strings: `"…"`, a multi-line `"""` string with a list and bold text in `draft`, and a raw string `#"…"#` that holds quotes in `announce`.

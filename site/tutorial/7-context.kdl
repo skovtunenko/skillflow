@@ -1,44 +1,34 @@
-// State the data and the rules | context, input, output, and invariant make the contract of the skill.
+// Keep the mode active | An invariant applies across rounds. Approval alone never starts implementation.
 skillflow 1.0
 
-context "Drafts release notes for a git tag and adds them to CHANGELOG.md." {
-	input tag "the git tag to describe"
+context "Design order cancellation with the user." {
+	input feature "The cancellation request."
 
-	output changelog "a new section in CHANGELOG.md"
+	output "A checked API skeleton or an exit report if the user stops early."
 
-	invariant by=human "nothing is published without the user's approval"
+	invariant by=llm "Keep contract mode active until the user says stop contract mode."
 }
 
-phase gather {
-	step collect-changes by=code "Run collect.sh for the tag." {
-		output changes "the commits since the last tag"
-
-		catch {
-			end "the tag does not exist"
+phase specification {
+	phase specification-rounds "Repeat while API decisions remain open." {
+		step ask-round by=llm "Allow cancellation only before shipping." {
+			input answers "The user’s decision."
 		}
-	}
 
-	decide size "Is this a major release?" by=llm {
-		when major {
-			step ask-highlights by=llm "Ask which changes come first." {
-				input highlights "the changes that the user wants at the top"
+		decide stop-in-specification "Did the user say stop contract mode?" by=llm {
+			when yes {
+				end "Give the exit report."
 			}
 		}
 
-		when regular "The notes have no highlights."
-	}
-}
+		step write-files by=llm "Declare Cancel(OrderID) with the agreed rule in its doc comment."
 
-phase write {
-	step draft by=llm "Group the changes by type. Revise until the user approves." {
-		output draft "the release notes before approval"
+		step round-check by=code "Type-check the changed files." {
+			catch "Fix errors introduced by the change and check again."
+		}
 	}
 
-	gate approved "Did the user approve the draft?"
+	step specification-map by=llm "Show the public API and its errors."
 
-	step publish by=code "Add the notes to CHANGELOG.md." {
-		output changelog
-	}
-
-	step announce by=human "Post the notes to the team channel."
+	gate confirm-specification "Does the API match your decisions?"
 }
