@@ -56,7 +56,6 @@ test("a file= symlink that leads outside the skill is an error", () => {
 });
 
 test("follow() gives the same answer before and after a check() of another flow", () => {
-  // a check() must leave no state behind: a flow whose named result is `x` once made a later trace accept a rewrite of `x`
   const nodes = parseFlow('step a by=llm {\n    output x\n}\n').nodes;
   const warnings = () => { const report = new Report(""); follow(nodes, new Set(["x"]), report); return report.warnings.length; };
   const before = warnings();
@@ -125,7 +124,6 @@ test("syntax and placement hints name the cause", () => {
   const hints = (body) => run(body).errors.map(([, , hint]) => hint).join("\n");
   assert.match(hints('step a by=llm "x\nmore"\n'), /^a "…" string ends on its line/);
   assert.match(hints('step a by=llm """x"""\n'), /^a """ string spans lines/);
-  // a node indented under another without { } is read at the top level: the hint says where it belongs
   assert.match(hints('step a by=llm "x"\n    output notes "n"\n'), /`output` belongs in context, step, decide, gate, when, catch: put it in the \{ \} block of such a node$/);
   assert.doesNotMatch(hints("phase p {\n    loop x\n}\n"), /belongs in/);
 });

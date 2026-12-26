@@ -1,7 +1,6 @@
   // Owns the Source view: its toolbar (block path, comment stepper), line selection for line comments, comment pins, copy and Select all.
   // ---------- source view ----------
   var proseBtn = null, sourceBuilt = false, srcLines = [], srcCode = null, srcHead = null, crumbs = null, cnav = null, navPos = null;
-  // ---------- the edit page: Read shows the flow file with its comments, Edit shows the editor ----------
   // SANDBOX: a rendered page with the editor in its head (scripts/edit-page.mjs sandboxHead). Its Edit starts the editor, which draws the page again as its host
   var modeSeg = null, modeBtns = [], editBox = null, slideModes = null, SANDBOX = !host && !!document.getElementById('sf-editor'), starting = false;
   function startSandbox() {
@@ -16,17 +15,16 @@
       buildSource(); srcHead.insertBefore(modeSeg, srcHead.firstChild); slideModes();
       return;
     }
-    // the reader keeps their place: the line at the top of one mode comes to the top of the other
-    var line = quiet ? 0 : mode !== 'edit' ? host.topLine() : sourceBuilt ? topLine() : 0;
+    var keptTopLine = quiet ? 0 : mode !== 'edit' ? host.topLine() : sourceBuilt ? topLine() : 0;
     state.srcMode = mode;
     vSource.classList.toggle('editing', mode === 'edit');
     modeBtns.forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.mode === mode)); });
-    if (mode === 'edit') { host.toolbar.insertBefore(modeSeg, host.toolbar.firstChild); host.mount(editBox); if (line) host.topLine(line); }
+    if (mode === 'edit') { host.toolbar.insertBefore(modeSeg, host.toolbar.firstChild); host.mount(editBox); if (keptTopLine) host.topLine(keptTopLine); }
     else {
       host.park(); buildSource(); srcHead.insertBefore(modeSeg, srcHead.firstChild);
       // Read shows the last valid text, which may be shorter; a folded line gives its place to the line that holds it
-      for (line = Math.min(line, srcLines.length - 1); line > 1 && srcLines[line].classList.contains('fh'); line--);
-      if (line) vSource.scrollTop = line > 1 ? vSource.scrollTop + srcLines[line].getBoundingClientRect().top - srcHead.getBoundingClientRect().bottom - 8 : 0;
+      for (keptTopLine = Math.min(keptTopLine, srcLines.length - 1); keptTopLine > 1 && srcLines[keptTopLine].classList.contains('fh'); keptTopLine--);
+      if (keptTopLine) vSource.scrollTop = keptTopLine > 1 ? vSource.scrollTop + srcLines[keptTopLine].getBoundingClientRect().top - srcHead.getBoundingClientRect().bottom - 8 : 0;
     }
     slideModes();
     if (!quiet) { keepPrefs(); modeBtns.filter(function (b) { return b.dataset.mode === mode; })[0].focus(); }
@@ -63,10 +61,9 @@
     crumbs = el('nav', 'crumbs'); crumbs.setAttribute('aria-label', 'Blocks around the top line');
     var code = srcCode = renderCode(SRC_TEXT, lineTo, srcLines, function (id) { reveal(id); go({ kind: 'node', id: id }); }, true);
     var levelv = el('span', 'flevel', 'level ' + code.level + '/' + code.levels); levelv.setAttribute('aria-live', 'polite');
-    // an edit page: the editor says here when its text is not saved, or is not the text shown (the last valid one)
-    var srcNote = el('span', 'srcnote'); if (host) host.readNote(srcNote);
+    var editorTextState = el('span', 'srcnote'); if (host) host.readNote(editorTextState);
     cnav.classList.add('tray');
-    var head = srcHead = add(el('div', 'srchead'), el('b', null, M.source), el('span', 'nlines', plural(SRC.length, 'line')), srcNote, crumbs,
+    var head = srcHead = add(el('div', 'srchead'), el('b', null, M.source), el('span', 'nlines', plural(SRC.length, 'line')), editorTextState, crumbs,
       add(el('div', 'tray'),
         tool('fold', 'Fold', function (e) { code.foldTo(e && e.shiftKey ? 0 : code.level - 1); }, 'Fold one more level; Shift-click folds all'),
         levelv,
@@ -81,15 +78,13 @@
     code.addEventListener('click', function (e) {
       var b = e.target.closest('.sn');
       if (!b) {
-        // a click in the text of a line rings the card that owns it; a link, a button, or the end of a selection does its own work
         var row = e.target.closest('.sl');
         if (row && window.getSelection().isCollapsed && !e.target.closest('.tk-link,button')) cursorTo(+row.dataset.line, false);
         return;
       }
-      if (dragged) { dragged = false; return; }  // the drag already chose its lines
+      if (dragged) { dragged = false; return; }
       choose(+b.parentNode.dataset.line, e.shiftKey, true);
     });
-    // a drag from a line number over other lines chooses the range; the comment field opens when the button goes up
     var dragFrom = null, dragged = false;
     code.addEventListener('mousedown', function (e) {
       var b = e.target.closest('.sn'); dragged = false;
@@ -105,7 +100,6 @@
       dragFrom = null;
       if (dragged) { cursorTo(pick.to, false); paintPick(true); setTimeout(function () { dragged = false; }, 0); }
     });
-    // one line number is in the Tab order; arrows move between them, Shift with an arrow extends the selection
     code.addEventListener('keydown', function (e) {
       var b = e.target.closest && e.target.closest('.sn'); if (!b) return;
       var l = +b.parentNode.dataset.line, d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
@@ -120,12 +114,10 @@
     code.onFold = function () { levelv.textContent = 'level ' + code.level + '/' + code.levels; paintFoldPins(); crumbsLater(); };
     vSource.addEventListener('scroll', crumbsLater, { passive: true });
     crumbs.addEventListener('focusout', crumbsLater);
-    // a line that gets the focus scrolls clear of the sticky toolbar, whatever its height
     sized(function () { vSource.style.scrollPaddingTop = head.offsetHeight + 8 + 'px'; crumbsLater(); }).observe(head);
     cursorTo(1, false);
     paintSource();
   }
-  // ---------- toolbar: the block path of the top line, and the step through the comments ----------
   var crumbKey = null, crumbFrame = 0;
   // the first line with more than a sliver below the bar: a line that scrolls to the top stops 8px under it, and the rest of the line before shows there
   function topLine() {
@@ -136,13 +128,12 @@
   function crumbsLater() { if (!crumbFrame) crumbFrame = requestAnimationFrame(function () { crumbFrame = 0; paintCrumbs(); }); }
   // the keyword and the name of the node that opens a block; a block whose brace ends a multi-line string is named by the card that owns the line
   function crumbOf(l) {
-    var w = srcLines[l].querySelector('.sc').textContent.trim().split(/\s+/), t = /^"/.test(w[0]) ? anchors[ownerOf(l)] : null;
+    var w = srcLines[l].querySelector('.sc').textContent.trim().split(/\s+/), endsAString = /^"/.test(w[0]), t = endsAString ? anchors[ownerOf(l)] : null;
     if (t) return { line: t.line, text: t.kind + (t.name ? ' ' + t.name : '') };
     return { line: l, text: w[0] + (w[1] && !/^["{]|=/.test(w[1]) ? ' ' + w[1] : '') };
   }
-  // where the reader is inside a long block: each part goes to the line that opens it
   function paintCrumbs() {
-    if (!sourceBuilt || state.view !== 'source' || crumbs.contains(document.activeElement)) return;  // a part with the focus stays until the focus leaves
+    if (!sourceBuilt || state.view !== 'source' || crumbs.contains(document.activeElement)) return;
     var path = srcCode.pathOf(topLine()), key = path.join(' ');
     if (key === crumbKey) return;
     crumbKey = key; crumbs.replaceChildren();
@@ -152,7 +143,6 @@
       crumbs.appendChild(tipped(button('crumb', c.text, function () { cursorTo(c.line, true); srcLines[c.line].scrollIntoView({ block: 'start' }); }), 'Go to line ' + c.line));
     });
   }
-  // N and P, and the arrows in the toolbar, go through the lines that show a comment: unfold, open the note, center
   var navLine = null;
   function places() { return Object.keys(noted).map(Number).sort(function (a, b) { return a - b; }); }
   function rangeStart(line) {
@@ -169,7 +159,6 @@
     openSource(rangeStart(navLine), navLine); cursorTo(navLine, false);
     srcLines[navLine].scrollIntoView({ block: 'center' });
   }
-  // ---------- line selection: the lines a new comment will quote ----------
   var pick = null, pickFrom = null, cursor = null, pickBar = null;
   function snOf(l) { return srcLines[l] ? srcLines[l].querySelector('.sn') : null; }
   function cursorTo(l, focus) {
@@ -177,10 +166,9 @@
     srcCode.show(l);  // arrows can reach a line inside a folded block
     if (old) old.tabIndex = -1;
     now.tabIndex = 0; cursor = l;
-    ringLine(l);  // the graph follows the line, as it follows the editor's cursor
+    ringLine(l);
     if (focus) now.focus();
   }
-  // write: put the caret in the comment field (a click); the keyboard keeps focus on the line number so Shift+arrows can go on
   function choose(l, extend, write) {
     if (extend && pickFrom != null) pick = { from: Math.min(pickFrom, l), to: Math.max(pickFrom, l) };
     else if (pick && pick.from === l && pick.to === l) { clearPick(); cursorTo(l, true); return; }
@@ -200,20 +188,17 @@
   }
   // the comment field opens under the selected lines at once; a wider selection moves the same field, so typed words stay
   function paintPick(write) {
-    // on another text than the page's the comments pause: a message, and no field that waits for words
-    // the sandbox's Reset is in the note, so the reader need not go to the editor for it
     if (pick && M.paused) { pick = null; pickFrom = null; if (host && host.reset) toast('New comments wait while the text differs from the page.', 'info', ['Reset', host.reset]); else toast(PAUSED, 'info'); }
     markPick();
     if (!pick) { if (pickBar) { pickBar.remove(); pickBar = null; } return; }
     if (!pickBar) {
-      // the visible label says which lines the comment is about, and is the field's name
       var lbl = el('label'), box = composer('', [], 'Add comment', function (v, tags) {
         var p = pick, label = linesLabel(p.from, p.to), owner = ownerOf(p.from), t = owner ? anchors[owner] : null;
         var now = new Date().toISOString();
         comments.push({ id: newId(), on: 'lines', from: p.from, to: p.to, quote: quoteAt(p.from, p.to - p.from + 1), anchor: owner,
           kind: t ? t.kind : '', name: t ? t.name : '', text: t ? t.text : '', intents: tags, words: v, created: now, at: now });
         pick = null; pickFrom = null; paintPick(false);
-        notesOpen[p.to] = true;  // the new comment shows under its lines at once
+        notesOpen[p.to] = true;
         changed(); cursorTo(p.to, true);
         toast('Comment added on ' + label + '.');
       }, clearPick), ta = box.querySelector('textarea');
@@ -224,7 +209,6 @@
     srcLines[pick.to].parentNode.insertBefore(pickBar, srcLines[pick.to].nextSibling);
     if (write) pickBar.querySelector('textarea').focus();
   }
-  // a text selection in the code offers a comment on its lines: a button at the end of the selection, and C from the keyboard
   var selBtn = null, selTimer = 0, selDown = false;
   function selLines() {
     var sel = window.getSelection(); if (!sourceBuilt || !sel.rangeCount || sel.isCollapsed) return null;
@@ -233,7 +217,8 @@
     var a = rowOf(r.startContainer), b = rowOf(r.endContainer); if (!a || !b) return null;
     var from = +a.dataset.line, to = +b.dataset.line, probe = document.createRange();
     probe.selectNodeContents(b.querySelector('.sc'));
-    if (to > from && r.compareBoundaryPoints(Range.START_TO_END, probe) <= 0) to--;  // the selection ends before the first character of its last line
+    var endsBeforeFirstCharOfLastLine = to > from && r.compareBoundaryPoints(Range.START_TO_END, probe) <= 0;
+    if (endsBeforeFirstCharOfLastLine) to--;
     return { from: from, to: to, range: r };
   }
   function pickLines(p) { window.getSelection().removeAllRanges(); pickFrom = p.from; pick = { from: p.from, to: p.to }; cursorTo(p.to, false); paintPick(true); }
@@ -252,12 +237,11 @@
     selBtn.style.top = end.bottom - box.top + 4 + 'px';
     selBtn.style.left = Math.max(8, Math.min(end.right - box.left + 8, box.width - selBtn.offsetWidth - 8)) + 'px';
   }
-  // 120 ms: the comment button moves once the selection rests, not on each selectionchange while a drag extends it
-  function selLater() { clearTimeout(selTimer); selTimer = setTimeout(paintSel, 120); }
+  var SELECTION_RESTS_MS = 120;
+  function selLater() { clearTimeout(selTimer); selTimer = setTimeout(paintSel, SELECTION_RESTS_MS); }
   listen(document, 'mousedown', function () { selDown = true; });
   listen(document, 'mouseup', function () { selDown = false; selLater(); });
   listen(document, 'selectionchange', selLater);
-  // C in Source: the comment field for the selected text, else for the picked lines, else for the line number that has the focus
   listen(document, 'keydown', function (e) {
     if ((e.key !== 'c' && e.key !== 'C') || e.metaKey || e.ctrlKey || e.altKey || state.view !== 'source' || dlg.open || editable(e.target) || menuOpen()) return;
     var s = selLines(), b = e.target.closest ? e.target.closest('.code .sn') : null, l = b ? +b.parentNode.dataset.line : 0;
@@ -266,16 +250,12 @@
     // a focused line number outside the picked lines starts a new pick; the words typed so far stay in the field
     if (s) pickLines(s); else { if (!pick || l && (l < pick.from || l > pick.to)) { pickFrom = l; pick = { from: l, to: l }; } paintPick(true); }
   });
-  // N and P in Source: the next and the previous line that shows a comment
   listen(document, 'keydown', function (e) {
     var d = e.key === 'n' || e.key === 'N' ? 1 : e.key === 'p' || e.key === 'P' ? -1 : 0;
     if (!d || e.metaKey || e.ctrlKey || e.altKey || state.view !== 'source' || dlg.open || editable(e.target) || menuOpen()) return;
     e.preventDefault(); stepComment(d);
   });
-  // review comments in the source: a pin in the gutter of the line where a comment shows; the pin unfolds the notes under it.
-  // A node comment shows at its node's line; a line comment at the last of its lines, which carry a mark.
   var notesBtn = null, noted = {}, notesOpen = {};
-  // a comment in edit holds a draft, and a repaint of the notes would drop it: the pins, the count button and the stepper wait for Save or Cancel
   function editingNote() {
     var ta = sourceBuilt ? vSource.querySelector('.snote .cmt.editing textarea') : null; if (!ta) return false;
     ta.focus(); toast('Save or cancel the comment in edit first.'); return true;
@@ -301,9 +281,9 @@
       var note = el('div', 'snote');
       list.forEach(function (c, i) {
         var place = commentPlace(c), t = R(c).anchor ? anchors[R(c).anchor] : null;
-        var named = !i || commentPlace(list[i - 1]) !== place;  // one place name per run of comments on that place
-        var head = named ? (t ? button('lnk id', place, function () { showView('graph'); openTarget(t); }, 'Open ' + targetLabel(t) + ' in the graph') : el('span', 'cpl', place)) : null;
-        if (head) head.title = place;  // the head is one line; the tooltip has all of it
+        var firstAtPlace = !i || commentPlace(list[i - 1]) !== place;
+        var head = firstAtPlace ? (t ? button('lnk id', place, function () { showView('graph'); openTarget(t); }, 'Open ' + targetLabel(t) + ' in the graph') : el('span', 'cpl', place)) : null;
+        if (head) head.title = place;
         note.appendChild(add(el('div', 'snc'), commentRow(c, head)));
       });
       row.parentNode.insertBefore(note, row.nextSibling);
@@ -318,7 +298,6 @@
     if (navPos.textContent !== pos) navPos.textContent = pos;  // a live region: the same text written again would be read again
     paintFoldPins();
   }
-  // a folded block says how many open comments its hidden lines carry; the mark unfolds the block and opens them
   function paintFoldPins() {
     if (!sourceBuilt) return;
     Array.prototype.forEach.call(vSource.querySelectorAll('.cpin.in'), function (x) { x.remove(); });
@@ -326,7 +305,7 @@
     Object.keys(noted).forEach(function (l) { var o = srcCode.hiddenBy(+l); if (o) (by[o] = by[o] || []).push(+l); });
     Object.keys(by).forEach(function (o) {
       var lines = by[o], n = lines.reduce(function (sum, l) { return sum + noted[l].length; }, 0), count = el('span', 'n');
-      count.dataset.n = n;  // drawn by CSS, so a copy of the line stays as written
+      count.dataset.n = n;
       srcLines[o].querySelector('.sc').appendChild(button('cpin in', [glyph('comment'), count], function () {
         if (editingNote()) return;
         lines.forEach(function (l) { notesOpen[l] = true; srcCode.show(l); });
@@ -366,7 +345,6 @@
     row.scrollIntoView({ block: 'center' });
     crumbsLater();
   }
-  // a card chosen in the graph while the Read view is beside it: its line is marked and comes into view; the view stays where it is
   function followCard(line) {
     var row = sourceBuilt && !vSource.hidden ? srcLines[line] : null; if (!row) return;
     markHit(line); cursorTo(line, false);

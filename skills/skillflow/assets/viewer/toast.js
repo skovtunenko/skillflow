@@ -5,12 +5,13 @@
   // It is in the top layer, so it also shows over a dialog.
   var tipEl = el('div', 'tip'); tipEl.id = 'sf-tip'; tipEl.setAttribute('role', 'tooltip'); tipEl.popover = 'manual'; onBody(tipEl);
   var tipFor = null, tipSaid = null, tipAim = null, tipTimer = null, tipWarm = 0;
+  var NEXT_TIP_WITHOUT_WAIT_MS = 400, CROSSING_ONTO_TIP_MS = 120, ONLY_PASSING_OVER_MS = 450;
   function tipText(t) { return t.dataset.tip || (t.textContent.trim() ? '' : t.getAttribute('aria-label')) || ''; }
   function showTip(t) {
     var text = t.isConnected ? tipText(t) : '';
     if (!text) return;
     tipEl.textContent = text;
-    tipFor = t; tipSaid = t.matches('label') && t.control || t;  // a labelled field takes the description, its label shows the tip
+    tipFor = t; tipSaid = t.matches('label') && t.control || t;
     if (text !== t.getAttribute('aria-label')) tipSaid.setAttribute('aria-describedby', tipEl.id);
     tipEl.showPopover();
     var r = t.getBoundingClientRect(), w = tipEl.offsetWidth, h = tipEl.offsetHeight, vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
@@ -21,15 +22,13 @@
     clearTimeout(tipTimer);
     if (!tipFor) return;
     if (tipSaid.getAttribute('aria-describedby') === tipEl.id) tipSaid.removeAttribute('aria-describedby');
-    // for 400 ms after a tip goes, the next tip shows without the 450 ms wait, so moving along the toolbar does not wait again
-    tipFor = null; tipWarm = Date.now() + 400; tipEl.hidePopover();
+    tipFor = null; tipWarm = Date.now() + NEXT_TIP_WITHOUT_WAIT_MS; tipEl.hidePopover();
   }
   // the control whose tip is wanted, null for none. A shown tip waits a moment before it goes, so the pointer can cross onto it (WCAG 1.4.13)
   function aimTip(t, now) {
     if (t === tipAim) return;
     tipAim = t; clearTimeout(tipTimer);
-    // 120 ms keeps a shown tip while the pointer crosses onto it; 450 ms keeps a pointer that only passes over a control from opening its tip; focus shows it at once
-    tipTimer = setTimeout(function () { hideTip(); if (t) showTip(t); }, now ? 0 : tipFor ? 120 : t && Date.now() > tipWarm ? 450 : 0);
+    tipTimer = setTimeout(function () { hideTip(); if (t) showTip(t); }, now ? 0 : tipFor ? CROSSING_ONTO_TIP_MS : t && Date.now() > tipWarm ? ONLY_PASSING_OVER_MS : 0);
   }
   function tipOf(e) { return tipEl.contains(e.target) ? tipFor : e.target.closest('[data-tip],button[aria-label]'); }
   // not on touch, and not while a button is held: a tip must not come under a drag
@@ -47,7 +46,7 @@
   var scnLive = el('div', 'vh'); scnLive.setAttribute('role', 'status'); onBody(scnLive);
   // bad: true for an error, 'info' for a note that is neither a success nor an error (no check mark)
   // action: [label, function], one button such as Undo; the toast then stays until it is dismissed or the next toast replaces it (WCAG 2.2.1)
-  var toastMs = 4000;  // the plain toast time; toast() sets it again for each toast
+  var toastMs = 4000;
   function toast(text, bad, action) {
     keepFocus();
     toastEl.replaceChildren(glyph(bad === 'info' ? 'info' : bad ? 'fail' : 'check'), el('span', null, text));
@@ -61,7 +60,6 @@
     clearTimeout(toastTimer); keepFocus(); toastEl.classList.remove('on');
     Array.prototype.forEach.call(toastEl.querySelectorAll('.tbtn'), function (b) { b.remove(); });
   }
-  // a focused toast button is about to go: the focus moves to the panel title, never to the page body
   function keepFocus() { if (toastEl.contains(document.activeElement)) ptitle.focus({ preventScroll: true }); }
   // a reader may need more time than the timer gives: the toast stays while the pointer or the focus is on it (WCAG 2.2.1)
   toastEl.addEventListener('mouseover', function () { clearTimeout(toastTimer); });

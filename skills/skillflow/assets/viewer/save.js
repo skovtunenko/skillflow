@@ -31,7 +31,6 @@
     var m = /([^\/]+\.html?)$/i.exec(path);
     return m ? m[1] : (M.title + '-flow.html').replace(/[^\w.-]+/g, '-');
   }
-  // `<` in the JSON becomes \u003c, so reviewer text cannot close the script element it sits in
   function buildSavedHtml(r, t, id) {
     // the edit page of the editor server saves the page of its last valid text, without the editor; a rendered page saves itself
     var copy = EXPORTS ? new DOMParser().parseFromString(host.page(), 'text/html').documentElement : PRISTINE.cloneNode(true), box = copy.querySelector('#sf-comments');
@@ -39,7 +38,6 @@
     box.textContent = JSON.stringify(envelope(r, t, id)).replace(/</g, '\\u003c');
     return '<!doctype html>\n' + copy.outerHTML + '\n';
   }
-  // from a save on, this tab stands for the file it wrote: its copy id becomes the page's key
   function markSaved(r, t, id) {
     if (id && id !== copyId) {
       // the comments move to the new file's slot; the old slot was this tab's, and a tab still on it writes it again
@@ -53,17 +51,16 @@
   function behind() { var n = EXPORTS ? host.errors() : 0; return n ? ' The page holds the last valid flow: the editor\'s text has ' + plural(n, 'error') + ' and is not in it.' : ''; }
   function failSave(text) { saveError = text; renderSaveStatus(); toast(text, true); }
   function writeTo(h, html) { return h.createWritable().then(function (w) { return w.write(html).then(function () { return w.close(); }); }); }
-  // A write to a newly picked file: a redraw while it is on its way hands it to the next viewer (carryOver), and the viewer that is
-  // live when it ends takes the file for autosave, so a comment added meanwhile reaches the file.
   var pendingSave = carry ? carry.pendingSave : null;
   function useHandle(h, html, r, t, id) {
     return settle(writeTo(h, html).then(function () { return h; }, function () { return null; })
       .then(function (done) { return { h: done, html: html, r: r, t: t, id: id }; }));
   }
+  function laterViewerTookTheWrite() { return life.signal.aborted; }
   function settle(write) {
     pendingSave = write;
     return write.then(function (w) {
-      if (life.signal.aborted) return;  // a later viewer took the write
+      if (laterViewerTookTheWrite()) return;
       pendingSave = null;
       if (!w.h) { saveHandle = null; download(w.html, w.r, w.t, true, w.id); return; }
       saveHandle = w.h; markSaved(w.r, w.t, w.id);
@@ -95,10 +92,7 @@
     picked.then(function (h) { return useHandle(h, html, r, t, id); }, function (e) { if (!(e && e.name === 'AbortError')) download(html, r, t, true, id); });
   }
   function scheduleAutosave() { if (!saveHandle) return; clearTimeout(autosaveTimer); autosaveTimer = setTimeout(autosave, AUTOSAVE_MS); }
-  // the viewer before this one ended with its autosave still to come
   if (carry && dirty()) scheduleAutosave();
-  // An autosave on its way, carried over a redraw like pendingSave: the next viewer waits for it before it writes, so an older
-  // page never lands over a newer one, and the viewer that is live when it ends takes its result.
   var autosaving = carry ? carry.autosaving : null;
   function autosave() {
     if (!saveHandle || !dirty()) return;
@@ -110,7 +104,7 @@
   function track(write) {
     autosaving = write;
     write.then(function (w) {
-      if (life.signal.aborted) return;  // a later viewer took the write
+      if (laterViewerTookTheWrite()) return;
       autosaving = null;
       if (saveHandle === w.h) { if (w.ok) markSaved(w.r, w.t); else { saveHandle = null; failSave('Autosave failed: press ' + saveAction + ' to save again'); } }
       if (saveHandle && dirty()) scheduleAutosave();
@@ -122,7 +116,6 @@
   listen(window, 'beforeunload', function (e) {
     if (comments.length && dirty() && !stored) { e.preventDefault(); e.returnValue = ''; }
   });
-  // for tests: the saved page's HTML, and the save path after the file picker, with a stand-in file handle
   var sfSaved = function () { return buildSavedHtml(rev, Date.now(), newId()); };
   var sfSaveTo = function (h) { var id = newId(), r = rev, t = Date.now(); return useHandle(h, buildSavedHtml(r, t, id), r, t, id); };
 

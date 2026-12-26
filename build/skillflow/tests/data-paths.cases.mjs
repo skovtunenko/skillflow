@@ -445,7 +445,6 @@ decide d "which?" by=llm {
 }
 `,
     expect: {missing: [], unreachable: [], end: [], unused: []}},
-  // declared recovery (grammar rule 5): a catch output says which data the recovery restores
   {name: "recovery-silent-gap", why: "the catch continues without the report: the flow output depends on success",
     flowOutputs: [], recovery: ["output:report"],
     text: `context {
@@ -528,7 +527,6 @@ step publish by=code {
 }
 `,
     expect: {missing: [], unreachable: [], end: ["report"], unused: []}},
-  // control flow: `terminates` lists, by hand, every block that no path leaves: "phase", "decision/outcome", "step/catch"
   {name: "phase-gate-approved-ends", why: "approved ends inside a phase; rejected continues past it",
     flowOutputs: [], terminates: {review: false, "approval/approved": true, "approval/rejected": false},
     text: `context {
@@ -615,7 +613,6 @@ step finish by=llm
     expect: {missing: [], unreachable: [], end: [], unused: []}},
 ];
 
-// Form and placement cases: each must give errors matching every pattern, or no error when the list is empty.
 export const formCases = [
   {name: "input-in-when", text: `decide d "?" by=llm {
   when a {

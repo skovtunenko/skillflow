@@ -1,6 +1,9 @@
 # Website build output (mise run site)
 _site/
 
+# Python bytecode of the eval scripts
+__pycache__/
+
 # Editor and OS files
 .DS_Store
 Thumbs.db

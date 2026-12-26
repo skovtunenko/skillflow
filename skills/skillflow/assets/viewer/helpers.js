@@ -6,7 +6,6 @@
     if (text != null) e.textContent = text;
     return e;
   }
-  // a string becomes a text node, never markup
   function add(parent) {
     for (var i = 1; i < arguments.length; i++) {
       var x = arguments[i];
@@ -14,13 +13,11 @@
     }
     return parent;
   }
-  // the inline marks of prose as elements: `code`, **bold**, *italic*; every other character is text, never markup
   function inline(target, text) {
     var TAG = { code: 'code', b: 'strong', i: 'em' };
     sfText.parseInline(text).forEach(function (part) { target.appendChild(TAG[part.t] ? el(TAG[part.t], null, part.text) : document.createTextNode(part.text)); });
     return target;
   }
-  // a list of prose with the lists inside its items
   function listEl(b) {
     var list = el(b.type);
     b.items.forEach(function (it, i) { var li = inline(el('li'), it); if (b.subs && b.subs[i]) li.appendChild(listEl(b.subs[i])); list.appendChild(li); });
@@ -34,11 +31,8 @@
     });
     return box.childNodes.length ? box : null;
   }
-  // card prose: at most 3 lines. A paragraph or a list item is one row; a list inside an item shows only in the panel.
-  // When rows or inner items stay hidden, the last line says "+N more", N counting both.
   function cardProse(text) {
     var wrap = el('div', 'nb'), rows = [], inner = 0;
-    // list.subs maps an item's index to the list inside that item
     function count(list) { Object.keys(list.subs || {}).forEach(function (k) { inner += list.subs[k].items.length; count(list.subs[k]); }); }
     parseProse(text).forEach(function (b) {
       if (b.type === 'p') { rows.push({ b: b }); return; }
@@ -50,7 +44,6 @@
     var more = rows.length - shown + inner, list = null;
     rows.slice(0, shown).forEach(function (r, k) {
       if (r.b.type === 'p') {
-        // a paragraph that ends the card may use every line left
         var c = inline(el('div', 'cl'), r.b.text); c.style.webkitLineClamp = k === shown - 1 && !more ? 3 - k : 1;
         wrap.appendChild(c); list = null;
         return;
@@ -101,30 +94,11 @@
     if (n.kind === 'when') return n.outcome;
     return n.name || n.kind;
   }
-  // the hidden cards in flow order as tiny marks: a pill per step, a diamond per decision, coloured by who acts;
-  // a closing block only when the unit itself ends, so a nested branch's end never reads as a stop mid-path
-  var PEEK_MAX = 9;
-  function peek(list) {
-    var marks = [];
-    (function walk(l) {
-      l.forEach(function (n) {
-        if (n.kind === 'step' || n.kind === 'decide' || n.kind === 'gate') marks.push('pk-' + n.kind + ' pk-' + (EXEC[n.by] ? n.by : 'x'));
-        if (n.kind === 'phase') walk(n.children);
-        (n.whens || []).forEach(function (w) { walk(w.children); });
-      });
-    })(list);
-    var s = el('div', 'peek'); s.setAttribute('aria-hidden', 'true');
-    marks.slice(0, PEEK_MAX).forEach(function (m) { s.appendChild(el('i', 'pk ' + m)); });
-    if (marks.length > PEEK_MAX) s.appendChild(el('span', 'pk-more', '+' + (marks.length - PEEK_MAX)));
-    if (list.length && list[list.length - 1].kind === 'end') s.appendChild(el('i', 'pk pk-end'));
-    return s;
-  }
   function unclearOf(n) {
     var list = (n.unclear || []).slice();
     (n.whens || []).forEach(function (w) { list = list.concat(w.unclear || []); });
     return list;
   }
-  // ---------- time and clipboard ----------
   function hhmm(t) { var d = new Date(t); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
   // stored times are UTC; the page shows them in the reader's local time with the day: "today 21:31", "Nov 8, 21:31",
   // "Nov 8, 2025, 21:31"; the tooltip and the export keep UTC

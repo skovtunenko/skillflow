@@ -35,11 +35,11 @@ test("a sentence end or a comma after the word is still a mention", () => {
   assert.equal(word("the flow: done", "flow"), "flow");
 });
 
-test("a name with regex characters or other scripts matches as written", () => {
+test("a name with regex characters or other scripts matches as written, with no plural outside English", () => {
   assert.equal(word("see a+b now", "a+b"), "a+b");
   assert.equal(word("see axb now", "a.b"), null);
   assert.equal(word("Прочитай отчёт сейчас.", "отчёт"), "отчёт");
-  assert.equal(word("Прочитай отчёты.", "отчёт"), null);  // plurals are English only
+  assert.equal(word("Прочитай отчёты.", "отчёт"), null);
 });
 
 test("the quote is one line around the first match, cut at words, with … where it is cut", () => {
@@ -56,7 +56,7 @@ test("review cases: a slash after the name, a combining accent, and two fields n
   assert.equal(word("Open feature/.env", "feature"), null);
   assert.equal(word("Go to feature/", "feature"), null);
   assert.equal(word("Caféteria", "cafe"), null);
-  assert.equal(word("Café now", "cafe"), null);  // é written as e and an accent is a different word
+  assert.equal(word("Cafe\u0301 now", "cafe"), null);
   const {buildModel} = await import(skillUrl("scripts/render.mjs"));
   const {parseFlow} = await import(skillUrl("scripts/validate.mjs"));
   const text = 'skillflow 1.0\ncontext "x" {\n\tinput release-plan "p"\n}\ndecide d "Plan now?" "Prepare a release" by=llm {\n\twhen yes {\n\t\tend "done"\n\t}\n}\n';

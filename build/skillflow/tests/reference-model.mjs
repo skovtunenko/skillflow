@@ -20,7 +20,6 @@ const key = (set) => [...set].sort().join("\u0000");
 export function reference(text, strict = false) {
   const doc = parse(text);
   const missing = new Set(), unreachable = new Set(), produced = new Set(), required = new Set(), reached = new Set();
-  // terminates: "phase", "decision/outcome", or "step/catch" -> true when no path falls through that block
   const terminates = {};
   const sub = (label, nodes, states) => { const out = block(nodes, states); terminates[label] = (terminates[label] ?? true) && !out.length; return out; };
   const ctx = doc.nodes.find((n) => n.getName() === "context");
@@ -28,7 +27,6 @@ export function reference(text, strict = false) {
   const outputs = ctx ? kidsOf(ctx).filter((k) => k.getName() === "output" && argv(k).length === 2).map(named) : [];
   const NEED = ["input"], MAKE = ["output"];
 
-  /** states: array of Set; returns the states that fall through the block. */
   function block(nodes, states) {
     for (const node of nodes.filter((n) => FLOWING.has(n.getName()))) {
       if (!states.length) { unreachable.add(`${node.getName()}:${named(node)}`); return []; }
@@ -59,8 +57,8 @@ export function reference(text, strict = false) {
           next.push(...sub(`${named(node)}/${named(w)}`, kidsOf(w), [new Set([...base, ...own])]));
         }
         if (kind === "gate" && !whens.some((w) => named(w) === "approved")) next.push(base);
-        // rule 3: a decide with one written outcome has an implied other outcome that continues
-        if (kind === "decide" && whens.length <= 1) next.push(base);
+        const hasImpliedOutcome = kind === "decide" && whens.length <= 1;
+        if (hasImpliedOutcome) next.push(base);
       }
       const seen = new Map();
       for (const s of next) seen.set(key(s), s);
@@ -69,12 +67,10 @@ export function reference(text, strict = false) {
     return states;
   }
 
-  // guarantee 9 is global: count every input and output, reachable or not
-  const all = (n) => { if (ACTION.has(n.getName()) || n.getName() === "when" || n.getName() === "catch") { items(n, NEED).forEach((r) => required.add(r)); items(n, MAKE).forEach((m) => produced.add(m)); } kidsOf(n).forEach(all); };
-  doc.nodes.forEach(all);
+  const countReachableOrNot = (n) => { if (ACTION.has(n.getName()) || n.getName() === "when" || n.getName() === "catch") { items(n, NEED).forEach((r) => required.add(r)); items(n, MAKE).forEach((m) => produced.add(m)); } kidsOf(n).forEach(countReachableOrNot); };
+  doc.nodes.forEach(countReachableOrNot);
   const finals = block(doc.nodes, [new Set(inputs)]);
   const end = finals.length ? [...finals.reduce((a, b) => a.intersection(b))].sort() : null;
-  // what the grammar promises about a declared named result: here only reported, never checked
   const outputStatus = Object.fromEntries(outputs.map((o) => [o,
     !finals.length ? "no-normal-end" : finals.every((s) => s.has(o)) ? "all" : finals.some((s) => s.has(o)) ? "some" : "none"]));
   const unused = [...produced].filter((p) => !required.has(p) && !outputs.includes(p)).sort();

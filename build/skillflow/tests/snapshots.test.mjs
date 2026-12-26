@@ -65,7 +65,6 @@ function compare(file, actual) {
 
 for (const [name, body] of Object.entries(flows)) {
   test(`snapshot ${name}`, () => {
-    // the real path: macOS /var is /private/var, and the validator names the skill folder by its real path
     const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "skillflow-snap-")));
     try {
       fs.mkdirSync(path.join(tmp, "scripts"));
@@ -74,8 +73,8 @@ for (const [name, body] of Object.entries(flows)) {
       const flow = path.join(tmp, "flow.kdl");
       fs.writeFileSync(flow, body);
       const {code, text} = capture(["validate", flow]);
-      // the installed SkillFlow version changes with each release; the snapshots keep a placeholder
-      compare(path.join(SNAPSHOTS, `${name}.txt`), text.replaceAll(tmp, "<TMP>").replaceAll(`installed SkillFlow ${installedVersion()}`, "installed SkillFlow <VERSION>"));
+      const textThatEachReleaseChanges = `installed SkillFlow ${installedVersion()}`;
+      compare(path.join(SNAPSHOTS, `${name}.txt`), text.replaceAll(tmp, "<TMP>").replaceAll(textThatEachReleaseChanges, "installed SkillFlow <VERSION>"));
       if (code === 0) {
         const {text: source, doc} = load(flow);
         compare(path.join(SNAPSHOTS, `${name}.model.json`), JSON.stringify(buildModel(doc, source, "demo", "flow.kdl", [], null), null, 1) + "\n");

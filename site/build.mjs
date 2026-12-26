@@ -13,15 +13,14 @@ const SITE = import.meta.dirname;
 const MAX_WORDS = 60;
 
 const fail = (message) => { console.error(`build: ${message}`); process.exit(1); };
-/** The real path of `path`: symlinks resolved in its nearest existing ancestor, the missing rest appended. */
-function real(path) {
+function realPathEvenIfMissing(path) {
   const rest = [];
   for (let at = resolve(path); ; at = dirname(at)) {
     try { return join(realpathSync(at), ...rest); } catch { if (at === dirname(at)) return resolve(path); rest.unshift(basename(at)); }
   }
 }
-// `..` counts only as a whole path segment: a sibling named `..site-output` is outside
-const inside = (child, parent) => { const rel = relative(real(parent), real(child)); return rel === "" || !(rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)); };
+const startsWithAWholeParentSegment = (rel) => rel === ".." || rel.startsWith(`..${sep}`);
+const inside = (child, parent) => { const rel = relative(realPathEvenIfMissing(parent), realPathEvenIfMissing(child)); return rel === "" || !(startsWithAWholeParentSegment(rel) || isAbsolute(rel)); };
 const read = (path) => { try { return readFileSync(path, "utf8"); } catch (error) { fail(`cannot read ${path}: ${error.message}`); } };
 
 let args;
@@ -37,18 +36,15 @@ if (inside(out, SITE)) fail(`--out ${out} is inside the site sources ${SITE}; pi
 const cli = join(skill, "scripts", "skillflow.mjs");
 const run = (...argv) => spawnSync(process.execPath, [cli, ...argv], {encoding: "utf8"});
 
-// 1. every example passes lint, the format check and the validator, with no warning and no todo
 const examples = readdirSync(join(SITE, "examples")).filter((name) => name.endsWith(".kdl")).sort();
-const lint = {};
+const OK_WITH_NO_WARNING_AND_NO_TODO = /^OK [^·]*$/;
+const lintShownInTheModesSection = {}, FORMAT_OK_COUNTS_TOOLS_INVARIANTS_BUT_NO_VERSIONS = 5, WHERE_LINT_PRINTS_A_NAME_NOT_A_PATH = join(SITE, "examples");
 for (const name of examples) {
-  // run from examples/, so lint prints the file name, not a path
-  const result = spawnSync(process.execPath, [cli, "lint", name], {encoding: "utf8", cwd: join(SITE, "examples")}), lines = result.stdout.split("\n");
-  if (result.status !== 0 || !/^unchanged /.test(lines[0]) || !/^OK [^·]*$/.test(lines[1] ?? "")) fail(`example ${name} does not pass lint:\n${result.stdout}${result.stderr}`);
-  // the Modes section shows the real output of lint: the format line, the OK line, its counts, tools, and invariants (not the versions, which change with each release)
-  lint[name] = lines.slice(0, 5).join("\n");
+  const result = spawnSync(process.execPath, [cli, "lint", name], {encoding: "utf8", cwd: WHERE_LINT_PRINTS_A_NAME_NOT_A_PATH}), lines = result.stdout.split("\n");
+  if (result.status !== 0 || !/^unchanged /.test(lines[0]) || !OK_WITH_NO_WARNING_AND_NO_TODO.test(lines[1] ?? "")) fail(`example ${name} does not pass lint:\n${result.stdout}${result.stderr}`);
+  lintShownInTheModesSection[name] = lines.slice(0, FORMAT_OK_COUNTS_TOOLS_INVARIANTS_BUT_NO_VERSIONS).join("\n");
 }
 
-// 2. the single sources
 const version = /^---\n[\s\S]*?^metadata:\n(?:[ \t]+.*\n)*?[ \t]+version:\s*"([^"]+)"/m.exec(read(join(skill, "SKILL.md")))?.[1];
 if (!version) fail(`no metadata.version in ${join(skill, "SKILL.md")}`);
 const {escapeHtml, htmlLines} = await import(pathToFileURL(join(skill, "assets", "editor", "highlight.mjs")).href);
@@ -62,12 +58,10 @@ if (!light || !dark) fail("assets/viewer.css has no :root or :root[data-theme=da
 // no attribute follows the system; data-theme, set by the theme button, wins over it
 const viewerCss = `:root{${light}}\n@media (prefers-color-scheme:dark){:root:not([data-theme=light]){${dark}}}\n:root[data-theme=dark]{${dark}}\n` + (css.match(/\.tk-[a-z]+(?:,\.tk-[a-z]+)*\{[^}]*\}/g) ?? []).join("\n");
 
-// the skill's own parser and page model: the graphs and the code-graph pairing come from them, not from the text
 const {check, parseFlow} = await import(pathToFileURL(join(skill, "scripts", "validate.mjs")).href);
 const {buildModel} = await import(pathToFileURL(join(skill, "scripts", "render.mjs")).href);
 const models = new Map();
 const load = (name, text) => models.set(name, {text, model: buildModel(parseFlow(text), text, name, `${name}.kdl`, [])});
-/** {text, model} of examples/<name>.kdl, or of a tutorial step that the build loaded. */
 function example(name) {
   if (!models.has(name)) {
     if (!examples.includes(`${name}.kdl`)) fail(`index.html names examples/${name}.kdl, which does not exist`);
@@ -78,8 +72,6 @@ function example(name) {
 const children = (node) => [...(node.children ?? []), ...(node.whens ?? []).flatMap((branch) => branch.children), ...(node.catch?.children ?? [])];
 const walk = (nodes) => nodes.flatMap((node) => [node, ...walk(children(node))]);
 
-/** The highlighted lines of an example. With `pair`, a line that starts a node or an invariant carries its name and executor;
- * a line in `added` is marked as new. */
 function flowHtml(name, body, pair, added) {
   const {text, model} = example(name);
   const marks = new Map();
@@ -95,8 +87,8 @@ function flowHtml(name, body, pair, added) {
 }
 
 const ED = '<span class="ed"></span>';
-/** The graph of an example, in the look of the viewer's cards. With `pair`, nodes are buttons that pair with code lines.
- * `marks` maps a part of the model to "new" or "chg", the class that marks it as added or changed. */
+const GLYPHS = read(join(skill, "assets", "viewer", "model.js"));
+const BY_ICON = Object.fromEntries(["llm", "code", "human"].map((by) => [by, `<svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="${new RegExp(`^ +${by}: '(M[^']+)'`, "m").exec(GLYPHS)?.[1] ?? fail(`assets/viewer/model.js has no glyph ${by}`)}"/></svg>`]));
 function graphHtml(name, pair, marks) {
   const {model} = example(name), e = escapeHtml;
   const m = (part) => marks?.has(part) ? ` ${marks.get(part)}` : "";
@@ -104,8 +96,7 @@ function graphHtml(name, pair, marks) {
     ? `<button type="button" class="${cls}${m(node)}" data-node="${e(node.name)}"${node.by ? ` data-by="${node.by}"` : ""} aria-pressed="false">${inner}</button>`
     : `<span class="${cls}${m(node)}">${inner}</span>`;
   const end = (node, cls = "ep") => `<span class="${cls}${m(node)}">${e(node.text || "end")}</span>`;
-  // --a and --b: the first and the last branch that goes on; the bottom bar joins only those, not a branch that ends
-  const fork = (branches) => { const on = branches.flatMap((b, i) => b.ends ? [] : [i]); return `<div class="fork${on.length ? "" : " stop"}" style="--n:${branches.length};--a:${on[0] ?? 0};--b:${on.at(-1) ?? 0}">` +
+  const fork = (branches) => { const goingOn = branches.flatMap((b, i) => b.ends ? [] : [i]); return `<div class="fork${goingOn.length ? "" : " stop"}" style="--n:${branches.length};--a:${goingOn[0] ?? 0};--b:${goingOn.at(-1) ?? 0}">` +
     branches.map((b) => `<div class="br">${ED}<span class="lbl">${e(b.outcome)}</span>${block(b.children ?? [])}${b.ends ? "" : ED}</div>`).join("") + "</div>"; };
   const failRow = (caught) => {
     const ends = caught.children.filter((kid) => kid.kind === "end"), rest = caught.children.filter((kid) => kid.kind !== "end");
@@ -114,7 +105,7 @@ function graphHtml(name, pair, marks) {
   };
   const one = (node) => {
     // the spaces keep the words apart in the accessible name; a flex container does not draw them
-    const head = `<i>${node.by}</i> <b>${e(node.name ?? "")}</b>`;
+    const head = `<i>${BY_ICON[node.by]}${node.by}</i> <b>${e(node.name ?? "")}</b>`;
     const q = node.question ? ` <span class="q">${e(node.question)}</span>` : "";
     switch (node.kind) {
       case "phase": return `<div class="pb">${pair ? card(node, "a", `<span>phase</span> ${e(node.name)}`) : `<div class="a${m(node)}"><span>phase</span> ${e(node.name)}</div>`}<div class="z">${block(node.children)}</div></div>`;
@@ -141,8 +132,6 @@ function graphHtml(name, pair, marks) {
   return [ctx, block(model.flow)].filter(Boolean).join(ED);
 }
 
-// the tutorial: tutorial/<n>-<slug>.kdl, numbered from 1 with no gap. Line 1 of each is "// <title> | <sentence>"; the rest is a
-// flow that the validator accepts. The last step covers the specification phase of Contract Mode.
 const TUTOR_WORDS = 20;
 const steps = readdirSync(join(SITE, "tutorial")).filter((name) => name.endsWith(".kdl"))
   .map((file) => ({file, n: Number(/^(\d+)-[a-z0-9-]+\.kdl$/.exec(file)?.[1])})).sort((a, b) => a.n - b.n);
@@ -150,7 +139,7 @@ steps.forEach((step, i) => {
   const where = `tutorial/${step.file}`;
   if (step.n !== i + 1) fail(`${where}: name the steps 1-<slug>.kdl, 2-<slug>.kdl, … with no gap`);
   const result = run("validate", join(SITE, "tutorial", step.file));
-  if (result.status !== 0 || !/^OK [^·]*$/.test(result.stdout.split("\n")[0])) fail(`${where} does not pass the validator:\n${result.stdout}${result.stderr}`);
+  if (result.status !== 0 || !OK_WITH_NO_WARNING_AND_NO_TODO.test(result.stdout.split("\n")[0])) fail(`${where} does not pass the validator:\n${result.stdout}${result.stderr}`);
   const [first, ...rest] = read(join(SITE, "tutorial", step.file)).replace(/\n$/, "").split("\n");
   const note = /^\/\/ (.+?) \| (.+)$/.exec(first);
   if (!note) fail(`${where}: line 1 must be "// <title> | <sentence>"`);
@@ -162,9 +151,8 @@ steps.forEach((step, i) => {
   if (i && step.text === steps[i - 1].text) fail(`${where} does not change the flow of step ${i}`);
 });
 if (!steps.length) fail("tutorial/ has no step");
-// The public export puts the canonical flow next to this script.
-const bundled = join(SITE, "contract-mode.kdl");
-const contract = existsSync(bundled) ? bundled : join(SITE, "../../../build/engineering/contract-mode/flow.kdl");
+const canonicalFlowInThePublicExport = join(SITE, "contract-mode.kdl");
+const contract = existsSync(canonicalFlowInThePublicExport) ? canonicalFlowInThePublicExport : join(SITE, "../../../build/engineering/contract-mode/flow.kdl");
 const {report} = check(contract, null, false, {skillChecks: false});
 if (report.errors.length) fail(`${contract}: ${report.errors.join("\n")}`);
 const full = read(contract);
@@ -180,8 +168,6 @@ function playground(text) {
   return link;
 }
 
-// the language on the site: each node, property, and executor of the validator is in an example or a tutorial step, or listed
-// here with the reason. A release that adds one to the language stops the build until the site shows it or lists it here.
 const NOT_SHOWN = {
   "tools": "an advanced node: the tutorial keeps to the skeleton of a flow",
   "file=": "names a file of the skill; the examples have no skill folder",
@@ -193,10 +179,10 @@ const NOT_SHOWN = {
   const {CHILDREN, PROPS, EXECUTORS} = await import(pathToFileURL(join(skill, "scripts", "validate.mjs")).href);
   const language = [...new Set([...Object.keys(CHILDREN).filter(Boolean), ...Object.values(CHILDREN).flat(),
     ...Object.values(PROPS).flat().map((prop) => `${prop}=`), ...EXECUTORS.map((by) => `by=${by}`)])];
-  // node names start a line; properties are word=; strings and comments say nothing about the vocabulary
   const shown = new Set();
   const texts = [...examples.map((name) => example(name.slice(0, -4)).text), ...steps.map((step) => step.text)];
-  for (const text of texts.map((t) => t.replace(/"""[\s\S]*?"""/g, '""').replace(/#*"(?:\\.|[^"\\])*"#*/g, '""').replace(/\/\/.*$/gm, ""))) {
+  const withoutStringsAndComments = (text) => text.replace(/"""[\s\S]*?"""/g, '""').replace(/#*"(?:\\.|[^"\\])*"#*/g, '""').replace(/\/\/.*$/gm, "");
+  for (const text of texts.map(withoutStringsAndComments)) {
     for (const [, name] of text.matchAll(/^\s*([a-z][a-z-]*)/gm)) shown.add(name);
     for (const [, prop, value] of text.matchAll(/\b([a-z][a-z-]*)=([a-z]*)/g)) { shown.add(`${prop}=`); if (prop === "by") shown.add(`by=${value}`); }
   }
@@ -216,13 +202,12 @@ function addedLines(before, after) {
   for (let i = 0, j = 0; i < a.length || j < b.length;) {
     if (i < a.length && j < b.length && a[i] === b[j]) { i++; j++; } else if (j < b.length && (i >= a.length || lcs[i][j + 1] >= lcs[i + 1][j])) added.add(++j); else { i++; removed++; }
   }
-  for (const line of added) if (!b[line - 1]) added.delete(line);  // a blank line is layout
+  const isBlankSoOnlyLayout = (line) => !b[line - 1];
+  for (const line of added) if (isBlankSoOnlyLayout(line)) added.delete(line);
   return {added, removed};
 }
-// the own fields of a part: no position, no children, so a moved or wrapped node is not changed
-const OWN = new Set(["id", "line", "step", "children", "unclear", "words", "nodes"]);
-const own = (part) => JSON.stringify(part, (key, value) => OWN.has(key) ? undefined : value);
-/** Each part of the model of step `n`, keyed by what names it. */
+const NOT_OWN_FIELDS = new Set(["id", "line", "step", "children", "unclear", "words", "nodes"]);
+const ownFields = (part) => JSON.stringify(part, (key, value) => NOT_OWN_FIELDS.has(key) ? undefined : value);
 function stepParts(n) {
   const {model} = example(`tutorial-${n}`), out = new Map(), c = model.context;
   for (const node of walk(model.flow)) out.set(node.name ? `${node.kind} ${node.name}` : `${node.kind} ${node.text ?? node.outcome ?? node.id}`, node);
@@ -234,12 +219,11 @@ function stepParts(n) {
   }
   return out;
 }
-/** Map from a part of step `n` to "new" when step n-1 lacks it, or "chg" when its own fields differ. */
 function partMarks(n) {
   const now = stepParts(n), before = n > 1 ? stepParts(n - 1) : new Map(), out = new Map();
   for (const [key, part] of now) {
     const real = key === "context" ? example(`tutorial-${n}`).model.context : part;
-    if (!before.has(key)) out.set(real, "new"); else if (own(before.get(key)) !== own(part)) out.set(real, "chg");
+    if (!before.has(key)) out.set(real, "new"); else if (ownFields(before.get(key)) !== ownFields(part)) out.set(real, "chg");
   }
   return out;
 }
@@ -257,11 +241,9 @@ const tutorial = (() => {
       `<div class="split"><div class="src"><pre class="kdl lines" tabindex="0" aria-label="Flow file of step ${s.n}"><code>${flowHtml(`tutorial-${s.n}`, false, true, added)}</code></pre></div>` +
       `<div class="cv">${graphHtml(`tutorial-${s.n}`, true, partMarks(s.n))}</div></div></div></div>`;
   }).join("\n");
-  // index.html puts Back and Next between the two, so the reading order is rail, controls, step
-  return {rail: `<div class="rail" role="tablist" aria-label="Steps of the tutorial" aria-orientation="vertical">${rail}</div>`, panels: `<div class="tpanels">\n${panels}\n</div>`};
+  return {railBeforeTheControls: `<div class="rail" role="tablist" aria-label="Steps of the tutorial" aria-orientation="vertical">${rail}</div>`, panelsAfterTheControls: `<div class="tpanels">\n${panels}\n</div>`};
 })();
 
-// the sections of Help, from the section links of the skill's help.html: the site links to them in the playground
 const helpToc = /<nav class="help-toc"[\s\S]*?<\/nav>/.exec(read(join(skill, "assets", "help.html")))?.[0] ?? "";
 const chapters = [...helpToc.matchAll(/<a href="#(h-[a-z0-9-]+)">(?:(\d+) · )?([^<]+)<\/a>/g)].map(([, id, n, title], i) => ({id, n: n ?? String(i + 1), title}));
 if (!chapters.length) fail("assets/help.html has no section links in <nav class=\"help-toc\">");
@@ -270,33 +252,30 @@ const helpLinks = chapters.map((c) => `<a class="ch" href="play/#${c.id}" data-h
 const licenseParts = (text) => ({license: text.trim().split("\n")[0].trim(), copyright: text.split("\n").find((line) => /^Copyright\b/.test(line))?.trim() ?? "", text: text.trim()});
 const parts = [{name: "SkillFlow", version, url: "https://github.com/skovtunenko/skillflow", ...licenseParts(read(resolve(args.license)))}];
 const vendorDir = join(skill, "scripts", "_vendor");
-// the project link of a third-party part comes from the notice in the skill's help.html, which links its name
 const helpHtml = read(join(skill, "assets", "help.html"));
+const LICENSE_NAMES_THAT_THE_PACKAGES_USE = ["LICENSE.md", "LICENSE"];
 for (const dir of readdirSync(vendorDir).sort()) {
   if (!existsSync(join(vendorDir, dir, "PIN.json"))) continue;
   const pin = JSON.parse(read(join(vendorDir, dir, "PIN.json")));
   const url = [...helpHtml.matchAll(/<a href="(https:[^"]+)"[^>]*>([^<]+)<\/a>/g)].find(([, , text]) => text === pin.package)?.[1];
   if (!url) fail(`assets/help.html has no link whose text is ${pin.package}; the site links each third-party part to its project`);
-  // the license file keeps the package's own name: LICENSE.md (@bgotink/kdl) or LICENSE (@replit/codemirror-vim-core)
-  const license = ["LICENSE.md", "LICENSE"].map((name) => join(vendorDir, dir, name)).find((file) => existsSync(file)) ?? fail(`scripts/_vendor/${dir} has no LICENSE.md or LICENSE`);
+  const license = LICENSE_NAMES_THAT_THE_PACKAGES_USE.map((name) => join(vendorDir, dir, name)).find((file) => existsSync(file)) ?? fail(`scripts/_vendor/${dir} has no LICENSE.md or LICENSE`);
   parts.push({name: pin.package, version: pin.version, url, ...licenseParts(read(license))});
 }
 for (const part of parts) if (!part.copyright) fail(`the license of ${part.name} has no Copyright line`);
-// one card per part; a figure, so the notices do not count as section prose
 const CHEVRON = '<svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>';
 const EXT = '<svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 8 8M11.5 9.5v4h-9v-9h4"/></svg>';
-const notices = '<figure class="lic" aria-label="Licenses">\n' + parts.map((p) => {
+const cardsInAFigureOutsideTheWordCount = '<figure class="lic" aria-label="Licenses">\n' + parts.map((p) => {
   const e = escapeHtml;
   return `<article class="lc"><div class="lc-h"><h3><a href="${e(p.url)}" rel="noreferrer">${e(p.name)}${EXT}<span class="sr"> project page</span></a></h3><span class="v">${e(p.version)}</span><span class="spdx">${e(p.license)}</span></div>` +
     `<p class="cr">${e(p.copyright)}</p><details><summary>${CHEVRON}License text<span class="sr"> of ${e(p.name)}</span></summary><pre tabindex="0">${e(p.text)}</pre></details></article>`;
 }).join("\n") + "\n</figure>";
 
-// 3. fill the page and check it
 const template = read(join(SITE, "index.html"));
 // the brand mark of the header on the light-theme accent; inline, so each of the three pages carries it without a file
 const FAVICON = `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="#3b5bdb"/><path d="M3 2.5h4v3H3zM9 10.5h4v3H9zM5 5.5V8h6v2.5" transform="translate(2 2) scale(.75)" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>')}">`;
 
-const fills = {"favicon": FAVICON, "version": escapeHtml(version),"viewer-css": viewerCss, "license-notices": notices, "tutorial-rail": tutorial.rail, "tutorial-panels": tutorial.panels,"steps": String(steps.length), "help-chapters": helpLinks, "lint-release-notes": escapeHtml(lint["release-notes.kdl"] ?? fail("examples/release-notes.kdl is missing"))};
+const fills = {"favicon": FAVICON, "version": escapeHtml(version),"viewer-css": viewerCss, "license-notices": cardsInAFigureOutsideTheWordCount, "tutorial-rail": tutorial.railBeforeTheControls, "tutorial-panels": tutorial.panelsAfterTheControls,"steps": String(steps.length), "help-chapters": helpLinks, "lint-release-notes": escapeHtml(lintShownInTheModesSection["release-notes.kdl"] ?? fail("examples/release-notes.kdl is missing"))};
 fills["lesson-link"] = playground(steps.at(-1).text);
 fills["contract-link"] = playground(full);
 // `pair` variants pair code lines with graph nodes; use them only inside the <figure data-pair> of one example
@@ -307,7 +286,6 @@ const left = [...new Set(page.match(/<!--[\s\S]*?-->/g) ?? [])];
 for (const [, id] of page.matchAll(/href="play\/#(h-[a-z0-9-]+)"/g)) if (!chapters.some((c) => c.id === id)) fail(`index.html links to play/#${id}, which assets/help.html does not have`);
 if (left.length) fail(`unfilled placeholder: ${left.join(", ")}`);
 
-// prose outside code, tables, and figures, per section
 const prose = (html) => ["pre", "code", "table", "figure"].reduce((text, tag) => text.replace(new RegExp(`<${tag}\\b[\\s\\S]*?</${tag}>`, "gi"), " "), html)
   .replace(/<[^>]+>/g, " ").replace(/&[#\w]+;/g, " ").match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu) ?? [];
 const counts = [];
@@ -317,7 +295,6 @@ for (const [, id, html] of page.matchAll(/<section\b[^>]*\bid="([^"]+)"[^>]*>([\
   if (words > MAX_WORDS) fail(`section #${id} has ${words} words of prose outside code and tables; the limit is ${MAX_WORDS}`);
 }
 
-// 4. write the three pages
 mkdirSync(out, {recursive: true});
 writeFileSync(join(out, "index.html"), page);
 const flow = join(skill, "flow.kdl");

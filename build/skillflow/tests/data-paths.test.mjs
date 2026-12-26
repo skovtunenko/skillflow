@@ -20,11 +20,8 @@ function validate(text) {
   return check(file, null).report;
 }
 
-/**
- * The data facts of a validator report, keyed by node name so that line numbers do not matter. missing: the inputs of
- * the nodes in `reached` that get no "exists already" warning, so the skill asks the user for new data there.
- */
-function facts(text, reached) {
+const STYLE_WARNING_TESTED_IN_SKILLFLOW_TEST = / has no description$| is written inside a node$| exists already: | forks no path: /;
+function factsByNodeName(text, reached) {
   const report = validate(text), owners = [], asked = [], read = new Set();
   const visit = (n) => {
     if (["step", "decide", "gate"].includes(n.getName())) {
@@ -47,8 +44,7 @@ function facts(text, reached) {
   for (const [line, message] of report.warnings) {
     let m;
     if ((m = /^input `(.+?)` exists already: reading is prose$/.exec(message))) { read.add(`${owner(line)}:${m[1]}`); continue; }
-    // style warnings of the born-once rule have their own tests in skillflow.test.mjs; this corpus checks data paths
-    if (/ has no description$| is written inside a node$| exists already: | forks no path: /.test(message)) continue;
+    if (STYLE_WARNING_TESTED_IN_SKILLFLOW_TEST.test(message)) continue;
     if ((m = /^flow output `(.+?)` exists only when/.exec(message))) out.recovery.push(`output:${m[1]}`);
     else out.other.push(message);
   }
@@ -62,11 +58,10 @@ describe("data paths", () => {
     test(`${c.name}: ${c.why}`, () => {
       const text = flowText(c.text), ref = reference(text), strict = reference(text, true);
       const notProduced = Object.entries(ref.outputStatus).filter(([, s]) => s === "none" || s === "some").map(([o]) => o).sort();
-      // recovery: the flow outputs that the strict reading loses beyond the lenient one
-      const recovery = Object.keys(ref.outputStatus).filter((o) => ref.outputStatus[o] === "all" && strict.outputStatus[o] !== "all").map((o) => `output:${o}`).sort();
-      assert.deepEqual({missing: ref.missing, unreachable: ref.unreachable, end: ref.end, unused: ref.unused, flowOutputs: notProduced, recovery},
+      const lostByStrictReading = Object.keys(ref.outputStatus).filter((o) => ref.outputStatus[o] === "all" && strict.outputStatus[o] !== "all").map((o) => `output:${o}`).sort();
+      assert.deepEqual({missing: ref.missing, unreachable: ref.unreachable, end: ref.end, unused: ref.unused, flowOutputs: notProduced, recovery: lostByStrictReading},
         {...c.expect, flowOutputs: c.flowOutputs, recovery: c.recovery ?? []}, "the reference model disagrees with the hand expectation");
-      const got = facts(text, ref.reached);
+      const got = factsByNodeName(text, ref.reached);
       assert.deepEqual(got, {missing: c.expect.missing, unreachable: c.expect.unreachable, flowOutputs: c.flowOutputs,
         recovery: c.recovery ?? [], other: []});
     });
@@ -82,7 +77,6 @@ function* cards(nodes) {
   }
 }
 
-/** Blocks that the render model marks as ending, keyed like `terminates` of the reference model. */
 function modelTerminates(model) {
   const out = {};
   for (const n of cards(model.flow)) {
@@ -93,8 +87,7 @@ function modelTerminates(model) {
   return out;
 }
 
-// one flow through the validator and the render model agrees with the reference model on control flow
-describe("control flow", () => {
+describe("control flow: the validator and the render model agree with the reference model", () => {
   for (const c of dataCases) {
     test(c.name, () => {
       const text = flowText(c.text), ref = reference(text), doc = parseFlow(text);

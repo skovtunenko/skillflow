@@ -3,7 +3,6 @@
   // ---------- review comments UI ----------
   function targetLabel(t) { return t.kind + ' ' + (t.name || plain(t.text)); }
   function linesLabel(a, b) { return a === b ? 'line ' + a : 'lines ' + a + '–' + b; }
-  // the place a comment names: its node, or its lines and the node that owns them
   function commentPlace(c) {
     var r = R(c), t = r.anchor ? anchors[r.anchor] : null;
     if (c.on !== 'lines') return targetLabel(t || c);
@@ -25,9 +24,7 @@
   // another tab's change waits while the reader writes a comment: rebuilding the panel would drop the draft
   var pendingRefresh = false;
   var keptDraft = null;
-  // the draft of the viewer before this one, in this page (a new text drew the graph again): it comes back when its card's comments show
   var carriedDraft = carry ? carry.draft : null;
-  /** The comment that the reader writes at the panel's foot and has not sent; null: none. */
   function footDraft() {
     var fta = pfoot.querySelector('textarea');
     return fta && pfoot.dataset.anchor ? { anchor: pfoot.dataset.anchor, words: fta.value, tags: Array.prototype.map.call(pfoot.querySelectorAll('.ichip[aria-pressed=true]'), function (b) { return b.textContent; }), focus: pfoot.contains(document.activeElement) } : null;
@@ -55,7 +52,6 @@
     exportBtn.setAttribute('aria-label', 'Review, ' + reviewCount());
   }
   var MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-  // the intent bar: five equal cells, a coloured symbol over the name; the button's text stays the tag name
   function intentChips(picked, onChange) {
     var box = el('div', 'intents'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Intent of the comment');
     INTENTS.forEach(function (x, i) {
@@ -71,7 +67,6 @@
     });
     return box;
   }
-  // A new comment starts as one line; the intent bar and the Add button open while the reader writes. An edit opens at once.
   function composer(value, intents, label, onSave, onCancel) {
     var box = el('div', 'composer'), field = el('div', 'cfield'), ta = el('textarea'), picked = intents.slice();
     ta.value = value; ta.rows = 1; ta.placeholder = onCancel ? 'Comment' : 'Add a comment…'; ta.setAttribute('aria-label', onCancel ? 'Edit comment' : 'New comment');
@@ -95,7 +90,6 @@
     sync();
     return box;
   }
-  // the words, or the intent names when there are no words; the intents also show as coloured names in the meta line
   function commentView(c) {
     var box = el('div', 'cview');
     box.appendChild(c.words.trim() ? el('p', 'ctext', c.words) : el('p', 'ctext none', c.intents.join(', ')));
@@ -107,14 +101,12 @@
     c.intents.forEach(function (x, i) { var t = el('span', 'itag', x); t.style.setProperty('--ic', intentColor(x)); if (i) s.appendChild(document.createTextNode(' ')); s.appendChild(t); });
     return s;
   }
-  // a deletion can be undone from the toast; the comment goes back to its place in the list
   function removeComment(c) {
     var i = comments.indexOf(c); if (i < 0) return;
     comments.splice(i, 1); changed();
     toast('Comment deleted.', false, ['Undo', function () {
       if (comments.indexOf(c) < 0) { comments.splice(Math.min(i, comments.length), 0, c); changed(); toast('Comment restored.'); }
     }]);
-    // the deleted row took the focus with it: keyboard readers land on Undo
     var undo = toastEl.querySelector('.tbtn'); if (undo && (!document.activeElement || document.activeElement === document.body)) undo.focus();
   }
   function utc(iso) { return iso.slice(0, 16).replace('T', ' ') + ' UTC'; }
@@ -132,12 +124,10 @@
       c.at = new Date().toISOString(); changed();
     }]);
   }
-  // one comment: an intent mark, then its place (`head`), its words, and a meta line with intents, date, status, Edit and Delete
   function commentRow(c, head) {
     var row = el('div', 'cmt'), r = R(c), note = STATUS[r.status](c, r), first = c.intents[0];
     var mark = el('span', 'cmark'); mark.setAttribute('aria-hidden', 'true');
     if (first) { mark.textContent = INTENTS[INTENT_NAMES.indexOf(first)][3]; mark.style.setProperty('--ic', intentColor(first)); } else mark.appendChild(glyph('comment'));
-    // every row says when it was added; an edit later than a minute after that and a resolve add their own time
     var created = c.created, when = created ? stampEl('cwhen', 'added', created) : null;
     var edited = c.at && created && Date.parse(c.at) - Date.parse(created) > 60000 && c.at !== c.resolved ? stampEl('cwhen', 'edited', c.at) : null;
     var done = c.resolved ? add(stampEl('cres', 'resolved', c.resolved)) : null;
@@ -158,7 +148,6 @@
         button('icon-btn', glyph('trash'), function () { removeComment(c); }, 'Delete this comment')));
     return row;
   }
-  // the card's comments as a plain list; its composer goes to the panel's foot, and C focuses it from the graph
   function commentGrp(t) {
     var box = el('div', 'cmts'), n = 0;
     comments.forEach(function (c) {
@@ -182,7 +171,6 @@
       toast('Comment added on ' + targetLabel(t) + '.');
       var next = pfoot.querySelector('textarea'); if (next) next.focus();
     }, null);
-    // a visible label names what the comment is about, and is the field's name; the C key cap says how to get here from the graph
     var cta = c.querySelector('textarea'), lbl = el('label', 'clabel', 'Comment on ' + targetLabel(t));
     cta.id = 'sf-cfoot'; lbl.htmlFor = cta.id; cta.removeAttribute('aria-label'); c.insertBefore(lbl, c.firstChild);
     cta.setAttribute('aria-keyshortcuts', 'C');
@@ -227,7 +215,6 @@
       '</task>');
     return out.join('\n') + '\n';
   }
-  // the exported text, highlighted: tags, attribute values, CDATA, headings, `code`
   function reviewPre(text) {
     var pre = el('pre', 'rvpre'), re = /<!\[CDATA\[[\s\S]*?\]\]>|<\/?[a-z_][^<>]*>|`[^`\n]+`|^# .*$/gm, at = 0, m;
     pre.tabIndex = 0; pre.setAttribute('aria-label', 'Exported instruction');
@@ -249,8 +236,6 @@
   var dlg = el('dialog', 'rvdlg');
   dlg.setAttribute('aria-labelledby', 'rvdlg-h');
   onBody(dlg);
-  // a click outside the dialog closes it, as Close or Cancel would; a press inside that ends outside, such as a text
-  // selection dragged past the edge, does not
   var downOutside = false;
   function outsideDlg(e) { var r = dlg.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; }
   dlg.addEventListener('pointerdown', function (e) { downOutside = e.target === dlg && outsideDlg(e); });
@@ -258,9 +243,7 @@
   function dlgHead(text) { var h = el('h2', null, text); h.id = 'rvdlg-h'; return h; }
   function showDialog(mode, note) {
     if (mode === 'extra') {
-      // the other copies keep their own slots, so deciding later loses nothing
       var list = el('ul', 'xlist');
-      // the first 4 comments show and the rest are counted: this bounds the number of previewed comments
       extra.slice(0, 4).forEach(function (c) { list.appendChild(add(el('li'), el('span', 'cpl', commentPlace(c)), commentView(c))); });
       if (extra.length > 4) list.appendChild(el('li', 'desc', '+' + (extra.length - 4) + ' more'));
       var addBtn = button('btn primary', [glyph('plus'), 'Add to this page'], function () {
@@ -273,8 +256,6 @@
           'This browser also keeps ' + plural(extra.length, 'comment') + ' on ' + M.source + ' from another copy of this page or an earlier session. They are not in this page.'),
         list,
         add(el('div', 'dacts'), button('btn danger', 'Remove from this browser', function () {
-          // read the slots again: remove only the comments this dialog listed, never what another tab added since; the
-          // update time stays, so a tab still on that copy keeps them in its page and writes them back
           var n = extra.length, shown = Object.create(null);
           extra.forEach(function (c) { shown[c.id] = true; });
           otherSlots().forEach(function (o) {
@@ -317,7 +298,6 @@
       el('p', 'desc', 'The browser did not let the page clear its storage. Earlier comments may come back after a reload.'),
       add(el('div', 'dacts'), button('btn', 'Close', function () { dlg.close(); })));
   }
-  // one click copies; the toast offers the text, and a blocked clipboard opens it selected
   function copyReview() {
     if (!openComments().length) return;
     copyText(reviewText(), function (ok) {

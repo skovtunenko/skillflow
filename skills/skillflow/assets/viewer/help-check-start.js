@@ -14,13 +14,11 @@
     });
     var host = vHelp.querySelector('#help-example');
     if (host && M.example) drawExample(host, helpFlows[0]);
-    // a best practice shows its two flows the same way: the text, and under it the graph that the text draws
     Array.prototype.forEach.call(vHelp.querySelectorAll('pre.kdl[data-flow]'), function (pre, i) {
       var flow = helpFlows[i + 1], box = el('div', 'example mini');
       if (!flow) return;
       pre.parentNode.replaceChild(box, pre); drawExample(box, flow);
     });
-    // the section links stay at the top of the view and mark the section now in view
     var toc = vHelp.querySelector('.help-toc');
     if (!toc) return;
     var parts = Array.prototype.map.call(toc.querySelectorAll('a'), function (a) { return [a, vHelp.querySelector(a.getAttribute('href'))]; });
@@ -48,20 +46,19 @@
     // address on load can land after ours: Help holds the section until the reader moves
     sized(holdHelp).observe(vHelp.querySelector('.help-in') || vHelp);
     vHelp.addEventListener('scroll', holdHelp, { passive: true });
-    ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (t) { vHelp.addEventListener(t, function () { helpHeld = null; }, { passive: true }); });
+    ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (t) { vHelp.addEventListener(t, function () { heldHeading = null; }, { passive: true }); });
   }
   var HELP_ADDRESS = /^#(help|h-[a-z0-9-]+)$/;
-  var helpHeld = null;  // the heading that Help keeps under its section links
-  // scrolls Help only, so the heading sits under the section links; an unknown section shows the top of Help
+  var heldHeading = null;
   function holdHelp() {
-    if (!helpHeld || !vHelp.offsetHeight) return;
+    if (!heldHeading || !vHelp.offsetHeight) return;
     var toc = vHelp.querySelector('.help-toc');
-    var off = helpHeld.getBoundingClientRect().top - vHelp.getBoundingClientRect().top - (toc ? toc.offsetHeight : 0) - 8;
+    var off = heldHeading.getBoundingClientRect().top - vHelp.getBoundingClientRect().top - (toc ? toc.offsetHeight : 0) - 8;
     if (Math.abs(off) >= 1) vHelp.scrollTop += off;  // under a pixel: a fractional position, and the scroll it causes would come back here
   }
   function helpTo(id) {
-    helpHeld = id === 'help' ? null : vHelp.querySelector('#' + id);
-    if (helpHeld) holdHelp(); else vHelp.scrollTop = 0;
+    heldHeading = id === 'help' ? null : vHelp.querySelector('#' + id);
+    if (heldHeading) holdHelp(); else vHelp.scrollTop = 0;
   }
   function readHelpAddress() {
     var m = HELP_ADDRESS.exec(location.hash);
@@ -69,13 +66,11 @@
     if (state.view !== 'help') showView('help');
     helpTo(m[1]);
   }
-  // a flow of Help: its source and its graph, linked both ways by hover, click and focus; help.html holds the points to notice of the tutorial example
   function drawExample(host, ex) {
     var src = ex.sourceText, exLineTo = ex.lineTo, rows = {};
     var code = renderCode(src, exLineTo, rows, null);
     var starts = Object.keys(exLineTo).map(Number).sort(function (a, b) { return a - b; });
     var total = src.split('\n').length;
-    // a line belongs to the last card that starts on it or before it
     function nodeAt(line) { var id = null; starts.forEach(function (s) { if (s <= line) id = exLineTo[s][exLineTo[s].length - 1]; }); return id; }
     function linesOf(id) {
       var out = [];
@@ -85,30 +80,27 @@
     var graphBox = el('div', 'exgraph'), inner = el('div', 'exinner');
     graphBox.setAttribute('role', 'group'); graphBox.setAttribute('aria-label', 'Graph of the example');
     add(host, add(el('div', 'excode'), code), add(graphBox, inner));
-    // swap the drawing globals, lay out the example, then restore the main graph's
     var saved = [canvas, svg, els, pos, groupEls, labelEls];
     canvas = el('div', 'canvas'); svg = svgEl('svg', { 'class': 'edges', 'aria-hidden': 'true' });
     inner.appendChild(canvas);
     var all = layoutInto(ex.flow, '__xstart', false), exEls = els;
     canvas = saved[0]; svg = saved[1]; els = saved[2]; pos = saved[3]; groupEls = saved[4]; labelEls = saved[5];
-    // the cards at their real size when the pane has the room; never below half size. The pane changes with the window, so the scale follows it.
     var exCanvas = inner.firstChild;
     function fitGraph() {
       if (!graphBox.offsetWidth) return;  // Help is hidden: the next size change comes when it shows
       // the outer width: a scale from the inner width would change when its own result adds or removes the scrollbar
-      var sc = Math.min(1, Math.max(0.5, (graphBox.offsetWidth - 24) / all.W));  // 24px: room for the scrollbar
+      var SCROLLBAR_ROOM = 24, sc = Math.min(1, Math.max(0.5, (graphBox.offsetWidth - SCROLLBAR_ROOM) / all.W));
       exCanvas.style.transform = 'scale(' + sc + ')';
       inner.style.width = all.W * sc + 'px'; inner.style.height = all.H * sc + 'px';
     }
     fitGraph();
     sized(fitGraph).observe(graphBox);
-    var codeBox = code.parentNode, byName = {}, pinned = [];  // pinned: the cards of the picked point; a hover shows another card only while it lasts
+    var codeBox = code.parentNode, byName = {}, cardsOfPickedPoint = [];
     function mark(ids) {
       Object.keys(exEls).forEach(function (k) { var on = ids.indexOf(k) >= 0; exEls[k].classList.toggle('hit', on); exEls[k].classList.toggle('r-uses', on); });
       Object.keys(rows).forEach(function (l) { rows[l].classList.remove('hit'); });
       ids.forEach(function (id) { linesOf(id).forEach(function (l) { if (rows[l]) rows[l].classList.add('hit'); }); });
     }
-    // scrolls the pane only: scrollIntoView would also move the Help view under the reader.
     // Several targets come into view together when the pane can hold them; else the first one does.
     function reveal(pane, targets) {
       var boxes = targets.filter(Boolean).map(function (t) { return t.getBoundingClientRect(); });
@@ -118,38 +110,34 @@
       if (r.top < p.top || r.bottom > p.bottom) pane.scrollTop += r.top - p.top - 24;
       if (r.left < p.left || r.right > p.right) pane.scrollLeft += r.left - p.left - 24;
     }
-    // what stays marked when a pointer leaves: the card with the focus, else the picked point
-    function rest() { var f = graphBox.querySelector('.node:focus'); mark(f && f.dataset.id ? [f.dataset.id] : pinned); }
+    function markFocusedOrPicked() { var f = graphBox.querySelector('.node:focus'); mark(f && f.dataset.id ? [f.dataset.id] : cardsOfPickedPoint); }
     function lineCard(e) { var r = e.target.closest('.sl'), id = r && nodeAt(+r.dataset.line); return id ? [id] : []; }
     code.addEventListener('mouseover', function (e) { if (e.target.closest('.sl')) mark(lineCard(e)); });
     code.addEventListener('click', function (e) { var ids = lineCard(e); mark(ids); reveal(graphBox, [exEls[ids[0]]]); });
-    code.addEventListener('mouseleave', rest);
+    code.addEventListener('mouseleave', markFocusedOrPicked);
     Object.keys(exEls).forEach(function (id) {
       var d = exEls[id], nm = d.querySelector('.nm');
       if (id === '__xstart') { d.removeAttribute('role'); d.tabIndex = -1; return; }
       if (nm) byName[nm.textContent] = id;
-      // a card is a button that shows its lines: Tab reaches it and Enter or Space presses it, so the keyboard links the two sides too
       var lines = linesOf(id);
       if (lines.length) d.setAttribute('aria-label', d.getAttribute('aria-label') + '. Shows line ' + lines[0] + ' of the example.');
       function on() { mark([id]); reveal(codeBox, [rows[lines[0]]]); }
       d.addEventListener('mouseenter', on); d.addEventListener('click', on); d.addEventListener('focus', on);
       d.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); on(); } });
-      d.addEventListener('mouseleave', rest); d.addEventListener('blur', rest);
+      d.addEventListener('mouseleave', markFocusedOrPicked); d.addEventListener('blur', markFocusedOrPicked);
     });
-    // the points to notice: a pick keeps its cards and lines marked and says, in one sentence, what to see there
     var notes = Array.prototype.slice.call(host.querySelectorAll('.exnote')), say = host.querySelector('.exsay'), texts = host.querySelectorAll('.exnotes p[hidden]');
     notes.forEach(function (b, i) {
       b.addEventListener('click', function () {
         var pick = b.getAttribute('aria-pressed') !== 'true';
         notes.forEach(function (o) { o.setAttribute('aria-pressed', String(pick && o === b)); });
-        pinned = pick ? b.dataset.ex.split(' ').map(function (name) { return byName[name]; }).filter(Boolean) : [];
+        cardsOfPickedPoint = pick ? b.dataset.ex.split(' ').map(function (name) { return byName[name]; }).filter(Boolean) : [];
         say.replaceChildren.apply(say, pick ? Array.prototype.map.call(texts[i].childNodes, function (n) { return n.cloneNode(true); }) : []);
-        mark(pinned); reveal(graphBox, pinned.map(function (id) { return exEls[id]; })); reveal(codeBox, pinned.map(function (id) { return rows[linesOf(id)[0]]; }));
+        mark(cardsOfPickedPoint); reveal(graphBox, cardsOfPickedPoint.map(function (id) { return exEls[id]; })); reveal(codeBox, cardsOfPickedPoint.map(function (id) { return rows[linesOf(id)[0]]; }));
       });
     });
   }
 
-  // ---------- geometry self-check (for tests: skillflow.check()) ----------
   var sfCheck = function () {
     var r = { clipped: [], overlaps: [], labelOnCard: [], labelOverlap: [], edgeThroughCard: [] };
     var boxes = Object.keys(pos).map(function (id) { var p = pos[id]; return { id: id, x: p.x, y: p.y, w: els[id].offsetWidth, h: els[id].offsetHeight }; });
@@ -173,7 +161,6 @@
         boxes.forEach(function (b) { if (hit(inner, { x: b.x + 2, y: b.y + 2, w: b.w - 4, h: b.h - 4 })) r.edgeThroughCard.push(b.id); });
       }
     });
-    // text that does not fit: a card or label that overflows, or a clamp box whose height is not whole lines
     r.textClipped = [];
     function over(e) { return e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1; }
     Array.prototype.forEach.call(canvas.querySelectorAll('.node'), function (d) { if (over(d)) r.textClipped.push('card ' + d.dataset.id); });
@@ -192,7 +179,6 @@
       var hr = h.getBoundingClientRect();
       Array.prototype.forEach.call(h.children, function (c) { if (c.getBoundingClientRect().right > hr.right + 1) r.textClipped.push('phase header ' + h.textContent.slice(0, 30)); });
     });
-    // the spec's End placement: every end card is outside every phase frame, and an arrow leads into it
     var frames = Object.keys(groupEls).map(function (id) { var g = groupEls[id]; return { x: parseFloat(g.style.left), y: parseFloat(g.style.top), w: g.offsetWidth, h: g.offsetHeight }; });
     var tips = Array.prototype.map.call(svg.querySelectorAll('path.e'), function (p) { var q = p.getAttribute('data-pts').split(/[ML]/).filter(Boolean).pop().trim().split(' ').map(Number); return { x: q[0], y: q[1], w: 0, h: 0 }; });
     r.endInFrame = []; r.endUnreached = [];
@@ -206,7 +192,6 @@
     return r;
   };
 
-  // ---------- start ----------
   // a phase keeps its anchor and a branch its place in its decision when the flow changes: a fold by hand lives on
   function unitKey(u) { return u.kind === 'when' ? u._decide._anchor + '>' + u._decide.whens.indexOf(u) : u._anchor; }
   if (carry) units.forEach(function (u) { var k = unitKey(u); if (k in carry.override) state.override[u.id] = carry.override[k]; });
@@ -231,7 +216,6 @@
   // page draws each valid text anew) reads it too: the address stays only while Help is in view, and Help is built anew at its top.
   readHelpAddress();
   listen(window, 'hashchange', readHelpAddress);
-  // #edit: a rendered page opens in its sandbox editor, as the Playground of the site does; #kdl=: on the flow that the address holds
   if (SANDBOX && (location.hash === '#edit' || flowAddress())) startSandbox();
   var openScn = carry ? false : readScnAddress();
   scnAddressRead = true;
@@ -240,8 +224,6 @@
   var blankEdit = !!host && !M.flow.length, asked = !!(carry && carry.asked) || !blankEdit;
   if (extra.length && !(carry && carry.asked) && !blankEdit && !M.paused) showDialog('extra');
 
-  // ---------- the edit page: what the editor may ask of the viewer ----------
-  // ring: mark the card whose lines hold `line` and bring it into view; edit: show the Source view in Edit mode
   function ringLine(line) {
     var old = canvas.querySelector('.node.sfx-cur'); if (old) old.classList.remove('sfx-cur');
     var a = ownerOf(line), t = a && anchors[a], d = t && t.id && els[visibleId(t.id)];
@@ -249,7 +231,6 @@
     d.classList.add('sfx-cur');
     if (viewport.clientWidth) ensureVisible(t.id);
   }
-  // from the Graph alone on a wide window the graph stays in view: the text comes beside it
   function showEdit() {
     if (state.split && state.view !== 'help') buildSource();
     else if (state.view === 'graph' && window.matchMedia('(min-width:761px)').matches) { state.split = state.dir; showView('graph'); }
@@ -257,11 +238,15 @@
     if (state.srcMode !== 'edit') setSrcMode('edit', true);
     keepPrefs();
   }
-  if (host) host.booted({ ring: ringLine, edit: showEdit, toast: toast, tokenize: tokenize, head: bhead, stage: stage,
+  // the card of a named node, for the editor's search; false when the graph has none
+  function openCard(kind, name) {
+    var id = Object.keys(byId).filter(function (k) { return byId[k].kind === kind && byId[k].name === name; })[0];
+    if (id) { reveal(id); go({ kind: 'node', id: id }); }
+    return !!id;
+  }
+  if (host) host.booted({ ring: ringLine, edit: showEdit, card: openCard, toast: toast, tokenize: tokenize, head: bhead, stage: stage, glyph: function (name, cls) { return glyph(name, cls).outerHTML; },
     view: function () { return { view: state.view, split: state.split, srcMode: state.srcMode }; } });
 
-  // ---------- another flow in this page ----------
-  // what the next viewer in this page takes over: the reader's place and choices, and the comments with the state of their file
   function carryOver() {
     var selected = null, override = {};
     for (var i = state.stack.length - 1; i > 0 && !selected; i--) if (state.stack[i].kind === 'node' && byId[state.stack[i].id]) selected = byId[state.stack[i].id]._anchor || null;

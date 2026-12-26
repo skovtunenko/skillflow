@@ -10,7 +10,7 @@ import {runEdit} from "./edit.mjs";
 import {sandboxHead} from "./edit-page.mjs";
 import {real, replaceFile} from "./flow-file.mjs";
 import {runMap, runRules} from "./folder.mjs";
-import {flowStamp, helpFlows, keepComments, page as htmlPage, pageModel} from "./render.mjs";
+import {flowStamp, helpFlows, refuseToEraseComments, page as htmlPage, pageModel} from "./render.mjs";
 import {check, draftGaps, InputError, isFile, KDL_LINES, load, plural, reason, Report, SKILL_HINT, status, summary, syntaxErrors} from "./validate.mjs";
 
 const HERE = import.meta.dirname;
@@ -21,13 +21,11 @@ function resolveSkill(args) {
   return args.skill;
 }
 
-/** The report lines, then one `next:` line that says what to do about the todo items or the draft gaps. */
 function printReport(report, command) {
   for (const line of report.lines()) console.log("  " + line);
   if (report.todos.length) console.log(`  next: ${plural(report.todos.length, "todo item")} left; fill them, then run \`validate\` without --draft before sync`);
   else if (report.noSkill && report.gaps === report.errors.length) console.log(`  next: the target skill folder is unknown: ${SKILL_HINT}`);
   else if (report.gaps && report.gaps === report.errors.length)
-    // the fix comes first: a flow that should pass needs the gaps filled, and --draft only defers them
     console.log(`  next: ${report.gaps === 1 ? "this error is a draft gap: fix it by its hint" : `all ${report.gaps} errors are draft gaps: fix them by their hints`}, or run \`${command} --draft\` while you sketch`);
 }
 
@@ -42,22 +40,18 @@ function runValidate(args) {
 function runRender(args) {
   const skillDir = resolveSkill(args);
   const title = skillDir ? basename(skillDir) : basename(dirname(real(args.flow)));
-  // without -o: <skill>-<skill-version>.html next to the flow file
   const named = args.output === undefined;
   let stamp = null;
   if (named) try { stamp = flowStamp(load(args.flow).doc); } catch { /* a flow that does not parse fails in check below */ }
   const name = `${title}${stamp ? "-" + stamp.replace(/[\\/]/g, "-") : ""}.html`;
   let page = args.output ?? join(dirname(args.flow), name);
-  // a flow inside its skill: the default page goes next to the skill folder, so it never ships with the skill
   if (named && skillDir && real(page).startsWith(real(skillDir) + sep)) page = relative(".", join(dirname(resolve(skillDir)), name)) || name;
   const output = real(page);
   if (output === real(args.flow) || (skillDir && output.startsWith(real(skillDir) + sep))) {
-    // a ready path: the current folder, or the folder above the skill when the current folder is inside it
-    const here = resolve(basename(page)), outside = skillDir && real(here).startsWith(real(skillDir) + sep) ? join(dirname(resolve(skillDir)), basename(page)) : here;
-    throw new InputError(`${page}: the page must be outside the flow file and the skill folder; pass -o, e.g. -o ${relative(".", outside) || basename(page)}`);
+    const here = resolve(basename(page)), pathOutsideSkill = skillDir && real(here).startsWith(real(skillDir) + sep) ? join(dirname(resolve(skillDir)), basename(page)) : here;
+    throw new InputError(`${page}: the page must be outside the flow file and the skill folder; pass -o, e.g. -o ${relative(".", pathOutsideSkill) || basename(page)}`);
   }
-  // a reviewer saved comments in this page: a new render would erase them
-  keepComments(page);
+  refuseToEraseComments(page);
   const {report, stats, anchors} = check(args.flow, skillDir, args.draft);
   if (report.errors.length) {
     console.log(`${status(report, args.flow)} (fix the errors before rendering)`);
@@ -66,7 +60,6 @@ function runRender(args) {
   }
   const {text, doc} = load(args.flow);
   const model = pageModel(doc, text, title, basename(args.flow), helpFlows(), anchors, draftGaps(report));
-  // the sandbox: Edit in the page's Source view starts the editor on this text, without the skill folder
   const html = htmlPage(model, sandboxHead(basename(args.flow), title, text));
   try { writeFileSync(page, html); } catch (error) { throw new InputError(`${page}: cannot write: ${reason(error)}`); }
   console.log(`${status(report, args.flow)} -> ${page}`);
@@ -75,7 +68,6 @@ function runRender(args) {
   return 0;
 }
 
-/** Format the flow file in place, or with --check only say whether it is formatted. A file fmt cannot format stays as it is. */
 function runFmt(args) {
   const report = new Report(args.flow);
   let text, formatted;
@@ -92,7 +84,6 @@ function runFmt(args) {
   }
   if (formatted === text) { console.log(`unchanged ${args.flow}`); return 0; }
   if (args.check) {
-    // lines as an editor numbers them; a line that differs only in its ending differs
     const was = text.split("\n"), now = formatted.split("\n"), at = now.findIndex((line, index) => line !== was[index]);
     console.log(`not formatted ${args.flow} · first difference at line ${at < 0 ? now.length : Math.min(at + 1, was.length)}\n  next: run \`fmt\` on the file`);
     return 1;
@@ -102,20 +93,17 @@ function runFmt(args) {
   return 0;
 }
 
-/** fmt, validate, and render a flow found by path or skill name. */
 function runPage(args) {
   const {flow, skill} = resolveTarget(args.target);
   return runFmt({flow}) || runRender({flow, skill: skill ?? undefined, draft: args.draft});
 }
 
-/** fmt --check and validate a flow found by path or skill name; writes nothing. */
 function runLint(args) {
   const {flow, skill} = resolveTarget(args.target);
   const formatted = runFmt({flow, check: true});
   return Math.max(formatted, runValidate({flow, skill: skill ?? undefined, draft: args.draft}));
 }
 
-// each command: its positional arguments, the flags it takes, what runs it, and one line for the usage
 const COMMANDS = {
   page: {args: ["target"], flags: ["draft"], run: runPage, about: "for a person: format, validate, and write the page of a flow"},
   lint: {args: ["target"], flags: ["draft"], run: runLint, about: "for a person: check the format and validate a flow; write nothing"},
@@ -126,7 +114,6 @@ const COMMANDS = {
   map: {args: ["skillDir"], flags: [], run: runMap, about: "list a skill folder for reading"},
   rules: {args: ["skillDir"], flags: [], run: runRules, about: "list rule lines, script failure messages, and script file writes"},
 };
-// how the usage writes each argument and flag
 const ARG = {flow: "FLOW", skillDir: "SKILL_DIR", target: "SKILL"};
 const FLAG = {
   output: ["-o PAGE", "the page to write, outside the skill folder; default:\nSKILL-VERSION.html next to FLOW, or next to the skill folder\nwhen FLOW is inside it"],
@@ -134,19 +121,15 @@ const FLAG = {
   check: ["--check", "write nothing; exit 1 when the file is not formatted, with the\nfirst line that differs"],
   draft: ["--draft", "accept a sketch: missing executors, questions, prose, and\ndata paths become todo lines, not errors; a run without --draft\nmust pass before check or sync"],
 };
-// the launcher skillflowctl sets SKILLFLOW_PROG, so the text names the command that the person typed
 const PROGRAM = process.env.SKILLFLOW_PROG || "node skillflow.mjs";
 const synopsis = (name) => [name, ...COMMANDS[name].args.map((arg) => ARG[arg]), ...COMMANDS[name].flags.map((flag) => `[${FLAG[flag][0]}]`)].join(" ");
-// a command's flags as the usage writes them, so an error can list them
 const flagList = (name) => COMMANDS[name].flags.map((key) => (key === "output" ? "-o/--output" : `--${key}`)).join(", ") || "none";
 
-/** Two aligned columns; a right cell may hold several lines. */
 function columns(rows) {
   const width = Math.max(...rows.map(([left]) => left.length));
   return rows.flatMap(([left, right]) => right.split("\n").map((part, index) => `  ${(index ? "" : left).padEnd(width)}  ${part}`));
 }
 
-/** The help text: every command, or one command with its flags. */
 export function usage(name = null) {
   const flags = name ? COMMANDS[name].flags : Object.keys(FLAG);
   const commands = name ? [COMMANDS[name].about] : ["commands:", ...columns(Object.keys(COMMANDS).map((key) => [`${key} ${COMMANDS[key].args.map((arg) => ARG[arg]).join(" ")}`, COMMANDS[key].about]))];
@@ -159,20 +142,18 @@ export function usage(name = null) {
       : "exit: 0 ok · 2 the command line is wrong or the folder cannot be read"].join("\n");
 }
 
-// a command-line error; `command` is the command it belongs to, when known
-const wrong = (message, command = null) => Object.assign(new Error(message), {command});
+const commandLineError = (message, command = null) => Object.assign(new Error(message), {command});
 const known = (name) => (Object.hasOwn(COMMANDS, name ?? "") ? name : null);
 const COMMAND_LIST = Object.keys(COMMANDS).join(", ");
-// an unknown command, with the nearest one when it is close
-const unknown = (name) => {
+const unknownCommandError = (name) => {
   const near = suggestCommand(name, [...Object.keys(COMMANDS), "help"]);
-  return wrong(`unknown command ${name}; ${near ? `did you mean ${near}? ` : ""}commands: ${COMMAND_LIST}`);
+  return commandLineError(`unknown command ${name}; ${near ? `did you mean ${near}? ` : ""}commands: ${COMMAND_LIST}`);
 };
 
-/** Help examples with the names of the flows in this repository. */
+const flowNamesHereOrNone = () => { try { return [...new Set(findFlows().flows.map(flowName))]; } catch { return []; } };
+
 function examples() {
-  let names = [];
-  try { names = [...new Set(findFlows().flows.map(flowName))]; } catch { /* no flows: placeholders */ }
+  const names = flowNamesHereOrNone();
   const one = names.toSorted((x, y) => x.length - y.length)[0] ?? "SKILL";
   return ["examples:", ...columns([
     [`${PROGRAM} page ${one}`, "format and validate the flow, then write its page"],
@@ -188,42 +169,37 @@ function parse(argv) {
     parsed = parseArgs({args: argv, allowPositionals: true,
       options: {skill: {type: "string"}, output: {type: "string", short: "o"}, draft: {type: "boolean"}, check: {type: "boolean"}, help: {type: "boolean", short: "h"}}});
   } catch (error) {
-    // Node's own text tells how to pass a positional that starts with '-'; name the flag and the valid ones instead
     const command = known(argv.find((arg) => !arg.startsWith("-")));
     if (error.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION") {
       const flag = /'([^']+)'/.exec(error.message)?.[1];
-      throw wrong(`unknown flag ${flag}` + (command ? ` for ${command}; valid flags: ${flagList(command)}` : ""), command);
+      throw commandLineError(`unknown flag ${flag}` + (command ? ` for ${command}; valid flags: ${flagList(command)}` : ""), command);
     }
     const key = /--([\w-]+)/.exec(error.message)?.[1];
     if (error.code !== "ERR_PARSE_ARGS_INVALID_OPTION_VALUE" || !Object.hasOwn(FLAG, key)) throw error;
-    // Node says "ambiguous" when the next word is another flag: the value is missing either way
-    throw wrong(/argument missing|ambiguous/.test(error.message) ? `${FLAG[key][0].split(" ")[0]} needs a value: ${FLAG[key][0]}` : `--${key} takes no value`, command);
+    throw commandLineError(/argument missing|ambiguous/.test(error.message) ? `${FLAG[key][0].split(" ")[0]} needs a value: ${FLAG[key][0]}` : `--${key} takes no value`, command);
   }
   const {values, positionals} = parsed;
   const [command, ...rest] = positionals;
-  // `help` and --help: all commands, or the one named
   if (values.help || command === "help") {
     const topic = command === "help" ? rest[0] : command;
-    if (topic !== undefined && !known(topic)) throw unknown(topic);
+    if (topic !== undefined && !known(topic)) throw unknownCommandError(topic);
     return {help: topic ?? null};
   }
-  if (!command) throw wrong(`a command is needed: ${COMMAND_LIST}`);
-  if (!known(command)) throw unknown(command);
+  if (!command) throw commandLineError(`a command is needed: ${COMMAND_LIST}`);
+  if (!known(command)) throw unknownCommandError(command);
   const {args, flags, run} = COMMANDS[command], expected = args.map((arg) => ARG[arg]).join(" ");
-  if (rest.length < args.length) throw wrong(`${command} needs ${expected}`, command);
-  if (rest.length > args.length) throw wrong(`${command} takes one ${expected}; extra: ${rest.slice(args.length).join(" ")}`, command);
-  for (const key of Object.keys(values)) if (!flags.includes(key)) throw wrong(`${command} has no --${key}; valid flags: ${flagList(command)}`, command);
+  if (rest.length < args.length) throw commandLineError(`${command} needs ${expected}`, command);
+  if (rest.length > args.length) throw commandLineError(`${command} takes one ${expected}; extra: ${rest.slice(args.length).join(" ")}`, command);
+  for (const key of Object.keys(values)) if (!flags.includes(key)) throw commandLineError(`${command} has no --${key}; valid flags: ${flagList(command)}`, command);
   return {run, args: {...values, ...Object.fromEntries(args.map((name, index) => [name, rest[index]]))}};
 }
 
-/** The exit code; a Promise of it for the terminal menu (no arguments, stdin and stdout a terminal) and for `edit`, which runs until it is stopped. */
 export function main(argv) {
   if (!argv.length && process.stdin.isTTY && process.stdout.isTTY) return runMenu(main);
   let command;
   try {
     command = parse(argv);
   } catch (error) {
-    // the error first, then only the usage that helps fix it
     console.error(`error: ${error.message}`);
     console.error(error.command ? `usage: ${PROGRAM} ${synopsis(error.command)}\nmore: ${PROGRAM} ${error.command} --help` : argv.length ? `more: ${PROGRAM} --help` : `\n${usage()}`);
     return 2;
@@ -238,6 +214,5 @@ export function main(argv) {
   }
 }
 
-// run as a script, also through a symlinked path on Node versions without import.meta.main
-const isMain = () => { try { return realpathSync(process.argv[1]) === import.meta.filename; } catch { return false; } };
-if (import.meta.main ?? isMain()) Promise.resolve(main(process.argv.slice(2))).then((code) => { process.exitCode = code; });
+const isMainWithoutImportMetaMain = () => { try { return realpathSync(process.argv[1]) === import.meta.filename; } catch { return false; } };
+if (import.meta.main ?? isMainWithoutImportMetaMain()) Promise.resolve(main(process.argv.slice(2))).then((code) => { process.exitCode = code; });

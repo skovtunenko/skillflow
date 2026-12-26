@@ -12,14 +12,12 @@ const {buildModel} = await import(skillUrl("scripts/render.mjs"));
 
 const EXAMPLE = /```kdl\n([\s\S]*?)```/.exec(fs.readFileSync(path.join(SKILL, "references", "example.md"), "utf8"))[1];
 
-/** Run main(argv) with console output captured: {code, out, err}. */
 function cli(argv) {
   const out = [], err = [], {log, error} = console;
   console.log = (...a) => out.push(a.join(" "));
   console.error = (...a) => err.push(a.join(" "));
   try { return {code: main(argv), out: out.join("\n"), err: err.join("\n")}; } finally { Object.assign(console, {log, error}); }
 }
-/** Every flow.kdl of the repository: real flows, written by several authors. */
 const corpus = () => fs.readdirSync(ROOT, {recursive: true}).map(String)
   .filter((file) => /^(skills|build)\//.test(file) && path.basename(file) === "flow.kdl" && !file.includes("/."));
 
@@ -82,10 +80,9 @@ describe("formatFlow: layout", () => {
     assert.equal(formatFlow('skillflow 1.0\nstep a by=llm\nstep b /* why\n   not */ by=llm\nstep c by=llm\n'), 'skillflow 1.0\n\nstep a by=llm\n\nstep b /* why\n   not */ by=llm\n\nstep c by=llm\n');
   });
 
-  test("a `\\` with nothing after it is refused with its line number and a hint that names it", () => {
+  test("a `\\` with nothing after it is refused with its line number and a hint that names it; a `\\` that continues its node is not blamed", () => {
     for (const [flow, line] of [['skillflow 1.0\nstep a by=llm \\\n\nstep b by=llm\n', 2], ['skillflow 1.0\nphase p {\n\tstep b by=llm\n}\nstep a by=llm \\\n', 5], ['skillflow 1.0\nphase p {\n\tstep x by=llm\n\tstep a by=llm \\\n}\n', 4]])
       assert.throws(() => formatFlow(flow), (error) => error instanceof FormatError && error.line === line && /remove it/.test(error.hint), flow);
-    // a `\\` that does continue its node is not the fault of a line with two `{`: the hint names the braces
     assert.throws(() => formatFlow('skillflow 1.0\nstep a \\\n  by=llm "x" { catch {\n    end "y"\n  }\n}\n'), (error) => error instanceof FormatError && error.line === 2 && /own line/.test(error.hint));
   });
 
@@ -107,15 +104,15 @@ describe("formatFlow: safety", () => {
   const texts = () => [...corpus().map((file) => [file, fs.readFileSync(path.join(ROOT, file), "utf8")]), ["references/example.md", EXAMPLE]];
 
   test("the corpus: a second run changes nothing, and the page model is the same", () => {
-    // other skills' flows exist only in the private layout (skills/<bucket>/<skill>); the public one has SkillFlow's own and the example
-    const minimum = path.relative(ROOT, SKILL).split(path.sep).length > 2 ? 9 : 2;
+    const isPrivateLayoutWithBuckets = path.relative(ROOT, SKILL).split(path.sep).length > 2;
+    const WITH_THE_FLOWS_OF_OTHER_SKILLS = 9, OWN_FLOW_AND_THE_EXAMPLE = 2;
+    const minimum = isPrivateLayoutWithBuckets ? WITH_THE_FLOWS_OF_OTHER_SKILLS : OWN_FLOW_AND_THE_EXAMPLE;
     assert.ok(texts().length >= minimum, "the corpus pattern no longer finds the repository's flows");
     for (const [file, text] of texts()) {
       const out = formatFlow(text);
       assert.equal(formatFlow(out), out, `${file}: the second run changed the text`);
-      // every line moved, so compare the models without their line numbers
-      const model = (source) => JSON.stringify(buildModel(parseFlow(source), source, "t", "flow.kdl", []), (key, value) => (key === "line" || key === "sourceText" ? undefined : value));
-      assert.equal(model(out), model(text), `${file}: the page model changed`);
+      const modelWithoutLines = (source) => JSON.stringify(buildModel(parseFlow(source), source, "t", "flow.kdl", []), (key, value) => (key === "line" || key === "sourceText" ? undefined : value));
+      assert.equal(modelWithoutLines(out), modelWithoutLines(text), `${file}: the page model changed`);
     }
   });
 
@@ -155,12 +152,11 @@ describe("fmt command", () => {
     assert.deepEqual(cli(["fmt", flow, "--check"]), {code: 1, out: `not formatted ${flow} · first difference at line 2\n  next: run \`fmt\` on the file`, err: ""});
     assert.equal(fs.readFileSync(flow, "utf8"), UGLY);
     assert.deepEqual(cli(["fmt", write(NEAT), "--check"]).code, 0);
-    // the line is the one an editor shows: Windows line ends differ from line 1 on, and a missing last line end is on the last line
     for (const [text, line] of [[NEAT.replaceAll("\n", "\r\n"), 1], [NEAT.trimEnd(), 5], [NEAT + "\n\n", 6]])
       assert.match(cli(["fmt", write(text), "--check"]).out, new RegExp(`first difference at line ${line}\n`), JSON.stringify(text));
   });
 
-  test("a read-only file is not replaced; the file mode stays", () => {
+  test("a read-only file is not replaced; the file mode stays; a folder that takes no new file keeps the flow and gets no temporary file", () => {
     const locked = write(UGLY);
     fs.chmodSync(locked, 0o444);
     const {code, err} = cli(["fmt", locked]);
@@ -171,7 +167,6 @@ describe("fmt command", () => {
     fs.chmodSync(flow, 0o600);
     assert.equal(cli(["fmt", flow]).code, 0);
     assert.equal(fs.statSync(flow).mode & 0o777, 0o600);
-    // a folder that takes no new file: exit 2, the flow as it was, and no temporary file
     const shut = write(UGLY), dir = path.dirname(shut);
     fs.chmodSync(dir, 0o555);
     try {

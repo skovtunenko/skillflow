@@ -2,8 +2,9 @@
 name: skillflow
 description: Describes a skill's workflow as a KDL flow file, checks and syncs the skill against it, and renders it as an HTML page. Use when the user says "skillflow", alone or with a subcommand, when the user pastes a review that a flow page exported, or after a change to a skill whose folder has a flow file (flow.kdl or a .kdl file named after the skill).
 metadata:
-  version: "2026.12.16.5"
+  version: "2026.12.26.2"
   kind: tool
+  state: stateful
 ---
 
 # SkillFlow
@@ -42,7 +43,7 @@ node <skillflow-dir>/scripts/skillflow.mjs rules <target-skill-dir>
 Run `--help` or `<command> --help` for full flags and exit codes. Agent rules:
 
 - **Human CLI (`skillflowctl` / `skillflowctl.cmd`).** Gives a person `page`, `lint`, `edit` (serves a live browser editor until stopped — hand it to the user, do not run it as an agent), and a terminal menu. In help mode, give the user `skillflowctl` commands; use `node <skillflow-dir>/scripts/skillflow.mjs` for your own runs.
-- **`validate`.** Prints `OK`/`FAIL` with error, `todo`, and warning counts (`OK` with warnings is not done in reverse), `versions:`, and `invariants:` (by keeper; `unstated` has no `by`). Resolves the target skill from `--skill`, `skill="<path>"`, beside/above the flow file, or a unique name match in the repo, and checks `file=` paths and `ref=` defining places against it.
+- **`validate`.** Prints `OK`/`FAIL` with error, `todo`, and warning counts (in reverse, `OK` with warnings or with a ❓ count above 0 is not done), `versions:`, and `invariants:` (by keeper; `unstated` has no `by`). Resolves the target skill from `--skill`, `skill="<path>"`, beside/above the flow file, or a unique name match in the repo, and checks `file=` paths and `ref=` defining places against it.
 - **`fmt`.** Run after every flow edit; do not lay out a flow by hand. Exit 1 without `--check` means a syntax or placement error: fix the reported line and re-run.
 - **`--draft`.** Turns completeness gaps into `todo` lines (exit 0 when only `todo`s and warnings remain). Use only while sketching; reverse, check, and sync require a clean run without `--draft`.
 - **`render`.** Validates and writes a self-contained HTML page (default `<skill>-<skill-version>.html` or `<skill>.html`, outside the skill folder). Never read or edit `assets/` to render. Refuses paths inside the skill folder, on the flow file, or over a page with saved review comments (exit 2): pick another `-o` path outside the skill folder. The page holds a sandbox editor (Source → Edit) that never changes the page or the flow file.
@@ -54,7 +55,8 @@ Run `--help` or `<command> --help` for full flags and exit codes. Agent rules:
 - **Location.** One flow file per skill: a `.kdl` file whose first line starts with `skillflow`. A new one is `<skill>.kdl` next to the target `SKILL.md`, or the path that the user or the repository's SkillFlow block names: a subfolder of the skill, or a separate tree that mirrors the skill paths. An existing flow file keeps its name.
 - **Assets.** Name an asset and its purpose; copy no data from it.
 - **Scope.** Change only the flow file, the target skill in sync or review, the repository's agent instructions once with consent, and in explain the HTML page outside the skill folder. Leave every other file to the user. Work from the current files; read history only to compare two versions in explain.
-- **Questions.** Ask all open questions in one numbered message and end the turn. Each question quotes the skill line with file:line, names the options and what each changes in the flow, and shows the smallest visual that fits: a table, or a flow fragment per option. No answer means no change. When nobody can answer (a batch or subagent run), report the questions and stop. A ❓ in the flow, written as a `// ?` line, is a report item; in reverse, a ❓ that changes who acts or where the flow goes next is also a question when someone can answer.
+- **Questions.** Ask all open questions in one numbered message, group related points into one question, and end the turn. Each question quotes the skill line with file:line, names the options and what each changes in the flow, and shows the smallest visual that fits: a table, or a flow fragment per option. No answer means no change. When nobody can answer (a batch or subagent run), report the questions and stop.
+- **Open places.** A `// ?` line in the flow, shown as ❓, marks a place where you cannot tell what the skill does. A finished flow has none. Look for the answer in the skill's own files first, then ask the user about the rest. Replace each `// ?` line with its answer; never invent one. While one remains, because nobody can answer or the user declines, say in the report that the flow is unfinished and list each open place. An answer that the skill's text does not give is also an improvement item: sync brings it into the skill.
 - **Prose style.** Write the flow's quoted prose in ASD-STE100 with given-new flow: topic sentence first, every term defined before use, every logical link written as a word. Before reverse, author, sync, or review writes prose, say in chat that this is the default style and that the user can name another; keep the user's choice for the rest of the conversation.
 - **Ongoing work.** After you change a skill that has a flow file, run check mode on it and offer sync for each ❌.
 
@@ -90,21 +92,22 @@ Describe the skill as it works now, flaws included.
    - `effect`: a file, message, or state the skill makes or changes.
 
    Take every `rules` line that is a `flow` rule, every script failure that the skill handles as a `branch` row with its `[under: …]` condition, and each file that `[write]` lines make as one `effect` row. A script line, a detail, and a rule about the result get no row. Map each row: `flow` to an `invariant`, the others to a node, a `when`, or an `output`; a row you cannot map gets a ❓. A rule about the result stays in the skill: the node that makes the result names its intent in a few words, except the cases that the Coverage rules of authoring.md name (a checklist copied into the task list, a condition that changes the form of the result): those are prose of their node.
-3. Write the flow file by the writing rules in authoring.md and the inventory. Every node rests on a row or on another skill line with file:line; a node without such evidence is invented, so remove it. Where the skill labels a part (`S3`, `Checkpoint-2`, a rule ID, a mode), give its element `ref=` by the Labels rule of authoring.md. When a flow file exists, update it and keep its names and refs. Set the stamps as in sync step 4.
+3. Write the flow file by the writing rules in authoring.md and the inventory. Every node rests on a row, on another skill line with file:line, or on the user's answer; a node without such evidence is invented, so remove it. Where the skill labels a part (`S3`, `Checkpoint-2`, a rule ID, a mode), give its element `ref=` by the Labels rule of authoring.md. When a flow file exists, update it and keep its names and refs. Set the stamps as in sync step 4.
 4. Run `fmt`, then `validate`, and fix every error and every warning, except a length warning on prose a person wrote on purpose: keep it and name it in the report.
-5. Report in chat: the file path, the inventory, the validator summary, every ❓, the files you did not read, and improvements for the skill as a separate list that stays out of the flow file. Find the improvements with these checks: an early exit without an `end`, a write without a guard step before it, a state that is never cleared, a failure without its own handling, two files that contradict each other, and a question without a fixed place. A defect of the skill is an improvement item, not a `// ?` line: a `// ?` line marks only a place where you cannot tell what the skill does. Then offer [set-up](#set-up) when it applies.
+5. Settle every `// ?` line by the Open places rule, then repeat step 4.
+6. Report in chat: the file path, the inventory, the validator summary, every `// ?` line that is still open, the files you did not read, and improvements for the skill as a separate list that stays out of the flow file. Find the improvements with these checks: an early exit without an `end`, a write without a guard step before it, a state that is never cleared, a failure without its own handling, two files that contradict each other, and a question without a fixed place. A defect of the skill is an improvement item, not a `// ?` line. Then offer [set-up](#set-up) when it applies.
 
-Done when the validator exits 0 with no warning but those step 4 keeps, every inventory row is written in the node it names or has a ❓, every node rests on evidence, the report names every `// ?` line of the flow and no other ❓, and every writing rule in authoring.md (granularity, coverage, what the human does, skipping a gate, rules with exceptions) is applied: each case it names has a node, prose, or a ❓. A ❓ needs no answer: a run with open ❓ lines is done, not partial.
+Done when the validator exits 0 with no warning but those step 4 keeps, every inventory row is written in the node it names, every node rests on evidence, no `// ?` line is left, and every writing rule in authoring.md (granularity, coverage, what the human does, skipping a gate, rules with exceptions) is applied: each case it names has a node or prose.
 
 ## Author
 
 1. Take the user's documents and answers as source material.
-2. Draft or edit the flow by the writing rules. Run `fmt` and `validate --draft` on each draft, then show the change as a [semantic diff](#semantic-diff) with the open `todo` items. Before the user accepts, run `validate` without `--draft`.
+2. Draft or edit the flow by the writing rules. Run `fmt` and `validate --draft` on each draft, then show the change as a [semantic diff](#semantic-diff) with the open `todo` items. Before the user accepts, settle every `// ?` line by the Open places rule and run `validate` without `--draft`.
 3. Offer [set-up](#set-up) when it applies.
 
 When the user rejects the flow, it stays a draft and the mode ends.
 
-Done when the user accepts the flow and the validator exits 0. Bringing the skill in line is sync. For a skill that does not exist yet, leave out `file=` until its script exists; sync then builds the skill from the flow without a check, because every node is ❌ missing in skill.
+Done when the user accepts the flow, no `// ?` line is left, and the validator exits 0. Bringing the skill in line is sync. For a skill that does not exist yet, leave out `file=` until its script exists; sync then builds the skill from the flow without a check, because every node is ❌ missing in skill.
 
 ## Check
 
@@ -115,7 +118,7 @@ Report differences; change no file.
 3. Give every skeleton element one status, testing in this order:
    - ✅ the skill does it, with the same intent as the node's prose; nuance may differ.
    - ❌ it differs, and every file that could hold it was read. Give a type (missing in skill, extra in skill, order, other) and evidence: file, line, and a short quote from instructions or scripts.
-   - ❓ not established: a relevant file was not read, or passages contradict. Say what you read and what you did not find.
+   - ❓ not established: a relevant file was not read, or passages contradict. Say what you read and what you did not find. This ❓ is a verdict of the report, not an open place of the flow: a check with ❓ verdicts is done.
 
    Count these elements: each `context` line; each node, `catch` included; each `when` outcome, a gate's implied `approved` and `revise`, and the implied outcome of a one-`when` decide; each executor (a gate is human), an invariant's `by` included: `by=code` is ✅ only with a script line that fails or blocks on the broken rule, and ❌ without one, whatever the instructions say about the script; each `input`, `output`, or `tools` line; each `file`, `skill`, and `ref`; and the order of each block with two or more nodes. A prose intent that the skill drops or changes is ❌ other on its node. For an element with `ref`, compare it first with the skill text at the label's defining places; a ref that `validate` finds no defining place for is ❌ other: the skill renamed or removed the label.
 4. Search every file you read for behavior that passes the intent test and has no node; each is ❌ extra in skill. A rule about the result that authoring.md leaves in the skill is not a difference. An order difference is ❌ even when the result is fine. The flow's own `// ?` comments are evidence, not differences. When the flow has a `ref`, also look for labels of workflow parts (step IDs, checkpoints, modes) at defining places in the files you read that no `ref` names. Give each one line: the label, file:line, and either "node `<name>` needs `ref`" or "no node", which is also ❌ extra in skill.

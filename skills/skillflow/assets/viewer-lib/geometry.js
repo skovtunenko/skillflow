@@ -1,7 +1,7 @@
 /* SkillFlow layout geometry on plain blocks of boxes, edges and labels: merge, shift, bounds, end placement, edge paths. */
 var sfGeom = (function () {
   'use strict';
-  var GAP_OUT = 40, GAP_X = 28;  // px: from a phase box to an end card outside it, and between columns or lanes
+  var GAP_BOX_TO_END = 40, GAP_BETWEEN_COLUMNS = 28;
   function blank() { return { w: 0, h: 0, ax: 0, nodes: [], groups: [], edges: [], labels: [], joins: [], exit: true }; }
   function merge(out, b, dx, dy) {
     b.nodes.forEach(function (n) { out.nodes.push({ id: n.id, x: n.x + dx, y: n.y + dy, w: n.w, h: n.h, att: n.att ? [n.att[0] + dx, n.att[1] + dy] : null }); });
@@ -10,7 +10,6 @@ var sfGeom = (function () {
     b.labels.forEach(function (l) { out.labels.push({ el: l.el, w: l.w, h: l.h, kind: l.kind, x: l.x + dx, y: l.y + dy }); });
     b.joins.forEach(function (j) { out.joins.push([j[0] + dx, j[1] + dy]); });
   }
-  // shift a block so nothing it draws sits left of x=0 (a loop-back can reach past the block's left edge)
   function normalize(out) {
     var minX = 0, maxX = out.w;
     out.nodes.forEach(function (n) { minX = Math.min(minX, n.x); maxX = Math.max(maxX, n.x + n.w); });
@@ -26,7 +25,7 @@ var sfGeom = (function () {
   function placeEnd(out, self, inc, att, boxW, columns) {
     var x = att[0], ym = self.y + self.h / 2, sides = self.x + self.w / 2 >= boxW / 2 ? [true, false] : [false, true];
     function spot(right, k, y) {
-      var nx = right ? boxW + GAP_OUT + k * (self.w + GAP_X) : -GAP_OUT - self.w - k * (self.w + GAP_X);
+      var nx = right ? boxW + GAP_BOX_TO_END + k * (self.w + GAP_BETWEEN_COLUMNS) : -GAP_BOX_TO_END - self.w - k * (self.w + GAP_BETWEEN_COLUMNS);
       return { nx: nx, ax: right ? nx : nx + self.w, y: y };
     }
     function cardIn(x0, x1, y0, y1) { return out.nodes.some(function (q) { return q !== self && q.x < x1 && q.x + q.w > x0 && q.y < y1 && q.y + q.h > y0; }); }
@@ -52,9 +51,7 @@ var sfGeom = (function () {
         !out.joins.some(function (j) { return j[0] > x0 - 6 && j[0] < x1 + 6 && Math.abs(j[1] - s.y) < 8; });
     }
     function drop(y) { return y === att[1] || (!cardIn(x - 1, x + 1, att[1], y + 8) && !meets(true, x, att[1], y, false)); }
-    // 1. beside the box on the end's own line, crossing nothing
     for (var i = 0; i < 2; i++) if (clear(spot(sides[i], 0, ym), true)) return spot(sides[i], 0, ym);
-    // edges that the arrow's line to the spot crosses at a right angle
     function crossings(s) {
       var x0 = Math.min(x, s.ax), x1 = Math.max(x, s.ax);
       return out.edges.filter(function (e) {
@@ -101,5 +98,5 @@ var sfGeom = (function () {
     var z = p[p.length - 1];
     return d + ' L' + n1(z[0]) + ' ' + n1(z[1]);
   }
-  return { GAP_X: GAP_X, blank: blank, merge: merge, normalize: normalize, placeEnd: placeEnd, bounds: bounds, n1: n1, rounded: rounded };
+  return { GAP_BETWEEN_COLUMNS: GAP_BETWEEN_COLUMNS, blank: blank, merge: merge, normalize: normalize, placeEnd: placeEnd, bounds: bounds, n1: n1, rounded: rounded };
 })();

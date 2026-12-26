@@ -1,7 +1,6 @@
   // Owns the Scenario on screen: the run on the graph, the Scenario panel, the outcome pickers.
   // Writes state.scn, state.scnSeen and state.scnAt.
-  var scnStep = null;  // the open Scenario panel's step move, for N and P in keys.js
-  // a pick that changes the run says so in a toast with Undo, and the edges that join the run flash once
+  var moveScenarioStep = null;
   function pickOutcome(id, o) {
     var before = scenarioRun(), was = withPick();
     if (before.forks[id] && before.forks[id].pick === o) return;
@@ -9,23 +8,21 @@
     var r = scenarioRun();
     toast('Run changed: ' + before.cards + ' → ' + plural(r.cards, 'step') + ', ' + endWord(r), false, ['Undo', function () { state.scn = was; showScn(id); }]);
   }
+  function restartFlash(p) { p.classList.remove('flash'); void p.getBoundingClientRect(); p.classList.add('flash'); }
   function showScn(id) {
     var st = pbody.scrollTop, top = cur().kind === 'scenario', lit = Array.prototype.slice.call(svg.querySelectorAll('.e.on'));
-    // a card panel tells whether the run passes the card: it changes with the run too
     if (top || cur().kind === 'node') { renderPanel(); pbody.scrollTop = st; }
     paint();
     Array.prototype.forEach.call(svg.querySelectorAll('.e.on'), function (p) {
       if (lit.indexOf(p) >= 0) return;
-      p.classList.remove('flash'); void p.getBoundingClientRect(); p.classList.add('flash');  // a removed class and a reflow restart the animation
+      restartFlash(p);
     });
     var r = scenarioRun(); scnLive.textContent = plural(r.cards, 'step') + ', ' + r.asks + ' ' + (r.asks === 1 ? 'asks' : 'ask') + ' you, ' + r.endText;
     if (!top) return;
     pbody.scrollTop = st;
     var b = pbody.querySelector('[data-f="' + id + '"] [aria-checked=true]'); if (b) b.focus({ preventScroll: true });
   }
-  // a copy of the picks, with one more when id is given
   function withPick(id, o) { var p = {}; Object.keys(state.scn).forEach(function (k) { p[k] = state.scn[k]; }); if (id) p[id] = o; return p; }
-  // the run that another outcome gives: '→ <next card> · <change>', the text under each choice
   function outcomeNote(run, f, o) {
     if (o.o === f.pick) return { to: nextOf(run, f.id), what: 'this run' };
     if (o.revise) return { to: '', what: 'redo, then ask again' };
@@ -42,7 +39,6 @@
     }
     return '';
   }
-  // the picks a run needs to pass a card: the outcome of each decision, gate and catch that holds it, outermost first; null when no branch holds it
   function picksTo(id) {
     function walk(list, need) {
       for (var i = 0; i < list.length; i++) {
@@ -116,7 +112,6 @@
   function scenarioPanel() {
     ptitle.textContent = 'Scenario';
     var run = scenarioRun(), prev = state.scnSeen || {}, seen = {};
-    // the summary: a route strip with one segment per step, then one line of facts and a stepper over the steps
     var steps = run.rows.filter(function (x) { return x.t === 'card' || x.t === 'fail'; }), N = steps.length, atIx = 0;
     var strip = el('div', 'rs-strip'); strip.setAttribute('role', 'group'); strip.setAttribute('aria-label', 'Steps of this run');
     var segs = steps.map(function (x, i) {
@@ -130,11 +125,9 @@
     var posEl = el('span', 'rs-pos'); posEl.setAttribute('aria-live', 'polite');
     var stepper = add(el('span', 'rs-step'), tipped(button('icon-btn', glyph('back'), function () { setAt(atIx - 1, true); }, 'Previous step (P)'), 'Previous step (P)'), posEl,
       tipped(button('icon-btn', glyph('right'), function () { setAt(atIx + 1, true); }, 'Next step (N)'), 'Next step (N)'));
-    // always in place, so the strip keeps its width when the first pick changes the run; off while the answers are the defaults
     var reset = button('btn ghost screset', 'Reset answers', function () { state.scn = {}; renderPanel(true); paint(); }, 'Go back to the default answers');
     reset.disabled = !Object.keys(state.scn).length;
     var sum = add(el('div', 'scsum'), add(el('div', 'rs-top'), N ? strip : null, Object.keys(run.forks).length ? reset : null), add(el('div', 'rs-line'), facts, N ? stepper : null));
-    // the run in groups, one per Route stop and numbered as on the Route; a flow of one stop stays one list
     var grouped = stations.length > 1, groups = [];
     run.rows.forEach(function (x) {
       var last = groups[groups.length - 1], i = x.n && stationOf[x.n.id] != null ? stationOf[x.n.id] : last ? last.i : 0;
@@ -144,13 +137,11 @@
       if (x.t === 'repeat' || (x.t === 'card' && (x.n.kind === 'gate' || x.n.by === 'human'))) last.asks++;
     });
     var list = el('div', 'scgs' + (grouped ? ' grouped' : ''));
-    // stepLis: the rows of the steps, in the order of segs; rowIx: for each row of rowLis, the step it is or follows
-    var stepLis = [], rowLis = [], rowIx = [];
+    var stepRows = [], allRows = [], stepOfRow = [];
     groups.forEach(function (gr) {
       var ol = el('ol', 'scl'), st = stations[gr.i];
       gr.rows.forEach(function (x) { var li = rowEl(x); if (li) ol.appendChild(li); });
       if (!grouped) { list.appendChild(ol); return; }
-      // the rows under the header show the steps and who acts; the header names the stop only
       var head = tipped(button('scg-h', [el('span', 'rdot', String(gr.i + 1)), el('span', 'scg-n', st.name)],
         function () { frameStation(gr.i, false); }), 'Show this stop in the graph');
       list.appendChild(add(el('section', 'scg' + (gr.asks ? ' ask-you' : '')), add(el('h3', 'scg-t'), head), ol));
@@ -181,37 +172,35 @@
           button('sc-go', [el('span', 'sc-n', String(x.num)), main], function () { mark(li); reveal(n.id); },
             x.num + '. ' + (fail ? 'Catch of ' + title(byId[n.step]) : title(n)) + '. Show in the graph'));
         if (x.fork) li.appendChild(forkControl(x.fork, n, run));
-        stepLis.push(li);
+        stepRows.push(li);
       }
-      rowLis.push(li); rowIx.push(Math.max(0, stepLis.length - 1));
+      allRows.push(li); stepOfRow.push(Math.max(0, stepRows.length - 1));
       if (isNew) li.classList.add('new');
       li.dataset.at = x.t + id;
       return li;
     }
     state.scnSeen = seen;
-    // the current row: .at, its full prose, its segment and the stepper; an end or repeat row counts as the step before it
     function mark(li) {
       state.scnAt = li.dataset.at; Array.prototype.forEach.call(list.querySelectorAll('.at'), function (o) { o.classList.remove('at'); }); li.classList.add('at');
-      atIx = rowIx[rowLis.indexOf(li)];
+      atIx = stepOfRow[allRows.indexOf(li)];
       segs.forEach(function (s, i) { if (i === atIx) s.setAttribute('aria-current', 'step'); else s.removeAttribute('aria-current'); });
+      // a long run scrolls; the frame waits until the summary is in the page
+      window.requestAnimationFrame(function () { if (segs[atIx]) strip.scrollLeft = segs[atIx].offsetLeft - strip.clientWidth / 2; });
       posEl.textContent = (atIx + 1) + ' / ' + N;
     }
-    // the stepper, a segment, N and P: the row turns current and scrolls clear of the summary; the graph centers on its card
     function setAt(i, center) {
-      if (!N) return;  // a flow that only ends has no step to move to
-      var li = stepLis[Math.max(0, Math.min(N - 1, i))]; mark(li);
+      if (!N) return;
+      var li = stepRows[Math.max(0, Math.min(N - 1, i))]; mark(li);
       if (!center) return;
-      var p = pos[visibleId(steps[atIx].n.id)]; if (p) centerOn(p.x + p.w / 2, p.y + p.h / 2, true);
+      var p = pos[visibleId(steps[atIx].n.id)]; if (p) centerCard(p);
       var r = li.getBoundingClientRect(), top = sum.getBoundingClientRect().bottom, bottom = pbody.getBoundingClientRect().bottom;
       if (r.top < top) pbody.scrollTop -= top - r.top + 8; else if (r.bottom > bottom) pbody.scrollTop += r.bottom - bottom + 8;
     }
-    scnStep = function (d) { setAt(atIx + d, true); };
-    var atLi = rowLis.filter(function (li) { return li.dataset.at === state.scnAt; })[0] || stepLis[0]; if (atLi) mark(atLi);
+    moveScenarioStep = function (d) { setAt(atIx + d, true); };
+    var atLi = allRows.filter(function (li) { return li.dataset.at === state.scnAt; })[0] || stepRows[0]; if (atLi) mark(atLi);
     return [sum, list];
   }
-  function revealEnd() { var p = pos.__end; if (p) centerOn(p.x + p.w / 2, p.y + p.h / 2, true); }
-  // one radio group per branch point: arrows move the choice, as in any radio group.
-  // A decision or a gate says above its choices that a pick changes the run; each choice says where it leads and what it changes
+  function revealEnd() { var p = pos.__end; if (p) centerCard(p); }
   function forkControl(f, n, run) {
     var wrap = el('div', 'sc-fork' + (n.kind === 'step' ? ' quiet' : '')); wrap.dataset.f = f.id;
     var seg = el('div', 'seg'); seg.setAttribute('role', 'radiogroup');
