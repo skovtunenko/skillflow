@@ -10,7 +10,6 @@ import {tmpDir} from "./tmp.mjs";
 
 const SCRIPT = path.join(import.meta.dirname, "..", "vendor-vim.mjs");
 const VIM = fs.readFileSync(path.join(SKILL, "scripts/_vendor/codemirror-vim-core/vim.js"), "utf8");
-/** vendor-vim.mjs --contract on vim.js with `extra` at its end. */
 function contract(extra) {
   const file = path.join(tmpDir("vim-contract-"), "vim.js");
   fs.writeFileSync(file, VIM + extra);
@@ -33,10 +32,9 @@ test("vim contract: a new name that vim.js reads without a test fails and is nam
   assert.equal(early.status, 0, early.stderr);
 });
 
-test("vim contract: a test in another function, a test in a comment, an inherited name, and an unknown command do not pass", () => {
+test("vim contract: a test in another function, in a comment, or of a branch that does not hold the read, an inherited name, and an unknown command do not pass", () => {
   for (const [extra, name] of [["\nfunction p(cm) { if (cm.zzz) {} }\nfunction q(cm) { return cm.zzz(); }\n", "cm.zzz"],
     ["\n// if (cm.yyy) is fine\nfunction q(cm) { return cm.yyy(); }\n", "cm.yyy"], ["\nfunction q(cm) { return cm.toString(); }\n", "cm.toString"],
-    // a read after the branch of a positive test, after a negative test that does not leave, and in the other branch of `?`
     ["\nfunction q(cm) { if (cm.xxx) {} return cm.xxx(); }\n", "cm.xxx"], ["\nfunction q(cm) { if (!cm.www) { log(); } return cm.www(); }\n", "cm.www"],
     ["\nfunction q(cm) { if (cm.vvv) go(); cm.vvv(); }\n", "cm.vvv"], ["\nfunction q(cm) { return cm.uuu ? 1 : cm.uuu(); }\n", "cm.uuu"]]) {
     const run = contract(extra);

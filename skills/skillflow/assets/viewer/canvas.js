@@ -1,7 +1,6 @@
   // Owns the drawing (els, pos, groupEls, labelEls, edges, minimap), zoom and scroll position, and print.
   // Writes state.W, state.H, state.scale, state.offX and state.override.
   var els = {}, pos = {}, groupEls = {}, labelEls = [];
-  // ---------- drawing ----------
   function relayout() {
     var keep = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.id : null;
     var all = layoutInto(M.flow, '__start', true);
@@ -11,19 +10,18 @@
     paint();
     if (keep) focusLater(keep);
   }
-  // lays out one flow into the current canvas/svg/els/pos globals; the Help example swaps them in drawExample
+  function boxHolds(o, g) { return o !== g && o.x <= g.x && o.y <= g.y && o.x + o.w >= g.x + g.w && o.y + o.h >= g.y + g.h; }
   function layoutInto(flow, startId, interactive) {
     canvas.textContent = ''; els = {}; groupEls = {}; pos = {}; labelEls = [];
-    canvas.dataset.lod = 'full';  // cards are measured with their prose; applyZoom sets the main canvas level after layout
-    var inputs = interactive ? M.context.inputs.map(function (x) { return x.name; }).filter(Boolean) : [];
-    var blocks = [leaf({ id: startId, kind: 'start', inputs: inputs }, inputs.length ? NODE_W : 96, false)].concat(flow.map(function (n) { return layoutNode(n); }));
+    canvas.dataset.lod = 'full';
+    var inputs = interactive ? M.context.inputs : [];
+    var blocks = [leaf({ id: startId, kind: 'start', inputs: inputs }, inputs.length ? NODE_W : PIN_W, false)].concat(flow.map(function (n) { return layoutNode(n); }));
     if (blocks[blocks.length - 1].exit) {
-      var outputs = interactive ? M.context.outputs.filter(function (o) { return o.name && M.data[o.name]; }).map(function (o) { return o.name; }) : [];
-      blocks.push(leaf({ id: startId.replace('start', 'end'), kind: 'done', outputs: outputs }, outputs.length ? NODE_W : 132, true));
+      var outputs = interactive ? M.context.outputs : [];
+      blocks.push(leaf({ id: startId.replace('start', 'end'), kind: 'done', outputs: outputs }, outputs.length ? NODE_W : PIN_W, true));
     }
     var root = series(blocks);
     var raw = blank(); merge(raw, root, 0, 0);
-    // canvas bounds come from every drawn shape, so nothing can fall outside the canvas
     var b = bounds(raw), all = blank();
     merge(all, raw, MARGIN - b[0], MARGIN - b[1]);
     var W = b[2] - b[0] + 2 * MARGIN, H = b[3] - b[1] + 2 * MARGIN;
@@ -35,24 +33,24 @@
     all.groups.forEach(function (g) {
       var n = byId[g.id], box = el('div', 'group');
       box.style.cssText = 'left:' + g.x + 'px;top:' + g.y + 'px;width:' + g.w + 'px;height:' + g.h + 'px'
-        + ';--depth:' + all.groups.filter(function (o) { return o !== g && o.x <= g.x && o.y <= g.y && o.x + o.w >= g.x + g.w && o.y + o.h >= g.y + g.h; }).length;
-      var t = interactive ? button('gtoggle', [glyph('down'), el('span', 'gtag', 'phase'), el('span', 'gname', n.name)], function () {
+        + ';--depth:' + all.groups.filter(function (o) { return boxHolds(o, g); }).length;
+      var t = interactive ? button('gtoggle', phaseTitle(n, true), function () {
         state.override[n.id] = true; relayout(); focusLater(n.id);
-      }, 'Collapse phase ' + n.name) : add(el('span', 'gtoggle'), el('span', 'gtag', 'phase'), el('span', 'gname', n.name));
+      }, 'Collapse phase ' + n.name) : add.apply(null, [el('span', 'gtoggle')].concat(phaseTitle(n, false)));
       if (interactive) t.setAttribute('aria-expanded', 'true');
-      var info = interactive ? button('ginfo', 'details', function () { go({ kind: 'node', id: n.id }); }, 'Details of phase ' + n.name) : null;
-      var gh = add(el('div', 'ghead'), t, info);  // an open phase shows its cards; counts stay on the folded card and the far-zoom tile
-      // a wide phase keeps its title near the flow's spine instead of far left
-      gh.style.paddingLeft = Math.max(4, Math.min(g.ax - 160, g.w - g.hw - 12)) + 'px';
+      var info = interactive ? button('ginfo', 'Details', function () { go({ kind: 'node', id: n.id }); }, 'Details of phase ' + n.name) : null;
+      var gh = add(el('div', 'ghead'), t, info);
+      // a wide phase keeps its title over its note, near the flow's spine, instead of far left; 6 is the button's own padding
+      gh.style.paddingLeft = Math.max(4, Math.min(noteLeft(g.w, g.ax) - 6, g.w - g.hw - 12)) + 'px';
       add(box, gh, g.description);
       groupEls[g.id] = box; canvas.appendChild(box);
     });
     canvas.appendChild(svg);
     all.labels.forEach(function (l) { l.el.style.left = l.x + 'px'; l.el.style.top = l.y + 'px'; canvas.appendChild(l.el); labelEls.push(l); });
-    // far zoom: an opaque tile over each open phase, above its edges, shows only the phase name and counts
     all.groups.forEach(function (g) {
       var n = byId[g.id], c = countIn(n.children), tile = el('div', 'gtile');
-      if (all.groups.some(function (o) { return o !== g && o.x <= g.x && o.y <= g.y && o.x + o.w >= g.x + g.w && o.y + o.h >= g.y + g.h; })) return;  // a nested phase is inside its parent's tile
+      var insideItsParentsTile = all.groups.some(function (o) { return boxHolds(o, g); });
+      if (insideItsParentsTile) return;
       tile.setAttribute('aria-hidden', 'true');
       tile.style.cssText = 'left:' + g.x + 'px;top:' + g.y + 'px;width:' + g.w + 'px;height:' + g.h + 'px';
       add(tile, add(el('div', 'gt-in'), el('b', null, n.name), el('span', null, [plural(c.step, 'step'), c.decide ? plural(c.decide, 'decision') : ''].filter(Boolean).join(' · '))));
@@ -85,7 +83,6 @@
       if (e.after) path.setAttribute('data-after', e.after);
       svg.appendChild(path);
       if (e.arrow) {
-        // arrowhead along the last segment: tip at the target, base 7px back
         var bx = t[0] - ux * 7, by = t[1] - uy * 7;
         var ah = svgEl('path', { d: 'M' + n1(bx - uy * 4.5) + ' ' + n1(by + ux * 4.5) + ' L' + n1(t[0]) + ' ' + n1(t[1]) + ' L' + n1(bx + uy * 4.5) + ' ' + n1(by - ux * 4.5) + ' z', 'class': 'ah ' + e.kind });
         ['data-to', 'data-c', 'data-after'].forEach(function (a) { if (path.hasAttribute(a)) ah.setAttribute(a, path.getAttribute(a)); });
@@ -95,7 +92,6 @@
     all.joins.forEach(function (j) { svg.appendChild(svgEl('circle', { cx: j[0], cy: j[1], r: 4, 'class': 'join' })); });
   }
 
-  // ---------- minimap ----------
   var miniView, miniScale = 1;
   function drawMini(all) {
     // the minimap is 176 px wide; a tall flow is capped at 140 px high and gets narrower, but not under 40 px, so the map stays visible
@@ -116,7 +112,7 @@
     shadeL.classList.toggle('on', viewport.scrollLeft > 2);
     shadeR.classList.toggle('on', viewport.scrollLeft < maxL - 2);
     if (!miniView) return;
-    var x = (viewport.scrollLeft - state.offX) / state.scale, y = (viewport.scrollTop - TOP) / state.scale;
+    var x = (viewport.scrollLeft - state.offX) / state.scale, y = (viewport.scrollTop - TOOLBAR_ROOM) / state.scale;
     miniView.setAttribute('x', Math.max(0, x)); miniView.setAttribute('y', Math.max(0, y));
     miniView.setAttribute('width', Math.min(state.W, viewport.clientWidth / state.scale));
     miniView.setAttribute('height', Math.min(state.H, viewport.clientHeight / state.scale));
@@ -127,43 +123,49 @@
   mini.addEventListener('pointermove', function (e) { if (miniDrag) miniJump(e); });
   mini.addEventListener('pointerup', function () { miniDrag = false; });
 
-  // ---------- zoom and pan ----------
   function clampScale(v) { return Math.min(MAX_SCALE, Math.max(MIN_SCALE, v)); }
   function applyZoom() {
     if (!viewport.clientWidth) return;
     var s = state.scale, vw = viewport.clientWidth, vh = viewport.clientHeight;
     state.offX = Math.max(0, (vw - state.W * s) / 2);
     sizer.style.width = Math.max(state.W * s, vw - 1) + 'px';
-    sizer.style.height = Math.max(state.H * s + TOP + bottomPad(), vh - 1) + 'px';
-    canvas.style.transform = 'translate(' + state.offX + 'px,' + TOP + 'px) scale(' + s + ')';
+    sizer.style.height = Math.max(state.H * s + TOOLBAR_ROOM + bottomPad(), vh - 1) + 'px';
+    canvas.style.transform = 'translate(' + state.offX + 'px,' + TOOLBAR_ROOM + 'px) scale(' + s + ')';
     // semantic zoom: below READABLE a card shows only its name, below LOD_PHASE an open phase shows only its tile;
     // --k scales the text back up so it stays about 11px on screen
     canvas.dataset.lod = s >= READABLE ? 'full' : s >= LOD_PHASE ? 'name' : 'phase';
-    // 13: the card name size in canvas px at the default 16 px root font; the 3.4 cap is reached near a scale of 0.25, below it the text shrinks with the canvas instead of growing past its box
-    canvas.style.setProperty('--k', String(Math.min(3.4, Math.max(1, 11 / (13 * s)))));
+    // 14: the card name size in canvas px at the default 16 px root font; the 3.4 cap is reached near a scale of 0.25, below it the text shrinks with the canvas instead of growing past its box
+    canvas.style.setProperty('--k', String(Math.min(3.4, Math.max(1, 11 / (14 * s)))));
+    // the lines of scaled text (1.2 of the card name size) that fit a phase's note; 26 is the note's and the sheet's own padding
+    var line = 1.2 * 0.875 * parseFloat(getComputedStyle(document.documentElement).fontSize) * canvas.style.getPropertyValue('--k');
+    canvas.querySelectorAll('.gnote').forEach(function (note) {
+      note.style.setProperty('--lines', String(Math.max(1, Math.floor((parseFloat(note.style.height) - 26) / line))));
+    });
     zoomv.textContent = Math.round(s * 100) + '%';
     updateMini(); queueSpy();
   }
   function zoomAt(next, px, py) {
     next = clampScale(next);
-    var cx = (viewport.scrollLeft + px - state.offX) / state.scale, cy = (viewport.scrollTop + py - TOP) / state.scale;
+    var cx = (viewport.scrollLeft + px - state.offX) / state.scale, cy = (viewport.scrollTop + py - TOOLBAR_ROOM) / state.scale;
     state.scale = next; applyZoom();
-    viewport.scrollLeft = cx * next + state.offX - px; viewport.scrollTop = cy * next + TOP - py;
+    viewport.scrollLeft = cx * next + state.offX - px; viewport.scrollTop = cy * next + TOOLBAR_ROOM - py;
     updateMini();
   }
   function zoomCenter(next) { zoomAt(next, viewport.clientWidth / 2, viewport.clientHeight / 2); }
   function fit() {
-    state.scale = clampScale(Math.min(viewport.clientWidth / state.W, (viewport.clientHeight - TOP - bottomPad()) / state.H, 1));
+    state.scale = clampScale(Math.min(viewport.clientWidth / state.W, (viewport.clientHeight - TOOLBAR_ROOM - bottomPad()) / state.H, 1));
     applyZoom(); viewport.scrollLeft = 0; viewport.scrollTop = 0;
   }
   var calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   function glide() { return calm.matches ? 'auto' : 'smooth'; }
   function centerOn(x, y, smooth, yFrac) {
-    // the default yFrac 0.35 puts the target at the height where the scroll spy in navigation.js reads the current stop
-    var left = x * state.scale + state.offX - viewport.clientWidth / 2, top = y * state.scale + TOP - viewport.clientHeight * (yFrac == null ? 0.35 : yFrac);
+    var left = x * state.scale + state.offX - viewport.clientWidth / 2, top = y * state.scale + TOOLBAR_ROOM - viewport.clientHeight * (yFrac == null ? CURRENT_STOP_HEIGHT : yFrac);
     viewport.scrollTo({ left: left, top: top, behavior: smooth ? glide() : 'auto' });
   }
-  // first view: fit the width when that stays readable, else readable zoom centered on the start card
+  function centerCard(p) {
+    var heightThatKeepsItsTopInView = (p.h * state.scale / 2 + 8) / viewport.clientHeight;
+    centerOn(p.x + p.w / 2, p.y + p.h / 2, true, Math.max(CURRENT_STOP_HEIGHT, Math.min(0.5, heightThatKeepsItsTopInView)));
+  }
   function initialView() {
     var fitW = (viewport.clientWidth - 16) / state.W;
     state.scale = clampScale(Math.min(1, Math.max(fitW, READABLE)));
@@ -173,13 +175,12 @@
     if (s) viewport.scrollLeft = (s.x + s.w / 2) * state.scale + state.offX - viewport.clientWidth / 2;
     updateMini();
   }
-  // ---------- print and PDF: the whole graph on one page, light, at the collapse level and highlight on screen ----------
   // shortcut: one page relies on the CSS @page size, which Chrome honours; a browser that ignores it splits or clips a large graph
   var PRINT_MAX = 18000, printCss = el('style');  // a PDF page is at most 200 inches (19200 CSS px) on a side
   document.head.appendChild(printCss); pageParts.push(printCss);
   var printKeep = null;
   listen(window, 'beforeprint', function () {
-    if (document.getElementById('v-graph').hidden || !state.W) return;  // the graph prints also when the Source view is beside it
+    if (document.getElementById('v-graph').hidden || !state.W) return;
     var k = Math.min(1, PRINT_MAX / Math.max(state.W, state.H)), w = Math.ceil(state.W * k), h = Math.ceil(state.H * k);
     printKeep = [viewport.scrollLeft, viewport.scrollTop];
     // the header above the graph takes at most about 100px; the 24px margins come on top

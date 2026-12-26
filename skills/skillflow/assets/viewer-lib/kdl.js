@@ -8,7 +8,6 @@ var sfKdl = (function () {
       var c = src.charAt(i), j, m;
       if (c === '\n') { push('\n'); i++; start = true; prev = null; continue; }
       if (/[ \t\r﻿]/.test(c)) { j = i; while (j < n && /[ \t\r﻿]/.test(src.charAt(j))) j++; push(src.slice(i, j)); i = j; continue; }
-      // a `// ?` is an unclear place only on a line of its own, as validate counts it; after a node it is a plain comment
       if (src.startsWith('//', i)) { j = src.indexOf('\n', i); if (j < 0) j = n; var t = src.slice(i, j); push(t, /^\/\/\s*[?❓]/.test(t) && /^[ \t\r﻿]*$/.test(src.slice(src.lastIndexOf('\n', i - 1) + 1, i)) ? 'tk-ask' : 'tk-com'); i = j; continue; }
       // shortcut: block comments do not nest here; KDL allows nesting, rare in flow files
       if (src.startsWith('/*', i)) { j = src.indexOf('*/', i + 2); j = j < 0 ? n : j + 2; push(src.slice(i, j), 'tk-com'); i = j; continue; }
@@ -29,7 +28,7 @@ var sfKdl = (function () {
       var word = src.slice(i, j), cls;
       if (src.charAt(j) === '=') cls = 'tk-key';
       else if (start) cls = 'tk-node';
-      else if (out.length && out[out.length - 1].text === '=') cls = 'tk-val';
+      else if (out.length && out[out.length - 1].text === '=') cls = 'tk-val' + (out.length > 1 && out[out.length - 2].text === 'by' && /^(llm|code|human)$/.test(word) ? ' tk-' + word : '');
       else if (word.charAt(0) === '#') cls = 'tk-kw';
       else if (/^[+-]?\d/.test(word)) cls = 'tk-num';
       else cls = 'tk-arg';

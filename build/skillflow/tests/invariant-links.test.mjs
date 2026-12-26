@@ -8,8 +8,7 @@ import {skillUrl} from "./skill-path.mjs";
 const {buildModel} = await import(skillUrl("scripts/render.mjs"));
 const {load} = await import(skillUrl("scripts/validate.mjs"));
 
-/** The first invariant of the model for `body`. */
-function rule(body) {
+function firstInvariant(body) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "skillflow-links-"));
   try {
     fs.writeFileSync(path.join(tmp, "flow.kdl"), body);
@@ -37,20 +36,20 @@ decide publish "Publish?" by=llm {
 `;
 
 test("a shared outcome word links no decide when the rule names none", () => {
-  const found = rule(TWO_DECIDES("skip only when the diff is empty"));
+  const found = firstInvariant(TWO_DECIDES("skip only when the diff is empty"));
   assert.deepEqual(found.nodes, {});
   assert.deepEqual(found.words, []);
 });
 
 test("a shared outcome word links only the decide that the rule names", () => {
-  const found = rule(TWO_DECIDES("skip the review only when the diff is empty"));
-  // n1 review and n3 its step tell; publish (n5) and its step log (n7) stay unlinked
-  assert.deepEqual(found.nodes, {n1: "uses", n3: "uses"});
+  const found = firstInvariant(TWO_DECIDES("skip the review only when the diff is empty"));
+  const [review, stepOfReview] = ["n1", "n3"];
+  assert.deepEqual(found.nodes, {[review]: "uses", [stepOfReview]: "uses"});
   assert.deepEqual(found.words, ["review", "skip"]);
 });
 
 test("an outcome word of one decide links that decide and its branch", () => {
-  const found = rule(`skillflow 1.0
+  const found = firstInvariant(`skillflow 1.0
 context {
     invariant "abort before any write"
 }
@@ -66,7 +65,7 @@ decide check "Ready?" by=llm {
 });
 
 test("gate outcomes follow the same rule", () => {
-  const found = rule(`skillflow 1.0
+  const found = firstInvariant(`skillflow 1.0
 context {
     invariant "a rejected draft is never sent"
 }
@@ -86,18 +85,18 @@ gate final "Ship it?" {
 });
 
 test("a rule links a node named in the target skill's language", () => {
-  const found = rule('skillflow 1.0\ncontext {\n    invariant "согласовать перед публикацией"\n}\nstep согласовать by=human\n');
+  const found = firstInvariant('skillflow 1.0\ncontext {\n    invariant "согласовать перед публикацией"\n}\nstep согласовать by=human\n');
   assert.ok(found.words.includes("согласовать"), JSON.stringify(found));
   assert.equal(Object.keys(found.nodes).length, 1);
 });
 
 test("the model carries who keeps an invariant", () => {
-  assert.equal(rule('skillflow 1.0\ncontext {\n    invariant by=code "x"\n}\nstep a by=llm\n').by, "code");
-  assert.equal("by" in rule('skillflow 1.0\ncontext {\n    invariant "x"\n}\nstep a by=llm\n'), false);
+  assert.equal(firstInvariant('skillflow 1.0\ncontext {\n    invariant by=code "x"\n}\nstep a by=llm\n').by, "code");
+  assert.equal("by" in firstInvariant('skillflow 1.0\ncontext {\n    invariant "x"\n}\nstep a by=llm\n'), false);
 });
 
 test("a short node or tool name links when the rule names it", () => {
-  const found = rule(`skillflow 1.0
+  const found = firstInvariant(`skillflow 1.0
 context {
     invariant "qa runs gh only on the draft"
 }

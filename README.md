@@ -89,7 +89,8 @@ Node.js 22 or later; its scripts use no packages and no network.
 # skills CLI (skills.sh): installs into the current project
 npx skills add skovtunenko/skillflow
 
-# kasetto: --project, because its default scope is global
+# kasetto: kasetto.yaml names your agent, claude-code or codex; --project, because the default scope is global
+test -f kasetto.yaml || echo "agent: claude-code" > kasetto.yaml
 kst add https://github.com/skovtunenko/skillflow --skill skillflow --project
 
 # Claude Code plugin: this repository is its own marketplace
@@ -160,7 +161,9 @@ site/               website sources and the examples it shows
 .agents/plugins/    plugin marketplace for Codex
 ```
 
-This repository receives releases from a private source repository.
+This repository receives releases from a private source repository, and each
+release replaces every file. Send a change as an issue or a pull request, and
+the maintainer applies it in the source.
 A release has a calendar version, `vYYYY.MM.DD.N`, equal to the version of
 the skill.
 

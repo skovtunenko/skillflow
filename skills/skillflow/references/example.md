@@ -98,5 +98,5 @@ phase write ref="S2" {
 - The three `catch`: in `collect-changes` it ends the flow; in `publish` it reports the error in a step of its own and then ends the flow; in `announce` it is one line of prose, and the flow continues.
 - The revision loop lives in the prose of `draft`, because loops are prose only.
 - `gate approved` is a human approval checkpoint. Its outcomes `approved` (the flow continues) and `revise` (the draft is redone and the gate asks again) are implied and never written. `when rejected` adds an outcome that ends the flow.
-- Comments: `// ?` marks a place where the skill text is unclear, `//` is a note for the reader of the file, `/* … */` sits inside a line, and `/-` comments out the whole node `tweet`.
+- Comments: `// ?` marks a place where the skill text is unclear (it is here to show the form: a finished flow has none), `//` is a note for the reader of the file, `/* … */` sits inside a line, and `/-` comments out the whole node `tweet`.
 - Strings: `"…"`, a multi-line `"""` string with a list and bold text in `draft`, and a raw string `#"…"#` that holds quotes in `announce`.

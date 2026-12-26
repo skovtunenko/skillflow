@@ -2,7 +2,7 @@
 // A history is {edits, at}. `edits` is a list of {text, ok, time, open}; `at` is the index of the edit now shown, -1 for none.
 // `open` marks an edit that the next typed text may join: a run of typing with short pauses is one edit, not one edit for each key.
 
-export const LIMIT = 400; // edits kept; the oldest go first
+export const LIMIT = 400;
 export const PAUSE = 1000; // ms without a key that end a run of typing
 
 export const noEdits = () => ({edits: [], at: -1});
@@ -30,8 +30,6 @@ export function record({edits, at}, text, ok, time, how = "set") {
   return {history: {edits: next, at: next.length - 1}, replaced: edits.length - at - 1};
 }
 
-/** The history with the edit at `index` shown, or null when it has no such edit. No edit stays open: a text typed there is a new edit. */
 export const goTo = ({edits}, index) => (edits[index] ? {edits: edits.map(closed), at: index} : null);
 
-/** The history with its last edit shown: a text from outside the editor then goes after it and replaces none. */
 export const atLast = ({edits}) => ({edits, at: edits.length - 1});

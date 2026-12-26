@@ -10,8 +10,8 @@
   viewport.addEventListener('keydown', function (e) {
     if (e.target.closest('button')) return;
     // zoom step 1.2 per press: four presses about double the scale, about 13 go from MIN_SCALE to MAX_SCALE; the zoom buttons in shell.js use the same step
-    if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomCenter(state.scale * 1.2); }
-    else if (e.key === '-') { e.preventDefault(); zoomCenter(state.scale / 1.2); }
+    if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomCenter(state.scale * ZOOM_STEP); }
+    else if (e.key === '-') { e.preventDefault(); zoomCenter(state.scale / ZOOM_STEP); }
     else if (e.key === '0') { e.preventDefault(); fit(); }
   });
   // pinch with two fingers zooms the canvas around the point between them; one finger still scrolls natively,
@@ -47,8 +47,6 @@
   ['pointerup', 'pointercancel'].forEach(function (t) { viewport.addEventListener(t, function () { drag = null; viewport.classList.remove('drag'); }); });
   // the click that ends a pan opens no card
   viewport.addEventListener('click', function (e) { if (dragged) { dragged = false; e.stopPropagation(); } }, true);
-  // canvas-editor keys: arrows move the canvas (Shift: most of a screen), Home returns to the start.
-  // Space held pans with a drag, over cards too; a Space press without a drag still activates the focused card or button on release.
   var spaceHeld = false, spacePanned = false, spaceTarget = null, pointerIn = false;
   viewport.addEventListener('pointerenter', function () { pointerIn = true; });
   viewport.addEventListener('pointerleave', function () { pointerIn = false; });
@@ -68,7 +66,8 @@
     if (dx || dy) {
       e.preventDefault(); state.moved = true;
       // an arrow moves 64 px, a small step that keeps the reader's place; Shift moves 80 % of the view, so a strip of the last view stays in sight
-      viewport.scrollBy({ left: dx * (e.shiftKey ? viewport.clientWidth * 0.8 : 64), top: dy * (e.shiftKey ? viewport.clientHeight * 0.8 : 64) });
+      var SMALL_STEP = 64;
+      viewport.scrollBy({ left: dx * (e.shiftKey ? viewport.clientWidth * PAGE_WITH_OVERLAP : SMALL_STEP), top: dy * (e.shiftKey ? viewport.clientHeight * PAGE_WITH_OVERLAP : SMALL_STEP) });
     } else if (e.key === 'Home') {
       e.preventDefault(); state.moved = true;
       var s = pos.__start;
@@ -85,7 +84,6 @@
     if (t.classList.contains('node')) activate(t.dataset.id, true); else t.click();
   });
   listen(window, 'blur', releaseSpace);
-  // until the reader moves or zooms, a resize recomputes the first view
   ['wheel', 'pointerdown', 'keydown'].forEach(function (t) { stage.addEventListener(t, function () { state.moved = true; }, { passive: true }); });
   // printing resizes the viewport too: the print scale stays until afterprint
   if (window.ResizeObserver) sized(function () { if (printKeep) return; if (state.moved || !pos.__start) applyZoom(); else initialView(); }).observe(viewport);

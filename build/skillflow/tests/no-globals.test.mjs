@@ -10,7 +10,6 @@ const read = (relative) => fs.readFileSync(path.join(SKILL, relative), "utf8");
 const scripts = fs.readdirSync(path.join(SKILL, "scripts")).filter((name) => name.endsWith(".mjs"));
 
 test("no script declares a module-level let or var", () => {
-  // top-level `const` is allowed for constants; anything reassigned at module level is state
   for (const name of scripts) assert.deepEqual(read(`scripts/${name}`).split("\n").flatMap((line, index) => (/^(let|var)\s/.test(line) ? [`${name}:${index + 1}`] : [])), [], name);
 });
 

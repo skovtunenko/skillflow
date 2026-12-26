@@ -1,6 +1,5 @@
-// Tests for skills/productivity/skillflow/scripts (node:test).
+// Tests for the scripts/ of the skill (node:test).
 import assert from "node:assert/strict";
-import {createHash} from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -19,7 +18,6 @@ const dedent = (text) => {
   return text.split("\n").map((l) => l.slice(Math.min(n, l.length - l.trimStart().length))).join("\n");
 };
 
-/** Run main(argv) with console output captured: {code, out, err}. */
 function cli(argv) {
   const out = [], err = [];
   const {log, error} = console;
@@ -110,7 +108,6 @@ describe("CheckTest", () => {
     for (const key of new Set(Object.values(PROPS).flat())) has(new RegExp(`\\s${key}=`), `property ${key}`);
     for (const who of EXECUTORS) for (const node of ["step", "invariant"]) has(new RegExp(`^\\s*${node}\\b.*\\sby=${who}\\b`, "m"), `${node} by=${who}`);
     for (const kind of TOOL_KINDS) has(new RegExp(`^\\s*tools\\b.*\\(${kind}\\)`, "m"), `tool kind ${kind}`);
-    // the forms of a string and of a comment, and each form of `when` and `catch`
     for (const [pattern, what] of [[/"""\n/, 'multi-line string'], [/#"/, "raw string"], [/^\s*\/\/ \?/m, "// ? line"], [/^\s*\/\/ [^?]/m, "// comment"], [/\/\*/, "/* */ comment"], [/^\s*\/-/m, "/- node"],
       [/^\s*when \S+ "/m, "when with prose"], [/^\s*when \S+ \{/m, "when with a block"], [/^\s*catch "/m, "catch with prose"], [/^\s*catch \{/m, "catch with a block"],
       [/^\s*output "/m, "flow output without a name"], [/^context "/m, "context with a purpose"]]) has(pattern, what);
@@ -178,7 +175,6 @@ describe("CheckTest", () => {
     write(flow, 'skillflow 1.0 skill="../../skill"\nstep x by=code file="scripts/collect.sh"\n');
     assert.equal(cli(["validate", flow]).code, 0);
     assert.equal(cli(["render", flow, "-o", path.join(tmp, "page.html")]).code, 0);
-    // --skill wins: the other skill has no collect.sh
     assert.match(cli(["validate", flow, "--skill", other]).out, /error: file `scripts\/collect\.sh` does not exist in /);
     write(flow, 'skillflow 1.0 skill="../nope"\nstep x by=llm\n');
     const bad = cli(["validate", flow]);
@@ -201,14 +197,15 @@ describe("CheckTest", () => {
     const {report, stats} = runCheck("step x by=llm optional=true\n");
     assert.equal(stats, null);
     const [line, , hint] = report.errors[0];
-    assert.equal(line, "2:28"); // new parser reports the end of the keyword
+    const END_OF_THE_KEYWORD = "2:28";
+    assert.equal(line, END_OF_THE_KEYWORD);
     assert.ok(hint.includes("#true"));
   });
 
   test("errors carry lines", () => {
     const cases = [
       ["step x by=llm {\n    input ghost 5\n}\n", "the description of an `input` must be a quoted string", 3],
-      ['context {\n    use-when "x"\n}\nstep a by=llm\n', "`use-when` is no longer part of SkillFlow", 3],
+      ['context {\n    use-when "x"\n}\nstep a by=llm\n', "`use-when` is not allowed inside `context`", 3], // a construct of an old version gets no hint of its own
       ['context {\n    invariant by=robot "x"\n}\nstep a by=llm\n', "`invariant` has by=robot", 3],
     ];
     for (const [body, fragment, line] of cases) {
@@ -221,14 +218,12 @@ describe("CheckTest", () => {
     assert.deepEqual([report.errors, report.warnings], [[], []]);
   });
 
-  test("an invariant with by=code that names no script warns", () => {
+  test("an invariant with by=code that names no script warns; a script at any path or another by= does not", () => {
     const warned = (rule) => runCheck(`context {\n    invariant by=code "${rule}"\n}\nstep a by=llm\n`, undefined, false).report.warnings.map(([line, message]) => `${line} ${message}`);
     assert.deepEqual(warned("nothing is sent without a receipt"), ["3 `invariant` has by=code, but its sentence names no script"]);
-    // a script at any path, with any common script ending
     for (const rule of ["scripts/build.py refuses a build without a receipt", "build.sh stops when the receipt is missing", "scripts/lib/check.py blocks it",
       "tools/check.rb blocks it", ".git/hooks/pre-commit.sh blocks it", "scripts/check.cjs blocks it"]) assert.deepEqual(warned(rule), [], rule);
     assert.equal(warned("the build.python step blocks it").length, 1, "a word that only starts like a script name");
-    // only by=code rests on a script: the same sentence with another keeper gives no warning
     assert.deepEqual(runCheck('context {\n    invariant by=llm "nothing is sent"\n    invariant "nothing is kept"\n}\nstep a by=llm\n', undefined, false).report.warnings, []);
   });
 
@@ -241,12 +236,11 @@ describe("CheckTest", () => {
       assert.deepEqual(warned(body), [], body);
   });
 
-  test("validate counts the invariants by who keeps them", () => {
+  test("validate counts the invariants by who keeps them, and leaves out an invalid by=", () => {
     const stats = (context) => summary(runCheck(context + "step a by=llm\ngate ok \"Is it right?\"\n", undefined, false).stats);
     assert.match(stats('context {\n    invariant by=code "scripts/build.py stops"\n    invariant by=llm "x"\n    invariant by=llm "y"\n    invariant "z"\n}\n'),
       /\n  tools: -\n  invariants: code 1 · human 0 · llm 2 · unstated 1\n  versions: /);
     assert.match(stats(""), /\n  invariants: -\n/);
-    // an invariant with an invalid by is an error, and is in no count: unstated means no by
     assert.match(stats('context {\n    invariant by=human "a"\n    invariant by=robot "b"\n    invariant "c"\n}\n'), /\n  invariants: code 0 · human 1 · llm 0 · unstated 1\n/);
   });
 
@@ -315,16 +309,14 @@ describe("CheckTest", () => {
     assert.deepEqual(report.errors, []);
   });
 
-  test("script without catch warns", () => {
+  test("script without catch warns, unless an invariant names the script by its path", () => {
     write(path.join(skill, "scripts", "render.sh"), "exit 2\n");
     const body = 'step a by=llm "Run render.sh --new for a path."\nstep b by=code file="scripts/render.sh"\nstep c by=code file="scripts/collect.sh"\nstep d by=code file="scripts/render.sh" {\n    catch "Fix and retry."\n}\n';
     const {report} = runCheck(body);
     assert.deepEqual(report.warnings.filter(([, m]) => m.includes("no `catch`")).map(([at]) => at), [2, 3]);
-    // a failure that several steps share is one invariant that names the script: the steps that run it need no catch
     const shared = (script) => runCheck(`context {\n    invariant "When ${script} exits 2, report the path and end."\n}\n` + body).report.warnings.filter(([, m]) => m.includes("no `catch`")).map(([at]) => at);
     assert.deepEqual(shared("scripts/render.sh"), []);
     assert.deepEqual(shared("scripts/other.sh"), [5, 6]);
-    // a script in a subfolder of scripts/ is named by its path too
     write(path.join(skill, "scripts", "sub", "run.py"), "sys.exit(2)\n");
     const nested = (script) => runCheck(`context {\n    invariant "When ${script} exits 2, report it and end."\n}\nstep r by=code file="scripts/sub/run.py"\n`).report.warnings.filter(([, m]) => m.includes("no `catch`")).map(([at]) => at);
     assert.deepEqual(nested("scripts/sub/run.py"), []);
@@ -418,16 +410,13 @@ step h by=llm {
     const warnings = (body) => { const {report} = runCheck(body); assert.deepEqual(report.errors, []); return report.warnings.map(([line, message]) => `${line} ${message}`); };
     assert.deepEqual(warnings('step a by=llm {\n    output draft\n}\n'), ["3 output `draft` has no description"]);
     assert.deepEqual(warnings('step a by=llm {\n    output draft "the notes before approval"\n}\n'), []);
-    // a flow input and a named flow output have their description in context
     assert.deepEqual(warnings('context {\n    input a "x"\n    output r "result"\n}\nstep s by=llm {\n    output r\n}\n'), []);
     assert.deepEqual(warnings('context {\n    input a "x"\n}\nstep s by=llm {\n    output a\n}\nstep t by=llm {\n    output b "b"\n}\nstep u by=llm {\n    output b\n}\n'),
       ["6 output `a` exists already: an update is not written", "12 output `b` exists already: an update is not written"]);
-    // a node input is what the skill asks the user for there: new data with a description; a name every path has is a read
     assert.deepEqual(warnings('step s by=llm {\n    input notes "the user\'s notes"\n}\n'), []);
     assert.deepEqual(warnings('step s by=llm {\n    input notes\n}\n'), ["3 input `notes` has no description"]);
     assert.deepEqual(warnings('context {\n    input a "x"\n}\nstep s by=llm {\n    input a\n}\n'), ["6 input `a` exists already: reading is prose"]);
     assert.deepEqual(warnings('step s by=llm {\n    input n "n"\n}\nstep t by=llm {\n    input n\n}\n'), ["6 input `n` exists already: reading is prose"]);
-    // a decide is a fork of the path: a node or an `end` in at least one `when`; a gate needs none
     const noFork = "`decide` forks no path: no `when` holds a node or an `end`";
     assert.deepEqual(warnings('decide d "Q?" by=human {\n    when a "one"\n    when b "two"\n}\n'), [`2 ${noFork}`]);
     assert.deepEqual(warnings('decide d "Q?" by=llm {\n    when a "one"\n}\n'), [`2 ${noFork}`]);
@@ -440,12 +429,9 @@ step h by=llm {
       assert.match(hint('decide d "Q?" by=human {\n    when a "one"\n}\n'), /^the answer is a value: write `input <name> "…"` on the node that asks/);
       assert.match(hint('decide d "Q?" by=code {\n    when a "one"\n}\n'), /^say the choice in the prose of a step/);
     }
-    // a flow as long as its skill is a second copy of it
     fs.writeFileSync(path.join(skill, "SKILL.md"), "x".repeat(9000));
     assert.match(warnings('step s by=llm "ok"\n' + '// padding line\n'.repeat(320)).join(), /^1 the flow without its `\/\/ \?` lines has 51\d\d characters; the limit is 4500: 50% of the 9000 characters of SKILL\.md, but at least 4000; cut about \d+$/);
-    // the hint names the longest prose, longest first, so a reader knows which nodes to cut
     assert.match(runCheck(`step s by=llm "${"a".repeat(30)}"\nstep t by=llm "${"b".repeat(90)}"\n` + '// padding line\n'.repeat(320)).report.warnings[0][2], /; longest prose: line 3 \(90\), line 2 \(30\)$/);
-    // ❓ lines do not count: the same size made of open questions gives no warning
     assert.deepEqual(warnings('step s by=llm "ok"\n' + '// ? open question\n'.repeat(320)), []);
     assert.deepEqual(warnings('step s by=llm "ok"\n'), []);
   });
@@ -503,27 +489,20 @@ step h by=llm {
       assert.deepEqual(runCheck(body).report.errors, [], body);
   });
 
-  test("every empty form of a when is an error, on a decide and on a gate", () => {
+  test("every empty form of a when is an error, on a decide and on a gate; the hint is to delete it only where a decide keeps another outcome", () => {
     const bare = (body) => runCheck(body).report.errors.filter(([, message]) => message.endsWith("has no prose and no block"))
       .map(([line, , hint]) => [line, hint.startsWith("delete it") ? "delete" : "prose"]);
-    // an empty block, and a block whose only node is commented out, say nothing either
     assert.deepEqual(bare('decide d "Fix?" by=llm {\n    when yes {\n        step a by=llm\n    }\n    when no {}\n}\n'), [[6, "delete"]]);
     assert.deepEqual(bare('decide d "Fix?" by=llm {\n    when yes {\n        step a by=llm\n    }\n    when no {\n        /- step b by=llm\n    }\n}\n'), [[6, "delete"]]);
-    // both outcomes bare: each one is reported
     assert.deepEqual(bare('decide d "Fix?" by=llm {\n    when yes\n    when no\n}\n'), [[3, "delete"], [4, "delete"]]);
-    // a lone bare when: deleting it would leave the decide without outcomes, so the fix is prose
     assert.deepEqual(bare('decide d "Fix?" by=llm {\n    when yes\n}\n'), [[3, "prose"]]);
-    // a gate implies approved and revise, never a second written outcome: the fix is prose
     assert.deepEqual(bare('gate g "OK?" {\n    when rejected\n}\n'), [[3, "prose"]]);
     assert.deepEqual(bare('gate g "OK?" {\n    when approved\n    when rejected {\n        end "stop"\n    }\n}\n'), [[3, "prose"]]);
   });
 
-  test("a decide with one when continues on an implied outcome", () => {
-    // the implied `no` continues without r
+  test("a decide with one when continues on an implied outcome; two outcomes are exhaustive", () => {
     assertError('context {\n    output r "r"\n}\ndecide d "Fix?" by=llm {\n    when yes {\n        step a by=llm {\n            output r\n        }\n    }\n}\n', "flow output `r` is not produced", 3);
-    // the only written outcome ends; the implied one reaches the next step
     assert.deepEqual(runCheck('decide d "Stop?" by=llm {\n    when yes {\n        end "stop"\n    }\n}\nstep after by=llm\n').report.errors, []);
-    // two outcomes are exhaustive: both end, so the next step never runs
     assertError('decide d "Which?" by=llm {\n    when a {\n        end "a"\n    }\n    when b {\n        end "b"\n    }\n}\nstep after by=llm\n', "never runs", 10);
   });
 
@@ -582,7 +561,6 @@ step h by=llm {
     assert.deepEqual(report.warnings.map(([line, message]) => [line, message]).toSorted(([x], [y]) => x - y), [2, 6, 7].map((line) => [line, "a `// ?` mark after a node on the same line is not counted as an unclear place"]));
     const quoted = runCheck('step x by=llm "a // ? b" #"c // ? d"#\n');
     assert.deepEqual([quoted.report.warnings, quoted.stats.unclear], [[], 0]);
-    // after a slashdashed argument, a block comment, a line continuation, and a `;`; the slashdashed string itself is no mark
     const hidden = runCheck('step a by=llm /-"x // ? s" // ? m\nstep b by=llm /* c */ // ? m\nstep c by=llm \\ // ? m\n  "prose"\nstep d by=llm; // ? m\nstep e by=llm\n');
     assert.deepEqual([hidden.report.warnings.map(([line]) => line), hidden.stats.unclear], [[2, 3, 4, 6], 0]);
   });
@@ -627,7 +605,7 @@ step h by=llm {
     assert.equal(cli(["validate", flow, "--skill", path.join(skill, "scripts")]).code, 2);
   });
 
-  test("draft: gaps are todo lines and exit 0; a strict run says --draft accepts them", () => {
+  test("draft: gaps are todo lines and exit 0, a wrong value stays an error, and render --draft marks the page until no gap is left; a strict run says --draft accepts them", () => {
     const flow = path.join(skill, "flow.kdl");
     fs.writeFileSync(flow, 'skillflow 1.0\ncontext {\n    output post "the post"\n}\nstep draft "Write it."\ndecide publish {\n    when now\n}\ngate review\nstep run by=code file="scripts/missing.sh"\n');
     const strict = cli(["validate", flow]);
@@ -639,10 +617,8 @@ step h by=llm {
     assert.doesNotMatch(draft.out, /: error:/);
     assert.deepEqual([...draft.out.matchAll(/:(\d+): todo: /g)].map((m) => +m[1]), [3, 5, 6, 6, 7, 9, 10]);
     assert.match(draft.out, /\n  next: 7 todo items left; fill them, then run `validate` without --draft before sync\n$/);
-    // a wrong value is not a gap: it stays an error in a draft
     fs.writeFileSync(flow, "skillflow 1.0\nstep x by=nobody\n");
     assert.equal(cli(["validate", "--draft", flow]).code, 1);
-    // render --draft writes the page, which marks itself a draft and lists the gaps
     fs.writeFileSync(flow, 'skillflow 1.0\nstep draft "Write it."\n');
     const out = path.join(tmp, "draft.html");
     assert.equal(cli(["render", flow, "-o", out]).code, 1);
@@ -651,7 +627,6 @@ step h by=llm {
     const model = JSON.parse(/id="flow-model">([\s\S]*?)<\/script>/.exec(fs.readFileSync(out, "utf8"))[1]);
     assert.equal(model.draft, true);
     assert.deepEqual(model.errors, [{line: 2, message: "`step` needs an executor: add by=llm, by=code, or by=human"}]);
-    // a flow with no gaps renders as a finished page, also with --draft
     fs.writeFileSync(flow, 'skillflow 1.0\nstep draft by=llm "Write it."\n');
     assert.equal(cli(["render", "--draft", flow, "-o", out]).code, 0);
     assert.equal(JSON.parse(/id="flow-model">([\s\S]*?)<\/script>/.exec(fs.readFileSync(out, "utf8"))[1]).draft, undefined);
@@ -667,11 +642,9 @@ step h by=llm {
     assert.equal(cli(["render", flow, "-o", path.join(skill, "page.html")]).code, 2);
     assert.equal(cli(["render", flow, "-o", flow]).code, 2);
     assert.equal(pages[0], pages[1]);
-    // flow text reaches the page only as JSON data: no raw tag, no external resource
     assert.ok(!pages[0].includes("<script>alert"));
-    // the model, the comments, the viewer, and the sandbox editor's boot data and import map
-    assert.equal(pages[0].match(/<script\b/g).length, 5);
-    // a fresh page carries an empty comment block
+    const MODEL_COMMENTS_VIEWER_EDITOR_BOOT_DATA_IMPORT_MAP = 5;
+    assert.equal(pages[0].match(/<script\b/g).length, MODEL_COMMENTS_VIEWER_EDITOR_BOOT_DATA_IMPORT_MAP);
     assert.ok(pages[0].includes('<script type="application/json" id="sf-comments">null</script>'));
     assert.doesNotMatch(pages[0], /<(script|link|img)[^>]+(src|href)=/);
     const raw = /<script type="application\/json" id="flow-model">([\s\S]*?)<\/script>/.exec(pages[0])[1];
@@ -691,7 +664,6 @@ step h by=llm {
     assert.ok(model.example.flow);
   });
 
-  // the viewer's parts in assets/viewer/ and its DOM-free files in assets/viewer-lib/
   const viewerFiles = [["viewer", VIEWER_PARTS], ["viewer-lib", VIEWER_LIBS]];
 
   test("viewer parts and libs are exactly the files in their folders", () => {
@@ -718,7 +690,6 @@ step h by=llm {
     const read = [...script.matchAll(new RegExp(`\\b(${Object.keys(libs).join("|")})\\.(\\w+)`, "g"))];
     assert.ok(read.length > 10);
     for (const [, lib, name] of read) assert.ok(name in libs[lib], `${lib}.${name}`);
-    // a bare call is fine only when the alias block or a part declares that name
     const declared = new Set([...script.matchAll(/(?:var|function)\s+(\w+)|,\s*(\w+)\s*=/g)].map(([, a, b]) => a ?? b));
     for (const name of Object.values(libs).flatMap((lib) => Object.keys(lib)))
       if (new RegExp(`(?<![.\\w$])${name}\\s*\\(`).test(script)) assert.ok(declared.has(name), `${name} is called with no alias`);
@@ -730,38 +701,32 @@ step h by=llm {
     assert.doesNotMatch(script, /innerHTML|outerHTML\s*=|insertAdjacentHTML|document\.write/);
   });
 
-  test("render keeps saved comments", () => {
+  test("render keeps saved comments: it writes over a page with none, and not over a page with some or with a block that does not parse", () => {
     const flow = path.join(skill, "flow.kdl"), out = path.join(tmp, "page.html");
     fs.writeFileSync(flow, exampleFlow());
     assert.equal(cli(["render", flow, "-o", out]).code, 0);
-    // a fresh page and a saved page with no comments render over
     assert.equal(cli(["render", flow, "-o", out]).code, 0);
     const fresh = fs.readFileSync(out, "utf8");
     const saved = (body) => fresh.replace(/(id="sf-comments">)null(<\/script>)/, (_, a, b) => a + body + b);
     const empty = saved('{"v":2,"comments":[]}');
     fs.writeFileSync(out, empty);
     assert.equal(cli(["render", flow, "-o", out]).code, 0);
-    // two comments: exit 2, the count, the file unchanged
     const two = saved('{"v":2,"comments":[{"id":"a"},{"id":"b"}]}');
     fs.writeFileSync(out, two);
     const run = cli(["render", flow, "-o", out]);
     assert.equal(run.code, 2);
     assert.match(run.err, /2 saved review comments/);
     assert.equal(fs.readFileSync(out, "utf8"), two);
-    // a block that does not parse counts as comments
     fs.writeFileSync(out, saved("{broken"));
     assert.match(cli(["render", flow, "-o", out]).err, /cannot be read/);
   });
 
   test("review comments guard storage and name nodes", () => {
     const script = viewerScript();
-    const uses = script.split("\n").filter((line) => line.includes("localStorage"));
-    assert.ok(uses.length >= 2, uses.join("\n"));
-    // a browser that refuses storage must not stop the page
-    for (const line of uses) assert.ok(line.includes("try {"), line);
-    // the export names each place by kind, name, and line or lines, escapes reviewer text, and gives a one-line task for review mode after the data
+    const usesThatABrowserMayRefuse = script.split("\n").filter((line) => line.includes("localStorage"));
+    assert.ok(usesThatABrowserMayRefuse.length >= 2, usesThatABrowserMayRefuse.join("\n"));
+    for (const line of usesThatABrowserMayRefuse) assert.ok(line.includes("try {"), line);
     for (const f of ['kind="', 'name="', 'line="', 'lines="', "' status=\"'", "'<words>' + xml(", "'<quoted_kdl>' + xml(", "in review mode", "If the skill has no review mode, say so and stop.", "'<review flow=\"", "'<task>'"]) assert.ok(script.includes(f), f);
-    // the export also lists the picked tags, shows its text, and a reset asks before it deletes
     for (const f of ["'Delete all'", "This cannot be undone."]) assert.ok(script.includes(f), f);
   });
 });
@@ -781,9 +746,9 @@ describe("DocsTest", () => {
       if (phrase !== "skillflow") assert.ok(helpText.includes(`\`${phrase}\``), phrase);
     }
     const scripts = path.join(SKILL, "scripts");
-    // the vendored parser counts too: syntax-error messages come from it
+    const BACKTICK_ALSO_ESCAPED_IN_A_TEMPLATE_LITERAL = /\\?`/g;
     const sources = fs.readdirSync(scripts, {recursive: true}).filter((n) => /\.m?js$/.test(n))
-      .map((n) => fs.readFileSync(path.join(scripts, n), "utf8")).join("").replace(/\\?`/g, ""); // template literals escape backticks as \`
+      .map((n) => fs.readFileSync(path.join(scripts, n), "utf8")).join("").replace(BACKTICK_ALSO_ESCAPED_IN_A_TEMPLATE_LITERAL, "");
     const table = helpText.split("## Common validator messages")[1];
     for (const [, cell] of table.matchAll(/^\| `([^`]+)`/gm)) {
       for (const fragment of cell.split(" … ")) {
@@ -793,7 +758,6 @@ describe("DocsTest", () => {
   });
 
   test("no kdl snippet in the skill's docs shows a bare when", () => {
-    // a line that is only `when <outcome>`, or `when <outcome> {}`: the validator rejects it, so the docs must not teach it
     const BARE = /^\s*when [^\s"{}]+\s*(\{\s*\})?\s*$/;
     const docs = ["SKILL.md", ...fs.readdirSync(path.join(SKILL, "references")).filter((n) => n.endsWith(".md")).map((n) => `references/${n}`)];
     const snippets = docs.flatMap((file) => [...fs.readFileSync(path.join(SKILL, file), "utf8").matchAll(/```kdl\n([\s\S]*?)```/g)].map((m) => [file, m[1]]));
@@ -885,25 +849,6 @@ describe("RulesTest", () => {
   });
 });
 
-describe("VendorTest", () => {
-  test("pin names package, version, integrity, and matching files", () => {
-    const dir = path.join(SKILL, "scripts", "_vendor", "bgotink-kdl");
-    const pin = JSON.parse(fs.readFileSync(path.join(dir, "PIN.json"), "utf8"));
-    assert.equal(pin.package, "@bgotink/kdl");
-    assert.ok(pin.version);
-    assert.ok(pin.integrity.startsWith("sha512-"));
-    assert.ok("index.js" in pin.files && "LICENSE.md" in pin.files);
-    for (const [name, sha] of Object.entries(pin.files)) {
-      const file = path.join(dir, name);
-      assert.ok(fs.statSync(file, {throwIfNoEntry: false})?.isFile(), `${name} missing`);
-      assert.equal(createHash("sha256").update(fs.readFileSync(file)).digest("hex"), sha, name);
-    }
-    const onDisk = fs.readdirSync(dir, {recursive: true, withFileTypes: true}).filter((e) => e.isFile())
-      .map((e) => path.relative(dir, path.join(e.parentPath, e.name)).split(path.sep).join("/"));
-    assert.deepEqual(onDisk.filter((n) => n !== "PIN.json" && !(n in pin.files)), []);
-  });
-});
-
 describe("PortRegressionTest", () => {
   let tmp, skill;
   beforeEach(() => {
@@ -950,7 +895,8 @@ describe("PortRegressionTest", () => {
       assert.equal(cli(["map", skill]).code, 0);
       assert.equal(cli(["rules", skill]).code, 0);
     } finally {
-      fs.chmodSync(locked, 0o755); // before afterEach removes the folder
+      const REMOVABLE_BY_AFTER_EACH = 0o755;
+      fs.chmodSync(locked, REMOVABLE_BY_AFTER_EACH);
     }
   });
 

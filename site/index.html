@@ -16,7 +16,7 @@ try { const t = localStorage.getItem("skillflow-theme"); if (t === "light" || t 
 *{box-sizing:border-box}
 :root{--gutter:clamp(16px,3.5vw,48px);--page:1440px;--measure:68ch;--top-h:60px}
 html{scroll-padding-top:calc(var(--top-h) + 20px);-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:var(--fs-16)/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+body{margin:0;background:var(--bg);color:var(--ink);font:var(--fs-lg)/1.6 var(--sans);-webkit-font-smoothing:antialiased}
 a{color:var(--accent);text-underline-offset:2px}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .cmd .tb:focus-visible{outline-color:var(--bg)}
@@ -28,14 +28,13 @@ code,pre{font-family:var(--mono)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 [hidden]{display:none!important}
 
-/* top bar: the trays of the flow page */
 .top{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--surface) 88%,transparent);-webkit-backdrop-filter:saturate(1.4) blur(12px);backdrop-filter:saturate(1.4) blur(12px);border-bottom:1px solid var(--line)}
 .bar{display:flex;align-items:center;gap:12px;min-height:var(--top-h)}
-.brand{display:inline-flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;font-weight:700;font-size:var(--fs-17);letter-spacing:-.02em;white-space:nowrap}
+.brand{display:inline-flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;font-weight:700;font-size:var(--fs-lg);letter-spacing:-.02em;white-space:nowrap}
 .mark{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:var(--accent-fill);color:var(--accent-ink);box-shadow:inset 0 1px 0 rgb(255 255 255 / .18),0 1px 2px rgb(0 0 0 / .2)}
 .mark .g{stroke-width:1.7}
 .toc{display:none;gap:2px;margin-left:8px}
-.toc a{padding:7px 10px;border-radius:8px;color:var(--muted);font:500 var(--fs-13)/1 var(--sans);text-decoration:none}
+.toc a{padding:7px 10px;border-radius:8px;color:var(--muted);font:500 var(--fs-md)/1 var(--sans);text-decoration:none}
 @media (hover:hover){.toc a:hover{color:var(--ink);background:var(--surface-2)}}
 .toc a[aria-current=true]{color:var(--accent);background:var(--accent-soft)}
 /* the section list needs about 1200px with a classic scrollbar; below that the bar keeps only its actions */
@@ -43,29 +42,27 @@ code,pre{font-family:var(--mono)}
 @media (min-width:1024px) and (max-width:1279px){.toc a{padding:7px 7px}.pages .lbl-t{display:none}.pages .tb{width:30px;padding:0}}
 .acts{display:flex;align-items:center;gap:8px;margin-left:auto}
 .tray{display:inline-flex;align-items:center;gap:2px;flex:none;padding:3px;border:1px solid var(--line);border-radius:11px;background:color-mix(in srgb,var(--surface-2) 70%,transparent)}
-.tb{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;min-width:30px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--ink-2);font:500 var(--fs-13)/1 var(--sans);text-decoration:none;cursor:pointer;white-space:nowrap}
+.tb{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;min-width:30px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--ink-2);font:500 var(--fs-md)/1 var(--sans);text-decoration:none;cursor:pointer;white-space:nowrap}
 .tb.icon{width:30px;padding:0}
 @media (hover:hover){.tb:hover{background:color-mix(in srgb,var(--surface) 60%,transparent);color:var(--ink)}}
 /* pressed: the raised thumb of a segmented control, so the state does not rest on colour alone */
 .tb[aria-pressed=true],.tb[aria-pressed=true]:hover{background:var(--surface);color:var(--accent);box-shadow:0 1px 2px rgb(0 0 0 / .14),0 0 0 1px var(--line-2)}
-.primary{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 14px 0 12px;border-radius:11px;background:var(--accent-fill);color:var(--accent-ink);font:600 var(--fs-13_5)/1 var(--sans);text-decoration:none;white-space:nowrap;box-shadow:inset 0 1px 0 rgb(255 255 255 / .18),0 1px 2px rgb(0 0 0 / .18),0 4px 14px color-mix(in srgb,var(--accent-fill) 35%,transparent)}
+.primary{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 14px 0 12px;border-radius:11px;background:var(--accent-fill);color:var(--accent-ink);font:600 var(--fs-md)/1 var(--sans);text-decoration:none;white-space:nowrap;box-shadow:inset 0 1px 0 rgb(255 255 255 / .18),0 1px 2px rgb(0 0 0 / .18),0 4px 14px color-mix(in srgb,var(--accent-fill) 35%,transparent)}
 .primary .go{transition:transform .15s}
 @media (hover:hover){.primary:hover{filter:brightness(1.08)}.primary:hover .go{transform:translateX(2px)}}
 @media (pointer:coarse){.tb{height:36px;min-width:36px}.tb.icon{width:36px}}
-/* a phone: two rows, and the bar scrolls away */
 @media (max-width:719px){.top{position:static}html{scroll-padding-top:0}.bar{flex-wrap:wrap;padding-block:10px;gap:10px}.acts{margin-left:0;width:100%;flex-wrap:wrap}.acts .primary{margin-left:auto}.pages .lbl-t{display:none}.pages .tb{width:30px;padding:0}}
 
-/* sections */
 section{padding:clamp(56px,8vw,112px) 0 0}
 .sh{margin:0 0 28px}
 /* the section number comes from CSS: it is decoration, not prose */
 main{counter-reset:sec}
 .sh{counter-increment:sec}
-.num{display:flex;align-items:center;gap:10px;margin:0 0 12px;font:600 var(--fs-12_5)/1 var(--mono);letter-spacing:.08em;color:var(--accent)}
+.num{display:flex;align-items:center;gap:10px;margin:0 0 12px;font:600 var(--fs-md)/1 var(--mono);letter-spacing:.08em;color:var(--accent)}
 .num::before{content:"";width:28px;border-top:1.5px solid currentColor}
 .num::after{content:counter(sec,decimal-leading-zero) " / 11"}
 h2{font-size:clamp(1.75rem,3vw,2.5rem);line-height:1.08;letter-spacing:-.035em;margin:0 0 14px;text-wrap:balance}
-h3{font-size:var(--fs-16);margin:0;letter-spacing:-.01em}
+h3{font-size:var(--fs-lg);margin:0;letter-spacing:-.01em}
 p{margin:0 0 12px;max-width:var(--measure);color:var(--ink-2);text-wrap:pretty}
 .muted{color:var(--muted)}
 .lead>p:last-child{margin-bottom:0}
@@ -77,68 +74,64 @@ p{margin:0 0 12px;max-width:var(--measure);color:var(--ink-2);text-wrap:pretty}
   .sh>.num{grid-column:1/-1}
   .sh>h2{grid-column:1;margin:0}
   /* level with the title, however long the prose is */
-  .sh>.lead{grid-column:2;grid-row:2;padding:6px 0 0 24px;border-left:2px solid var(--accent-soft)}
+  .sh>.lead{grid-column:2;grid-row:2;padding:6px 0 0}
   .hh{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,4fr);column-gap:clamp(40px,5vw,80px);align-items:end}
   .hh h1{max-width:none;margin-bottom:0}
 }
 
 
-/* hero */
 .hero{position:relative;isolation:isolate;padding-top:clamp(40px,7vw,96px)}
 .hero::before{content:"";position:absolute;inset:0 0 auto;height:640px;z-index:-1;background-image:radial-gradient(var(--dot) 1.1px,transparent 1.3px);background-size:18px 18px;-webkit-mask-image:linear-gradient(#000 20%,transparent 85%);mask-image:linear-gradient(#000 20%,transparent 85%)}
 h1{font-size:clamp(2.25rem,5.6vw,4.5rem);line-height:1;letter-spacing:-.045em;margin:22px 0 20px;max-width:17ch;text-wrap:balance}
 h1 em{font-style:normal;color:var(--accent)}
 
-/* code */
-pre.kdl{margin:0;padding:14px 16px;background:var(--surface);font-size:var(--fs-12_5);line-height:1.7;tab-size:4;-moz-tab-size:4;overflow-x:auto;color:var(--ink)}
+pre.kdl{margin:0;padding:14px 16px;background:var(--surface);font-size:var(--fs-md);line-height:1.7;tab-size:4;-moz-tab-size:4;overflow-x:auto;color:var(--ink)}
 pre.kdl .ln{border-radius:3px}
 pre.lines{counter-reset:l;padding-left:8px}
 pre.lines .ln::before{counter-increment:l;content:counter(l);display:inline-block;width:3ch;margin-right:2ch;text-align:right;color:var(--edge);-webkit-user-select:none;user-select:none}
-.pane-h{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--surface-2);font:500 var(--fs-12)/1.4 var(--mono);color:var(--muted)}
-.exbar .tag{padding:2px 7px;border-radius:999px;background:var(--line);color:var(--ink-2);font-size:var(--fs-11)}
+.pane-h{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--surface-2);font:500 var(--fs-sm)/1.4 var(--mono);color:var(--muted)}
+.exbar .tag{padding:2px 7px;border-radius:999px;background:var(--line);color:var(--ink-2);font-size:var(--fs-xs)}
 
-/* tables */
 .tw{overflow-x:auto;margin:0 0 16px;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--shadow-1)}
-table{border-collapse:collapse;width:100%;font-size:var(--fs-14)}
+table{border-collapse:collapse;width:100%;font-size:var(--fs-base)}
 th,td{text-align:left;vertical-align:top;padding:12px 16px;border-bottom:1px solid var(--line)}
 tr:last-child>*{border-bottom:0}
-thead th{font:600 var(--fs-11_5)/1.3 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--surface-2)}
+thead th{font:600 var(--fs-xs)/1.3 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--surface-2)}
 tbody th{font-weight:600;color:var(--ink)}
 td{color:var(--ink-2)}
 td:first-child{white-space:nowrap}
 .tw.wide table{min-width:680px}
 td>code:only-child{color:var(--accent);background:var(--accent-soft);border-color:transparent;font-weight:600}
 
-/* graph parts: the look of the viewer's cards */
 .cv{display:flex;flex-direction:column;align-items:center;gap:0;padding:16px 12px;background-color:var(--canvas);background-image:radial-gradient(var(--dot) 1px,transparent 1.2px);background-size:16px 16px}
 .llm{--x:var(--llm);--xs:var(--llm-soft)}.code{--x:var(--code);--xs:var(--code-soft)}.human{--x:var(--human);--xs:var(--human-soft)}
-.n{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;width:100%;max-width:260px;margin:0;padding:6px 10px 7px 13px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;text-align:left;box-shadow:var(--shadow-1)}
+.n{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;width:100%;max-width:260px;margin:0;padding:6px 10px 7px 16px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;text-align:left;box-shadow:var(--shadow-1)}
 button.n{cursor:pointer}
-.n::before{content:"";position:absolute;left:0;top:7px;bottom:7px;width:3px;border-radius:0 3px 3px 0;background:var(--x)}
-.n i{font:normal 650 var(--fs-10_5)/1 var(--sans);color:var(--x);background:var(--xs);border-radius:4px;padding:2px 5px}
-.n b{font:600 var(--fs-12_5)/1.3 var(--mono)}
-.n .q{width:100%;font-size:var(--fs-12);line-height:1.35;color:var(--ink-2)}
+.n i{font:normal 650 var(--fs-2xs)/1 var(--sans);color:var(--x);background:var(--xs);border-radius:4px;padding:2px 5px}
+.n i .g{position:absolute;left:-11px;top:calc(50% - 11px);width:22px;height:22px;padding:4px;border:1px solid color-mix(in srgb,var(--x) 40%,var(--surface));border-radius:50%;background:var(--xs)}
+.n b{font:600 var(--fs-md)/1.3 var(--mono)}
+.n .q{width:100%;font-size:var(--fs-sm);line-height:1.35;color:var(--ink-2)}
 .n.gate{border:1.5px solid var(--human);background:var(--human-soft)}
-.n.gate::after{content:"GATE";margin-left:auto;font:700 var(--fs-9_5)/1 var(--sans);letter-spacing:.07em;color:var(--human)}
+.n.gate::after{content:"GATE";margin-left:auto;font:700 var(--fs-2xs)/1 var(--sans);letter-spacing:.07em;color:var(--human)}
 .n.dec{border-top:3px solid var(--xs)}
 .ed{width:1.5px;height:14px;background:var(--edge);flex:none}
-.ep{display:inline-block;border:1.5px solid var(--end);border-radius:999px;padding:3px 9px;background:var(--surface);color:var(--end);font:650 var(--fs-11)/1.2 var(--mono);text-align:center}
+.ep{display:inline-block;border:1.5px solid var(--end);border-radius:999px;padding:3px 9px;background:var(--surface);color:var(--end);font:650 var(--fs-xs)/1.2 var(--mono);text-align:center}
 .ep.fail{border-color:var(--fail);background:var(--fail-soft);color:var(--fail)}
-.fl{display:flex;align-items:center;gap:6px;width:100%;max-width:260px;justify-content:flex-end;font:700 var(--fs-10_5)/1 var(--mono);color:var(--fail)}
+.fl{display:flex;align-items:center;gap:6px;width:100%;max-width:260px;justify-content:flex-end;font:700 var(--fs-2xs)/1 var(--mono);color:var(--fail)}
 .fl::before{content:"";width:22px;border-top:1.5px dashed var(--fail)}
-.n .ft{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%;margin-top:3px;padding-top:6px;border-top:1px dashed color-mix(in srgb,var(--fail) 45%,transparent);font:700 var(--fs-10_5)/1 var(--mono);color:var(--fail)}
+.n .ft{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%;margin-top:3px;padding-top:6px;border-top:1px dashed color-mix(in srgb,var(--fail) 45%,transparent);font:700 var(--fs-2xs)/1 var(--mono);color:var(--fail)}
 .ctx .inv{border-radius:12px}
-.inv{display:inline-flex;align-items:center;gap:7px;max-width:100%;border:1px solid var(--line);border-radius:999px;background:var(--surface);padding:4px 11px 4px 9px;font-size:var(--fs-12);color:var(--ink-2)}
+.inv{display:inline-flex;align-items:center;gap:7px;max-width:100%;border:1px solid var(--line);border-radius:999px;background:var(--surface);padding:4px 11px 4px 9px;font-size:var(--fs-sm);color:var(--ink-2)}
 .inv::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--x,var(--edge-2));box-shadow:0 0 0 2.5px var(--xs,var(--line))}
 .ctx{width:100%;max-width:290px;border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:7px 10px;display:grid;gap:5px;box-shadow:var(--shadow-1)}
-.ctx b{font:600 var(--fs-12)/1.2 var(--mono)}
-.chip{display:inline-block;margin:0 4px 0 0;padding:2px 6px;border-radius:4px;font:600 var(--fs-11)/1.3 var(--mono);background:color-mix(in srgb,var(--input) 14%,var(--surface));color:color-mix(in srgb,var(--input) 78%,var(--ink))}
+.ctx b{font:600 var(--fs-sm)/1.2 var(--mono)}
+.chip{display:inline-block;margin:0 4px 0 0;padding:2px 6px;border-radius:4px;font:600 var(--fs-xs)/1.3 var(--mono);background:color-mix(in srgb,var(--input) 14%,var(--surface));color:color-mix(in srgb,var(--input) 78%,var(--ink))}
 .chip.out{background:color-mix(in srgb,var(--output) 14%,var(--surface));color:color-mix(in srgb,var(--output) 78%,var(--ink))}
-.pb{width:100%;max-width:310px;border:1px solid var(--line-2);border-radius:12px;background:color-mix(in srgb,var(--phase-ink) var(--phase-a),var(--surface));overflow:hidden}
-.pb>.a{display:flex;gap:7px;align-items:baseline;width:100%;margin:0;padding:6px 11px;border:0;border-bottom:1px solid var(--line-2);background:var(--phase-head);color:var(--ink);font:650 var(--fs-12)/1.2 var(--mono);text-align:left}
+.pb{width:100%;max-width:310px;border:1px solid var(--line-2);border-radius:12px;background:var(--phase);overflow:hidden}
+.pb>.a{display:flex;gap:7px;align-items:baseline;width:100%;margin:0;padding:6px 11px;border:0;border-bottom:1px solid var(--line-2);background:none;color:var(--ink);font:650 var(--fs-sm)/1.2 var(--mono);text-align:left}
 button.a{cursor:pointer}
-.pb>.a span{font:700 var(--fs-9_5)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2)}
-.z{display:flex;flex-direction:column;align-items:center;padding:12px 10px}
+.pb>.a span{font:700 var(--fs-2xs)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2)}
+.z{display:flex;flex-direction:column;align-items:center;padding:12px 16px}
 .fork{position:relative;display:grid;grid-template-columns:repeat(var(--n,2),minmax(0,1fr));width:100%}
 /* the top bar joins the centers of the first and the last branch; the bottom bar joins only the branches that go on (--a to --b) */
 .fork::before,.fork::after{content:"";position:absolute;left:calc(50% / var(--n,2));right:calc(50% / var(--n,2));border-top:1.5px solid var(--edge)}
@@ -147,23 +140,21 @@ button.a{cursor:pointer}
 .br{display:flex;flex-direction:column;align-items:center;min-width:0;padding:0 4px}
 .br .ep{max-width:100%}
 .br .ed{flex:1 0 10px}
-.lbl{font:600 var(--fs-11)/1.6 var(--mono);color:var(--muted)}
+.lbl{font:600 var(--fs-xs)/1.6 var(--mono);color:var(--muted)}
 
-/* section 1: the assembled flow */
 .ex{margin:40px 0 0;border:1px solid var(--line-2);border-radius:16px;overflow:hidden;background:var(--surface);box-shadow:var(--shadow-2)}
 .exbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 10px 8px 14px;border-bottom:1px solid var(--line);background:var(--surface-2)}
-.file{display:inline-flex;align-items:center;gap:8px;font:500 var(--fs-12_5)/1 var(--mono);color:var(--ink)}
+.file{display:inline-flex;align-items:center;gap:8px;font:500 var(--fs-md)/1 var(--mono);color:var(--ink)}
 .file .g{color:var(--muted)}
-.ex .cv>.hint{align-self:flex-end;margin:-16px 0 12px;font-size:var(--fs-12_5);color:var(--muted)}
-.who-l{font:500 var(--fs-12)/1 var(--sans);color:var(--muted)}
+.ex .cv>.hint{align-self:flex-end;margin:-16px 0 12px;font-size:var(--fs-md);color:var(--muted)}
+.who-l{font:500 var(--fs-sm)/1 var(--sans);color:var(--muted)}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--x)}
-.tb .ct{font:500 var(--fs-11)/1 var(--mono);color:var(--muted)}
+.tb .ct{font:500 var(--fs-xs)/1 var(--mono);color:var(--muted)}
 .tb[aria-pressed=true] .ct{color:inherit}
 .split{display:grid;grid-template-columns:minmax(0,1fr)}
 .split>div{min-width:0}
 @media (min-width:900px){.split{grid-template-columns:minmax(0,1fr) 380px}.split>.src{border-right:1px solid var(--line)}}
 @media (min-width:1180px){.split{grid-template-columns:minmax(0,1fr) minmax(340px,420px)}}
-/* a phone: the graph comes first, and the code takes the whole width below it */
 @media (max-width:899px){.split>.src{order:1;border-top:1px solid var(--line)}}
 .ex .ln[data-node]{cursor:pointer}
 @media (hover:hover){.ex .ln[data-node]:hover{background:var(--surface-2)}}
@@ -175,18 +166,16 @@ button.a{cursor:pointer}
 .ex.hl :is(.n,.a,.inv).on{outline:2px solid var(--accent);outline-offset:1px}
 @media (prefers-reduced-motion:reduce){.ex .n,.ex .a,.ex .ln,.ex .inv,.primary .go,.ghost .go,.lc summary .g{transition:none}}
 
-/* section 2: prose and flow side by side */
 .pair{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:stretch;margin:0 0 16px}
 @media (min-width:900px){.pair{grid-template-columns:minmax(0,.8fr) auto minmax(0,1.2fr)}}
 .pair pre.kdl{white-space:pre-wrap}
-/* cause and effect: a limit of a conversation with a model, and the construct that shows it */
 .ce{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin:0 0 16px}
 @media (min-width:900px){.ce{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}}
 .ce-c{display:grid;align-content:start;gap:8px;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--shadow-1)}
 .ce-c+.to+.ce-c{border-color:color-mix(in srgb,var(--accent) 35%,var(--line));background:linear-gradient(var(--accent-soft),transparent 70%),var(--surface)}
-.ce-k{display:flex;align-items:center;gap:8px;font-size:var(--fs-14);font-weight:650;color:var(--ink)}
-.ce-k b{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--surface-2);font:650 var(--fs-11)/1 var(--mono);color:var(--muted)}
-.ce-c p{margin:0;font-size:var(--fs-14);line-height:1.55;color:var(--ink-2)}
+.ce-k{display:flex;align-items:center;gap:8px;font-size:var(--fs-base);font-weight:650;color:var(--ink)}
+.ce-k b{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--surface-2);font:650 var(--fs-xs)/1 var(--mono);color:var(--muted)}
+.ce-c p{margin:0;font-size:var(--fs-base);line-height:1.55;color:var(--ink-2)}
 .ce>.to{display:grid;place-items:center;color:var(--accent)}
 .ce>.to span{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--accent-soft)}
 @media (max-width:899px){.ce>.to span{transform:rotate(90deg)}}
@@ -194,118 +183,112 @@ button.a{cursor:pointer}
 .pair>.to{display:grid;place-items:center;border:0;background:none;box-shadow:none;color:var(--accent)}
 .pair>.to span{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--accent-soft)}
 @media (max-width:899px){.pair>.to span{transform:rotate(90deg)}}
-pre.prose{margin:0;padding:14px 16px;font-size:var(--fs-12_5);line-height:1.7;white-space:pre-wrap;color:var(--ink-2)}
+pre.prose{margin:0;padding:14px 16px;font-size:var(--fs-md);line-height:1.7;white-space:pre-wrap;color:var(--ink-2)}
 
-/* section 3: one list, one row per principle - number, sentence, example on one line */
 .pr{margin:0;padding:0;list-style:none;counter-reset:p;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--shadow-1);overflow:hidden}
 .pr li{counter-increment:p;display:grid;grid-template-columns:52px minmax(0,1fr);gap:6px 24px;align-items:center;padding:18px 22px}
 .pr li+li{border-top:1px solid var(--line)}
-.pr li::before{content:counter(p,decimal-leading-zero);grid-row:span 2;align-self:start;font:600 var(--fs-22)/1 var(--mono);letter-spacing:-.02em;color:var(--accent)}
-.pr p{margin:0;color:var(--ink);font-size:var(--fs-16);line-height:1.45}
+.pr li::before{content:counter(p,decimal-leading-zero);grid-row:span 2;align-self:start;font:600 var(--fs-xl)/1 var(--mono);letter-spacing:-.02em;color:var(--accent)}
+.pr p{margin:0;color:var(--ink);font-size:var(--fs-lg);line-height:1.45}
 @media (min-width:900px){.pr li{grid-template-columns:52px minmax(0,1fr) minmax(0,1fr)}.pr li::before{grid-row:auto}}
 @media (hover:hover){.pr li:hover{background:var(--surface-2)}}
-.px{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;font:500 var(--fs-12_5)/1.4 var(--mono);color:var(--muted)}
+.px{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;font:500 var(--fs-md)/1.4 var(--mono);color:var(--muted)}
 .px code{padding:3px 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink)}
 .px code.spec{border-color:color-mix(in srgb,var(--accent) 55%,var(--line));background:var(--accent-soft);color:var(--accent)}
-.px code small{margin-left:8px;font-size:var(--fs-11_5);color:var(--muted)}
-.px .ar{color:var(--accent);font-size:var(--fs-16)}
+.px code small{margin-left:8px;font-size:var(--fs-xs);color:var(--muted)}
+.px .ar{color:var(--accent);font-size:var(--fs-lg)}
 .px .by{border-color:transparent;background:var(--xs);color:var(--x)}
-.px pre.kdl{margin:0;padding:6px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface);white-space:pre-wrap;font-size:var(--fs-12_5);line-height:1.5}
+.px pre.kdl{margin:0;padding:6px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface);white-space:pre-wrap;font-size:var(--fs-md);line-height:1.5}
 
-/* section 4: one tile per construct */
 .tiles{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 @media (min-width:720px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .tile{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto 1fr;border:1px solid var(--line);border-radius:14px;background:var(--surface);overflow:hidden;min-width:0;box-shadow:var(--shadow-1)}
 .tile>div{padding:14px 16px}
-.tile p{margin:6px 0 0;font-size:var(--fs-14)}
-.tile .cv{justify-content:center;margin:0;padding:14px 10px;border-top:1px solid var(--line)}
+.tile p{margin:6px 0 0;font-size:var(--fs-base)}
+.tile .cv{justify-content:center;margin:0;padding:14px 16px;border-top:1px solid var(--line)}
 .tile .cv .n,.tile .cv .pb{max-width:240px}
-.tile .n b{white-space:nowrap}
+.tile .n b{white-space:nowrap}.tile .br{padding:0}.tile .br .n{padding-right:4px}.tile .br .n b{font-size:var(--fs-sm)}
 .tile .ep{border-radius:10px}
-.tile pre.kdl{grid-column:1/-1;border-top:1px solid var(--line);background:var(--surface-2);font-size:var(--fs-12)}
+.tile pre.kdl{grid-column:1/-1;border-top:1px solid var(--line);background:var(--surface-2);font-size:var(--fs-sm)}
 @media (max-width:1179px){.tile pre.kdl{white-space:pre-wrap}}
-.tile .z{padding:8px 6px}
-@media (min-width:1180px){.tile{grid-template-columns:minmax(0,1fr) 260px}.tile .cv{grid-row:1;grid-column:2;border-top:0;border-left:1px solid var(--line)}.tile{grid-template-rows:auto 1fr}}
+.tile .z{padding:8px 14px}
+@media (min-width:1180px){.tile{grid-template-columns:minmax(0,1fr) 288px}.tile .cv{grid-row:1;grid-column:2;border-top:0;border-left:1px solid var(--line)}.tile{grid-template-rows:auto 1fr}}
 .execs :is(th,td){width:33.33%;white-space:normal}
 .execs :is(th,td)+:is(th,td){border-left:1px solid var(--line)}
 .execs thead th{text-transform:none;letter-spacing:0;background:var(--xs)}
-.execs th code{display:inline-flex;align-items:center;gap:8px;padding:0;border:0;background:none;color:var(--x);font:650 var(--fs-14)/1.2 var(--mono)}
+.execs th code{display:inline-flex;align-items:center;gap:8px;padding:0;border:0;background:none;color:var(--x);font:650 var(--fs-base)/1.2 var(--mono)}
 .execs th code::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--x)}
 
-/* modes: two lanes in the colours of their executors - the agent judges (by=llm), the script repeats (by=code) - around one flow file */
 .ways{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin:0}
 @media (min-width:1024px){.ways{grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);align-items:stretch}}
 .way{display:flex;flex-direction:column;min-width:0;border:1px solid color-mix(in srgb,var(--x) 30%,var(--line));border-radius:18px;background:var(--surface);box-shadow:var(--shadow-1);overflow:hidden}
 .way-h{display:grid;gap:10px;padding:22px 24px 20px;border-bottom:1px solid color-mix(in srgb,var(--x) 22%,var(--line));background:radial-gradient(120% 140% at 0 0,var(--xs),transparent 70%),var(--surface)}
-.way-k{display:inline-flex;align-items:center;gap:8px;justify-self:start;padding:4px 10px 4px 8px;border-radius:999px;background:var(--xs);color:var(--x);font:650 var(--fs-12_5)/1.2 var(--mono)}
+.way-k{display:inline-flex;align-items:center;gap:8px;justify-self:start;padding:4px 10px 4px 8px;border-radius:999px;background:var(--xs);color:var(--x);font:650 var(--fs-md)/1.2 var(--mono)}
 .way-k::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--x);box-shadow:0 0 0 3px color-mix(in srgb,var(--x) 22%,transparent)}
 .way-h h3{font-size:clamp(1.25rem,1.9vw,1.6rem);line-height:1.2;letter-spacing:-.025em}
-.way-h p{margin:0;font-size:var(--fs-14);color:var(--ink-2)}
+.way-h p{margin:0;font-size:var(--fs-base);color:var(--ink-2)}
 .mrows{display:grid;margin:0;padding:6px 0;list-style:none}
 .mrows li{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:12px 24px}
 .mrows li+li{border-top:1px dashed var(--line)}
 .llm .mrows{--c:12.5em}.code .mrows{--c:8.5em}
 @media (min-width:720px){.mrows li{grid-template-columns:var(--c) minmax(0,1fr);gap:4px 18px;align-items:baseline}.mrows li>:not(code){grid-column:2}.mrows code{grid-row:span 3}}
 @media (hover:hover){.mrows li:hover{background:color-mix(in srgb,var(--xs) 45%,transparent)}}
-.mrows code{justify-self:start;padding:3px 9px;border-radius:7px;background:var(--xs);color:var(--x);font:650 var(--fs-13)/1.4 var(--mono);white-space:nowrap}
-.mrows .mu{font-size:var(--fs-14);color:var(--ink)}
-.mrows .mt{font-size:var(--fs-13);color:var(--muted)}
-.mrows .mt b{margin-right:6px;font:650 var(--fs-10_5)/1 var(--sans);letter-spacing:.07em;text-transform:uppercase;color:var(--x)}
+.mrows code{justify-self:start;padding:3px 9px;border-radius:7px;background:var(--xs);color:var(--x);font:650 var(--fs-md)/1.4 var(--mono);white-space:nowrap}
+.mrows .mu{font-size:var(--fs-base);color:var(--ink)}
+.mrows .mt{font-size:var(--fs-md);color:var(--muted)}
+.mrows .mt b{margin-right:6px;font:650 var(--fs-2xs)/1 var(--sans);letter-spacing:.07em;text-transform:uppercase;color:var(--x)}
 /* the script lane ends on its own real output, so both lanes reach the same height */
 .term{margin:auto 24px 24px;border-radius:12px;background:color-mix(in srgb,var(--ink) 92%,var(--bg));overflow:hidden}
-.term-h{display:flex;align-items:center;gap:6px;padding:9px 12px;border-bottom:1px solid color-mix(in srgb,var(--bg) 14%,transparent);font:500 var(--fs-11_5)/1 var(--mono);color:color-mix(in srgb,var(--bg) 78%,transparent)}
+.term-h{display:flex;align-items:center;gap:6px;padding:9px 12px;border-bottom:1px solid color-mix(in srgb,var(--bg) 14%,transparent);font:500 var(--fs-xs)/1 var(--mono);color:color-mix(in srgb,var(--bg) 78%,transparent)}
 .term-h i{width:9px;height:9px;border-radius:50%;background:color-mix(in srgb,var(--bg) 25%,transparent)}
 .term-h span{margin-left:6px}
-.term pre{margin:0;padding:12px 14px 14px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--fs-12_5);line-height:1.65;color:var(--bg)}
+.term pre{margin:0;padding:12px 14px 14px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--fs-md);line-height:1.65;color:var(--bg)}
 .term pre .p{color:color-mix(in srgb,var(--bg) 72%,transparent)}
 .term pre .ok{color:var(--code-soft)}
-.ways figcaption{grid-column:1/-1;font-size:var(--fs-13);color:var(--muted)}
+.ways figcaption{grid-column:1/-1;font-size:var(--fs-md);color:var(--muted)}
 
-/* why not another tool: SkillFlow is the first column, tinted like the chosen column of Why KDL; each cell leads with its verdict */
 .cmp table{min-width:960px}
-.cmp caption{caption-side:bottom;text-align:left;padding:10px 16px;font-size:var(--fs-13);color:var(--muted)}
-.cmp thead th small{display:block;margin-top:4px;font:500 var(--fs-11_5)/1.3 var(--sans);letter-spacing:0;text-transform:none;color:var(--muted)}
+.cmp caption{caption-side:bottom;text-align:left;padding:10px 16px;font-size:var(--fs-md);color:var(--muted)}
+.cmp thead th small{display:block;margin-top:4px;font:500 var(--fs-xs)/1.3 var(--sans);letter-spacing:0;text-transform:none;color:var(--muted)}
 .cmp thead th code{text-transform:none}
 .cmp tbody th{width:170px}
-.cmp td{white-space:normal;font-size:var(--fs-13_5);line-height:1.45}
+.cmp td{white-space:normal;font-size:var(--fs-md);line-height:1.45}
 .cmp td:nth-child(2),.cmp thead th:nth-child(2){background:color-mix(in srgb,var(--accent-soft) 55%,transparent)}
 .cmp thead th:nth-child(2){color:var(--accent)}
 .cmp td:nth-child(2){color:var(--ink)}
-.cmp :is(.y,.p,.n){display:block;width:max-content;margin-bottom:4px;padding:1px 8px;border-radius:999px;font:650 var(--fs-11_5)/1.5 var(--sans)}
+.cmp :is(.y,.p,.n){display:block;width:max-content;margin-bottom:4px;padding:1px 8px;border-radius:999px;font:650 var(--fs-xs)/1.5 var(--sans)}
 .cmp .y{background:var(--code-soft);color:var(--code)}
 .cmp .p{background:var(--human-soft);color:var(--human)}
 .cmp .n{background:var(--surface-2);color:var(--muted)}
 .cmp .cost>*{border-top:1px dashed var(--line-2)}
 .cmp .cost .p{background:var(--surface-2);color:var(--ink-2)}
 
-/* section 6: the chosen column */
 .kdlt tbody td:nth-child(2),.kdlt thead th:nth-child(2){background:color-mix(in srgb,var(--accent-soft) 55%,transparent)}
 .kdlt thead th:nth-child(2){color:var(--accent)}
 .kdlt tbody th{width:180px}
 
-/* section 7: one card per part */
 .lic{display:grid;align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:12px;margin:0}
 .lc{display:flex;flex-direction:column;gap:12px;padding:20px;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--shadow-1)}
 .lc-h{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.lc-h h3{font-size:var(--fs-17)}
+.lc-h h3{font-size:var(--fs-lg)}
 .lc-h h3 a{display:inline-flex;align-items:center;gap:6px;color:var(--ink);text-decoration:none}
 .lc-h h3 a .g{width:14px;height:14px;color:var(--muted)}
 @media (hover:hover){.lc-h h3 a:hover{color:var(--accent);text-decoration:underline}.lc-h h3 a:hover .g{color:var(--accent)}}
 /* the last section sits close to the footer: no screen of empty space around the notices */
 #licenses{padding-top:clamp(48px,6vw,80px)}
-.lc-h .v{font:500 var(--fs-11_5)/1 var(--mono);padding:4px 7px;border:1px solid var(--line);border-radius:999px;color:var(--muted)}
-.lc-h .spdx{margin-left:auto;display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--code-soft);color:var(--code);font:600 var(--fs-12)/1 var(--sans)}
-.lc .cr{margin:0;font-size:var(--fs-14);color:var(--ink-2)}
+.lc-h .v{font:500 var(--fs-xs)/1 var(--mono);padding:4px 7px;border:1px solid var(--line);border-radius:999px;color:var(--muted)}
+.lc-h .spdx{margin-left:auto;display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--code-soft);color:var(--code);font:600 var(--fs-sm)/1 var(--sans)}
+.lc .cr{margin:0;font-size:var(--fs-base);color:var(--ink-2)}
 .lc details{border-top:1px solid var(--line);padding-top:10px}
-.lc summary{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font:500 var(--fs-13_5)/1.4 var(--sans);color:var(--accent);list-style:none}
+.lc summary{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font:500 var(--fs-md)/1.4 var(--sans);color:var(--accent);list-style:none}
 .lc summary::-webkit-details-marker{display:none}
 .lc summary .g{transition:transform .15s}
 .lc details[open] summary .g{transform:rotate(90deg)}
-.lc pre{margin:10px 0 0;padding:12px 14px;max-height:280px;overflow:auto;border-radius:10px;background:var(--surface-2);font-size:var(--fs-12);line-height:1.55;white-space:pre-wrap;color:var(--ink-2)}
+.lc pre{margin:10px 0 0;padding:12px 14px;max-height:280px;overflow:auto;border-radius:10px;background:var(--surface-2);font-size:var(--fs-sm);line-height:1.55;white-space:pre-wrap;color:var(--ink-2)}
 
 .cmd{display:flex;align-items:flex-start;gap:4px;margin-top:auto;padding:6px;border-radius:10px;background:color-mix(in srgb,var(--ink) 92%,var(--bg))}
-.cmd pre{flex:1;min-width:0;margin:0;padding:6px 8px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--fs-12_5);line-height:1.6;color:var(--bg)}
-.cmd .tb{flex:none;height:28px;background:color-mix(in srgb,var(--bg) 14%,transparent);color:var(--bg);font-size:var(--fs-12)}
+.cmd pre{flex:1;min-width:0;margin:0;padding:6px 8px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--fs-md);line-height:1.6;color:var(--bg)}
+.cmd .tb{flex:none;height:28px;background:color-mix(in srgb,var(--bg) 14%,transparent);color:var(--bg);font-size:var(--fs-sm)}
 @media (hover:hover){.cmd .tb:hover{background:color-mix(in srgb,var(--bg) 26%,transparent);color:var(--bg);box-shadow:none}}
 
 /* hero: the right column holds the next step, so it is not empty space */
@@ -313,192 +296,174 @@ pre.prose{margin:0;padding:14px 16px;font-size:var(--fs-12_5);line-height:1.7;wh
 /* below 1024px the diagram sits under the buttons, so it needs its own gap */
 @media (max-width:1023px){.hside{margin-top:clamp(24px,5vw,32px)}}
 .hside .cmd{margin:0}
-/* a wide screen: the title, the one-line install, and the actions on the left; the spec diagram beside them, centred */
 .hmain .cmd{margin:24px 0 14px;max-width:34rem}
 .hmain .sub{margin:0;max-width:40rem;font-size:clamp(1.0625rem,1.35vw,1.25rem);line-height:1.5;color:var(--ink-2)}
 
-/* use cases: three stages of a skill's life; the rule under a stage is dashed while the flow is a draft, accent once it is the norm */
 .uc{display:grid;grid-template-columns:minmax(0,1fr);gap:28px 16px;margin:0}
 @media (min-width:900px){.uc{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .uc-g{display:grid;gap:12px;align-content:start;min-width:0}
 .uc-h{display:flex;align-items:center;gap:10px;padding:0 2px 12px;border-bottom:2px solid var(--line-2)}
 .uc-g.draft .uc-h{border-bottom-style:dashed;border-bottom-color:var(--accent)}
 .uc-g.norm .uc-h{border-bottom-color:var(--accent)}
-.uc-n{display:grid;place-items:center;flex:none;width:26px;height:26px;border-radius:50%;background:var(--accent-fill);color:var(--accent-ink);font:650 var(--fs-12_5)/1 var(--mono)}
-.uc-h h3{font-size:var(--fs-17)}
-.uc-h .st8{margin-left:auto;font:500 var(--fs-12)/1.2 var(--mono);color:var(--muted);text-align:right}
+.uc-n{display:grid;place-items:center;flex:none;width:26px;height:26px;border-radius:50%;background:var(--accent-fill);color:var(--accent-ink);font:650 var(--fs-md)/1 var(--mono)}
+.uc-h h3{font-size:var(--fs-lg)}
+.uc-h .st8{margin-left:auto;font:500 var(--fs-sm)/1.2 var(--mono);color:var(--muted);text-align:right}
 .uc-c{display:grid;gap:8px;align-content:start;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--shadow-1)}
 @media (hover:hover){.uc-c:hover{border-color:var(--line-2)}}
-.uc-c h4{margin:0;font-size:var(--fs-16);line-height:1.3;letter-spacing:-.01em;color:var(--ink)}
-.uc-c p{margin:0;font-size:var(--fs-14);line-height:1.5}
+.uc-c h4{margin:0;font-size:var(--fs-lg);line-height:1.3;letter-spacing:-.01em;color:var(--ink)}
+.uc-c p{margin:0;font-size:var(--fs-base);line-height:1.5}
 .uc-x{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:2px}
-.uc-x code{padding:3px 9px;border-radius:7px;background:var(--xs);color:var(--x);font:650 var(--fs-12_5)/1.4 var(--mono);white-space:nowrap}
-.uc-x .ar{color:var(--muted);font-size:var(--fs-14)}
+.uc-x code{padding:3px 9px;border-radius:7px;background:var(--xs);color:var(--x);font:650 var(--fs-md)/1.4 var(--mono);white-space:nowrap}
+.uc-x .ar{color:var(--muted);font-size:var(--fs-base)}
 @media (min-width:1024px){.hh{align-items:center}}
 /* Install: prose on the left; a terminal on the right, its tabs and Copy in the bar; a command breaks only at a slash or a space */
 .ig{display:grid;grid-template-columns:minmax(0,1fr);gap:20px 0}
 @media (min-width:1024px){.ig{grid-template-columns:minmax(0,4fr) minmax(0,7fr);column-gap:clamp(40px,5vw,72px);align-items:center}}
 .ig .sh{display:block}
 .ig .sh h2{margin:0 0 16px}
-.ig-t>p{font-size:var(--fs-17);line-height:1.6}
+.ig-t>p{font-size:var(--fs-lg);line-height:1.6}
 .ig-t>p:last-child{margin:0}
 .iterm{min-width:0;border-radius:16px;background:color-mix(in srgb,var(--ink) 92%,var(--bg));color:var(--bg);box-shadow:var(--shadow-2);overflow:hidden}
 .iterm-h{display:flex;align-items:center;gap:12px;padding:0 12px 0 20px;border-bottom:1px solid color-mix(in srgb,var(--bg) 14%,transparent)}
 .itabs{display:flex;flex-wrap:wrap;gap:0 22px;min-width:0}
-.itabs button{flex:none;padding:14px 0 12px;border:0;border-bottom:2px solid transparent;background:none;color:color-mix(in srgb,var(--bg) 62%,transparent);font:500 var(--fs-14)/1 var(--sans);cursor:pointer}
+.itabs button{flex:none;padding:14px 0 12px;border:0;border-bottom:2px solid transparent;background:none;color:color-mix(in srgb,var(--bg) 62%,transparent);font:500 var(--fs-base)/1 var(--sans);cursor:pointer}
 @media (hover:hover){.itabs button:hover{color:var(--bg)}}
 .itabs button[aria-selected=true]{border-bottom-color:var(--accent-fill);color:var(--bg)}
 .itabs button:focus-visible{outline-color:var(--bg);outline-offset:-2px}
-.iterm-h .copy{margin-left:auto;flex:none;height:28px;background:color-mix(in srgb,var(--bg) 14%,transparent);color:var(--bg);font-size:var(--fs-12)}
+.iterm-h .copy{margin-left:auto;flex:none;height:28px;background:color-mix(in srgb,var(--bg) 14%,transparent);color:var(--bg);font-size:var(--fs-sm)}
 .iterm-h .copy:focus-visible{outline-color:var(--bg)}
 .iterm .tp{display:block}
-.iterm pre{margin:0;padding:18px 20px 20px;white-space:pre-wrap;overflow-wrap:normal;font:500 var(--fs-14)/1.75 var(--mono);color:var(--bg)}
+.iterm pre{margin:0;padding:18px 20px 20px;white-space:pre-wrap;overflow-wrap:normal;font:500 var(--fs-base)/1.75 var(--mono);color:var(--bg)}
 .iterm pre::before{content:"$ ";color:color-mix(in srgb,var(--bg) 60%,transparent)}
-/* the hero states the relation: the flow file is a spec, the skill implements it, and nothing executes it */
 .rel{display:grid;margin:0;padding:12px;border:1px solid var(--line);border-radius:16px;background:color-mix(in srgb,var(--surface) 70%,transparent);box-shadow:var(--shadow-1)}
 .rel-r{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;background:var(--surface)}
 .rel-r.spec{border:1.5px dashed var(--accent)}
 .rel-r.impl{border:1px solid var(--line-2)}
-.rel-r span{font-size:var(--fs-13_5);line-height:1.35;color:var(--muted)}
-.rel-r b{display:block;font-size:var(--fs-15);color:var(--ink);font-weight:650}
-.rel-r code{margin-left:auto;padding:3px 8px;border-radius:7px;background:var(--surface-2);font:600 var(--fs-12_5)/1.3 var(--mono);color:var(--ink);white-space:nowrap}
+.rel-r span{font-size:var(--fs-md);line-height:1.35;color:var(--muted)}
+.rel-r b{display:block;font-size:var(--fs-base);color:var(--ink);font-weight:650}
+.rel-r code{margin-left:auto;padding:3px 8px;border-radius:7px;background:var(--surface-2);font:600 var(--fs-md)/1.3 var(--mono);color:var(--ink);white-space:nowrap}
 .rel-r.spec code{background:var(--accent-soft);color:var(--accent)}
-.rel-e{position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;padding:8px 0 8px 36px;font:500 var(--fs-12)/1.3 var(--mono)}
+.rel-e{position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;padding:8px 0 8px 36px;font:500 var(--fs-sm)/1.3 var(--mono)}
 .rel-e::before{content:"";position:absolute;left:24px;top:0;bottom:0;border-left:1.5px solid var(--edge-2)}
 .rel-e span{display:inline-flex;align-items:center;gap:6px}
 .rel-e .g{width:13px;height:13px}
 .rel-y{color:var(--ink-2)}
 .rel-n{padding:3px 9px;border-radius:999px;background:var(--fail-soft);color:var(--fail)}
-.rel figcaption{margin:10px 2px 0;font-size:var(--fs-13);color:var(--muted)}
+.rel figcaption{margin:10px 2px 0;font-size:var(--fs-md);color:var(--muted)}
 .ctas{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.ghost{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 14px;border:1px solid var(--line-2);border-radius:11px;background:var(--surface);color:var(--ink);font:600 var(--fs-13_5)/1 var(--sans);text-decoration:none;white-space:nowrap;box-shadow:var(--shadow-1)}
+.ghost{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 14px;border:1px solid var(--line-2);border-radius:11px;background:var(--surface);color:var(--ink);font:600 var(--fs-md)/1 var(--sans);text-decoration:none;white-space:nowrap;box-shadow:var(--shadow-1)}
 @media (hover:hover){.ghost:hover{border-color:var(--edge-2)}.ghost:hover .go{transform:translateX(2px)}}
 .ghost .go{transition:transform .15s}
 @media (min-width:1024px){.hh{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}}
 
 
-/* the rows of "Use your flow" at the end of the Tutorial */
 .instf{margin:0}
 .inst{display:grid;grid-template-columns:minmax(0,1fr);margin:0;padding:0;list-style:none;counter-reset:t;border:1px solid var(--line);border-radius:16px;background:var(--surface);box-shadow:var(--shadow-1);overflow:hidden}
-/* one row per step: the step and what it is for on the left, the command on the right */
 .is{counter-increment:t;display:grid;grid-template-columns:minmax(0,1fr);gap:12px 32px;min-width:0;padding:20px 22px}
 .is+.is{border-top:1px solid var(--line)}
 @media (min-width:900px){.is{grid-template-columns:minmax(0,17rem) minmax(0,1fr);align-items:start;padding:24px 28px}}
 .is-h{display:grid;grid-template-columns:26px minmax(0,1fr);gap:4px 12px;align-items:center}
-.is-h::before{content:counter(t);grid-row:span 2;align-self:start;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--accent-fill);color:var(--accent-ink);font:650 var(--fs-12_5)/1 var(--mono)}
-.is-h h3{font-size:var(--fs-15)}
-.is-h p{grid-column:2;margin:0;font-size:var(--fs-13_5);color:var(--muted)}
+.is-h::before{content:counter(t);grid-row:span 2;align-self:start;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--accent-fill);color:var(--accent-ink);font:650 var(--fs-md)/1 var(--mono)}
+.is-h h3{font-size:var(--fs-base)}
+.is-h p{grid-column:2;margin:0;font-size:var(--fs-md);color:var(--muted)}
 .is-b{display:grid;gap:10px;min-width:0}
-.is-b>p{margin:0;font-size:var(--fs-13_5);color:var(--muted)}
+.is-b>p{margin:0;font-size:var(--fs-md);color:var(--muted)}
 .is-b .tray{justify-self:start}
-/* a chat message looks like one: no prompt sign, no terminal */
 .bubble{display:flex;align-items:center;gap:12px;padding:10px 10px 10px 16px;border:1px solid var(--line-2);border-radius:16px 16px 16px 4px;background:var(--surface-2)}
-.bubble code{font:500 var(--fs-14)/1.4 var(--mono);color:var(--ink)}
-.bubble .tb{height:28px;font-size:var(--fs-12)}
-/* a message to the agent, and what the agent does with it */
+.bubble code{font:500 var(--fs-base)/1.4 var(--mono);color:var(--ink)}
+.bubble .tb{height:28px;font-size:var(--fs-sm)}
 .asks{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:8px 16px;margin:0;padding:0;list-style:none}
 .asks li{display:contents}
 .asks .bubble{justify-content:space-between}
 .asks .bubble code{white-space:nowrap}
-.asks li>span{font-size:var(--fs-14);color:var(--ink-2)}
+.asks li>span{font-size:var(--fs-base);color:var(--ink-2)}
 @media (max-width:640px){.asks{grid-template-columns:minmax(0,1fr);gap:4px}.asks li>span{margin-bottom:8px}}
 .tb[aria-selected=true],.tb[aria-selected=true]:hover{background:var(--surface);color:var(--accent);box-shadow:0 1px 2px rgb(0 0 0 / .14),0 0 0 1px var(--line-2)}
 .tp{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
 /* with script, the panels share one grid cell: a tab switch does not change the height of the card */
 .tps{display:grid;min-width:0}.tps.js>.tp{grid-area:1/1}.tps.js>.tp[hidden]{display:grid!important;visibility:hidden}
-.tp p{margin:0;font-size:var(--fs-13_5);color:var(--muted)}
+.tp p{margin:0;font-size:var(--fs-md);color:var(--muted)}
 :is(.inst,.hinst) .cmd{margin:0;padding:10px 10px 10px 14px;align-items:center;border-radius:12px}
-/* a long command wraps inside its column; it never scrolls sideways */
-:is(.inst,.hinst) .cmd pre{white-space:pre-wrap;overflow-wrap:break-word;font-size:var(--fs-13_5);line-height:1.7}
+:is(.inst,.hinst) .cmd pre{white-space:pre-wrap;overflow-wrap:break-word;font-size:var(--fs-md);line-height:1.7}
 .nw{white-space:nowrap}
 :is(.inst,.hinst) .cmd.ps pre::before{content:"$ ";color:color-mix(in srgb,var(--bg) 72%,transparent)}
 .is-f{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:14px 22px;border-top:1px solid var(--line);background:var(--surface-2)}
-.is-f p{margin:0;font-size:var(--fs-14);color:var(--ink-2)}
+.is-f p{margin:0;font-size:var(--fs-base);color:var(--ink-2)}
 .is-f .ghost{margin-left:auto;height:34px}
 
-/* why: what a skill ships, and what joins it at run time; each part names the executor that runs it */
 .eq{display:grid;gap:clamp(18px,2.5vw,28px);margin:0 0 16px;padding:clamp(20px,3.5vw,44px);border:1px solid var(--line);border-radius:18px;background:radial-gradient(110% 130% at 0 0,var(--accent-soft),transparent 55%),var(--surface);box-shadow:var(--shadow-1)}
 .eq-f{display:flex;align-items:flex-start;gap:clamp(10px,1.6vw,20px)}
 .eq-l,.eq .op{flex:none;font-size:clamp(1.5rem,2.7vw,2.6rem);font-weight:750;letter-spacing:-.045em;line-height:1.05;color:var(--ink)}
 .eq .op{font-weight:300;color:var(--muted)}
-/* a group: its parts, and a bracket under them that says where they come from */
 .eq-g{position:relative;display:flex;align-items:stretch;gap:clamp(10px,1.6vw,20px);min-width:0;padding-bottom:42px}
 .eq-g.ship{flex:3 1 0}.eq-g.run{flex:2 1 0}
-.eq-b{position:absolute;left:0;right:0;bottom:0;display:grid;justify-items:center;gap:6px;font:600 var(--fs-11_5)/1 var(--mono);letter-spacing:.03em;color:var(--muted)}
+.eq-b{position:absolute;left:0;right:0;bottom:0;display:grid;justify-items:center;gap:6px;font:600 var(--fs-xs)/1 var(--mono);letter-spacing:.03em;color:var(--muted)}
 .eq-b::before{content:"";justify-self:stretch;height:12px;border:1.5px solid var(--edge-2);border-top:0;border-radius:0 0 10px 10px}
 .run .eq-b::before{border-style:dashed}
 .eq-t{flex:1 1 0;display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px 12px 12px;border-radius:12px;transition:background .15s,box-shadow .15s}
 .eq-t>.w{white-space:nowrap;font-size:clamp(1.5rem,2.7vw,2.6rem);font-weight:750;letter-spacing:-.045em;line-height:1.05;color:var(--x)}
-.eq-t>.era{font:600 var(--fs-11_5)/1.3 var(--mono);letter-spacing:.03em;color:var(--muted)}
+.eq-t>.era{font:600 var(--fs-xs)/1.3 var(--mono);letter-spacing:.03em;color:var(--muted)}
 /* a part with two folders shows two chips that wrap inside the part, so no chip runs past its frame */
 .eq-t>.pths{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
-.eq-t .pth{align-self:flex-start;max-width:100%;white-space:nowrap;padding:3px 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface);font:500 var(--fs-12)/1.4 var(--mono);color:var(--ink-2);}
-.eq-t>.by{padding-top:8px;font-size:var(--fs-13);line-height:1.4;color:var(--ink-2)}
-.eq-t>.by code{display:inline-block;margin:0 0 4px;padding:3px 8px;border-radius:7px;background:var(--xs);color:var(--x);font:650 var(--fs-13)/1.2 var(--mono)}
+.eq-t .pth{align-self:flex-start;max-width:100%;white-space:nowrap;padding:3px 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface);font:500 var(--fs-sm)/1.4 var(--mono);color:var(--ink-2);}
+.eq-t>.by{padding-top:8px;font-size:var(--fs-md);line-height:1.4;color:var(--ink-2)}
+.eq-t>.by code{display:inline-block;margin:0 0 4px;padding:3px 8px;border-radius:7px;background:var(--xs);color:var(--x);font:650 var(--fs-md)/1.2 var(--mono)}
 .eq-t.data{--x:var(--input);--xs:color-mix(in srgb,var(--input) 14%,var(--surface))}
 .eq-t.model{--x:var(--llm);--xs:var(--llm-soft)}
-/* a pointer on a part lights the parts that work together: the prompt and the model that runs it */
 @media (hover:hover){.eq:has([data-k=llm]:hover) [data-k=llm],.eq:has([data-k=code]:hover) [data-k=code],.eq:has([data-k=data]:hover) [data-k=data],.eq:has([data-k=human]:hover) [data-k=human]{background:var(--xs);box-shadow:0 0 0 1.5px var(--x)}}
-.eq figcaption{margin:0 calc(-1 * clamp(20px,3.5vw,44px)) calc(-1 * clamp(20px,3.5vw,44px));padding:10px clamp(20px,3.5vw,44px);border-top:1px solid var(--line);border-radius:0 0 18px 18px;background:color-mix(in srgb,var(--surface-2) 70%,transparent);font-size:var(--fs-12_5);color:var(--muted)}
+.eq figcaption{margin:0 calc(-1 * clamp(20px,3.5vw,44px)) calc(-1 * clamp(20px,3.5vw,44px));padding:10px clamp(20px,3.5vw,44px);border-top:1px solid var(--line);border-radius:0 0 18px 18px;background:color-mix(in srgb,var(--surface-2) 70%,transparent);font-size:var(--fs-md);color:var(--muted)}
 .eq figcaption a{color:inherit}
 @media (prefers-reduced-motion:reduce){.eq-t{transition:none}}
-/* a narrow screen: one part under the other, and the operators small */
-/* a narrow screen: "skill =" on one line, then one row per part (its word beside its facts), each group behind its rule */
 @media (max-width:899px){
   .eq-f{display:grid;grid-template-columns:auto 1fr;align-items:baseline;gap:10px 10px}
-  .eq-g{grid-column:1/-1;display:grid;gap:12px;padding:0 0 0 14px;border-left:1.5px solid var(--edge-2)}
-  .eq-g.run{border-left-style:dashed}
+  .eq-g{grid-column:1/-1;display:grid;gap:12px;padding:0}
   .eq-g .op,.eq-g+.op{display:none}
   /* a part keeps 10 to 12 px inside its frame, which the pointer draws; the label of the group lines up with the text of the parts */
   .eq-b{position:static;justify-items:start;order:-1;padding-left:12px}.eq-b::before{display:none}
   .eq-t{display:grid;grid-template-columns:minmax(6.5rem,auto) minmax(0,1fr);align-items:baseline;gap:2px 12px;padding:10px 12px}
-  .eq-t>.w{grid-row:1/span 3;font-size:var(--fs-22)}
+  .eq-t>.w{grid-row:1/span 3;font-size:var(--fs-xl)}
   /* the plus moves into the word, so a part reads as a term of the sum */
   .eq-g>.eq-t~.eq-t>.w::before,.run>.eq-t:first-of-type>.w::before{content:"+ ";font-weight:300;color:var(--muted)}
   .eq-t>.era,.eq-t>.pth,.eq-t>.pths{grid-column:2}
   .eq-t>.pth,.eq-t>.pths{justify-self:start}
-  .eq-t .pth{justify-self:start;font-size:var(--fs-11_5);padding:1px 6px}
-  .eq-t>.by{grid-column:2;padding-top:2px;font-size:var(--fs-12_5)}
+  .eq-t .pth{justify-self:start;font-size:var(--fs-xs);padding:1px 6px}
+  .eq-t>.by{grid-column:2;padding-top:2px;font-size:var(--fs-md)}
   .eq-t>.by br{display:none}
-  .eq-t>.by code{margin:0 6px 0 0;padding:1px 6px;font-size:var(--fs-12)}
+  .eq-t>.by code{margin:0 6px 0 0;padding:1px 6px;font-size:var(--fs-sm)}
 }
 
-/* why KDL: four reasons */
 .why4{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin:0 0 16px;padding:0;list-style:none;counter-reset:w}
 @media (min-width:600px){.why4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (min-width:1280px){.why4{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .why4 li{counter-increment:w;display:grid;gap:6px;align-content:start;padding:18px 20px;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--shadow-1)}
-.why4 li::before{content:counter(w,decimal-leading-zero);font:600 var(--fs-13)/1 var(--mono);color:var(--accent)}
-.why4 p{margin:0;font-size:var(--fs-14)}
+.why4 li::before{content:counter(w,decimal-leading-zero);font:600 var(--fs-md)/1 var(--mono);color:var(--accent)}
+.why4 p{margin:0;font-size:var(--fs-base)}
 
-/* the playground in the page */
 .pg{border:1px solid var(--line-2);border-radius:16px;overflow:hidden;background:var(--surface);box-shadow:var(--shadow-2)}
-/* the bar over the playground: the file, the sections of Help, and the way out to a tab of its own */
 .pgbar{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px 16px;padding:10px 12px 10px 16px;border-bottom:1px solid var(--line);background:var(--surface-2)}
 .pgbar .file{min-width:0;overflow:hidden;white-space:nowrap}
 @media (max-width:899px){.pgbar{grid-template-columns:minmax(0,1fr) auto}.chap{grid-column:1/-1;grid-row:2}}
 .chap{display:flex;align-items:center;gap:6px;min-width:0;overflow-x:auto;scrollbar-width:none;justify-self:center}
 .chap::-webkit-scrollbar{display:none}
 @media (max-width:899px){.chap{justify-self:stretch}}
-.chl{display:inline-flex;align-items:center;gap:6px;flex:none;margin-right:4px;font:600 var(--fs-11_5)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
-.ch{display:inline-flex;align-items:center;gap:7px;flex:none;height:32px;padding:0 12px 0 5px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink);font:500 var(--fs-13)/1 var(--sans);text-decoration:none;box-shadow:var(--shadow-1);transition:border-color .15s,background .15s}
-.cn{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font:650 var(--fs-11)/1 var(--mono)}
+.chl{display:inline-flex;align-items:center;gap:6px;flex:none;margin-right:4px;font:600 var(--fs-xs)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.ch{display:inline-flex;align-items:center;gap:7px;flex:none;height:32px;padding:0 12px 0 5px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink);font:500 var(--fs-md)/1 var(--sans);text-decoration:none;box-shadow:var(--shadow-1);transition:border-color .15s,background .15s}
+.cn{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font:650 var(--fs-xs)/1 var(--mono)}
 @media (hover:hover){.ch:hover{border-color:color-mix(in srgb,var(--accent) 55%,var(--line))}}
 .ch[aria-current=true]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
 .ch[aria-current=true] .cn{background:var(--accent-fill);color:var(--accent-ink)}
 .newtab{height:36px}
 @media (prefers-reduced-motion:reduce){.ch{transition:none}}
-.pg .ghost{height:32px;font-size:var(--fs-13)}
+.pg .ghost{height:32px;font-size:var(--fs-md)}
 .pg iframe{display:block;width:100%;height:min(86vh,920px);min-height:560px;border:0;background:var(--bg)}
 
-/* tutorial: a rail of steps, and the flow of the step in view; added lines and changed cards are marked */
 .tut{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin:0}
 @media (min-width:1024px){.tut{grid-template-columns:260px minmax(0,1fr);align-items:start}}
 .rail{position:relative;display:flex;gap:4px;overflow-x:auto;padding:4px;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--shadow-1);scrollbar-width:thin}
 @media (min-width:1024px){.rail{flex-direction:column;position:sticky;top:calc(var(--top-h) + 16px);overflow:visible}}
-.st{display:flex;align-items:center;gap:10px;flex:none;min-height:40px;padding:6px 12px 6px 6px;border:0;border-radius:10px;background:none;color:var(--ink-2);font:500 var(--fs-13_5)/1.25 var(--sans);text-align:left;cursor:pointer}
+.st{display:flex;align-items:center;gap:10px;flex:none;min-height:40px;padding:6px 12px 6px 6px;border:0;border-radius:10px;background:none;color:var(--ink-2);font:500 var(--fs-md)/1.25 var(--sans);text-align:left;cursor:pointer}
 @media (hover:hover){.st:hover{background:var(--surface-2);color:var(--ink)}}
-.sn{display:grid;place-items:center;flex:none;width:26px;height:26px;border-radius:50%;border:1.5px solid var(--line-2);background:var(--surface);font:600 var(--fs-12)/1 var(--mono);color:var(--muted);transition:background .2s,color .2s,border-color .2s}
+.sn{display:grid;place-items:center;flex:none;width:26px;height:26px;border-radius:50%;border:1.5px solid var(--line-2);background:var(--surface);font:600 var(--fs-sm)/1 var(--mono);color:var(--muted);transition:background .2s,color .2s,border-color .2s}
 .st.done .sn{border-color:transparent;background:var(--accent-soft);color:var(--accent)}
 .st[aria-selected=true]{background:var(--accent-soft);color:var(--ink);font-weight:600}
 .st[aria-selected=true] .sn{border-color:transparent;background:var(--accent-fill);color:var(--accent-ink)}
@@ -507,22 +472,23 @@ pre.prose{margin:0;padding:14px 16px;font-size:var(--fs-12_5);line-height:1.7;wh
 .tpanels{display:grid;gap:24px;min-width:0}
 .tpn{display:grid;gap:12px;min-width:0}
 .tnote{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
-.tct{font:600 var(--fs-12)/1 var(--mono);letter-spacing:.06em;color:var(--accent)}
+.tct{font:600 var(--fs-sm)/1 var(--mono);letter-spacing:.06em;color:var(--accent)}
 .tnote h3{font-size:clamp(1.2rem,2vw,1.5rem);letter-spacing:-.025em}
-.tnote p{margin:0;font-size:var(--fs-15)}
+.tnote p{margin:0;font-size:var(--fs-base)}
 .ex.tex{margin:0}
 .tex pre.lines{white-space:normal;tab-size:2}
 .tex pre.lines .ln{display:block;min-height:1.7em;padding-left:5ch;white-space:pre-wrap;overflow-wrap:anywhere}
 .tex pre.lines .ln::before{margin-left:-5ch}
 .tex .cv{padding:22px 14px}
 .tex .delta{display:inline-flex;gap:4px}
-.tag.add,.tag.del{padding:2px 7px;border-radius:999px;font:600 var(--fs-11)/1.3 var(--mono)}
+.tag.add,.tag.del{padding:2px 7px;border-radius:999px;font:600 var(--fs-xs)/1.3 var(--mono)}
 .tag.add{background:var(--code-soft);color:var(--code)}
 .tag.del{background:var(--fail-soft);color:var(--fail)}
-.legend{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font:500 var(--fs-12)/1 var(--sans);color:var(--muted)}
+.legend{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font:500 var(--fs-sm)/1 var(--sans);color:var(--muted)}
 .legend i{width:14px;height:10px;border-radius:3px;border:2px solid var(--accent)}
 .legend i.chg{border-style:dashed;margin-left:6px}
-.tex .ln.add{border-radius:0;background:color-mix(in srgb,var(--code-soft) 80%,transparent);box-shadow:inset 3px 0 0 var(--code)}
+.tex .ln.add{position:relative;border-radius:0;background:color-mix(in srgb,var(--code-soft) 80%,transparent)}
+.tex .ln.add::after{content:"+";position:absolute;left:0;top:0;color:var(--code);font-weight:700}
 .tex .ln.add::before{color:var(--code);font-weight:700}
 .tex :is(.n,.a,.ctx,.chip,.inv,.ep).new{outline:2px solid var(--accent);outline-offset:2px}
 .tex :is(.n,.a,.ctx,.chip,.inv,.ep).chg{outline:2px dashed var(--accent);outline-offset:2px}
@@ -540,7 +506,6 @@ pre.prose{margin:0;padding:14px 16px;font-size:var(--fs-12_5);line-height:1.7;wh
 .tnav button:disabled{opacity:.45;cursor:default;filter:none}
 .tdone{display:grid;gap:12px;padding:18px 20px;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));border-radius:14px;background:var(--accent-soft)}
 .tdone p{margin:0;color:var(--ink)}
-/* after the steps: how to use a flow, in the rows of the Install card */
 .use{margin-top:clamp(28px,4vw,48px)}
 .use-h{margin:0 0 14px;font-size:clamp(1.25rem,1.9vw,1.6rem);line-height:1.2;letter-spacing:-.025em}
 
@@ -548,7 +513,7 @@ pre.prose{margin:0;padding:14px 16px;font-size:var(--fs-12_5);line-height:1.7;wh
 .pages .g{width:18px;height:18px}
 
 footer{margin-top:clamp(40px,5vw,64px);border-top:1px solid var(--line)}
-footer .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;padding-top:24px;padding-bottom:40px;font-size:var(--fs-13);color:var(--muted)}
+footer .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;padding-top:24px;padding-bottom:40px;font-size:var(--fs-md);color:var(--muted)}
 footer a{margin-left:auto;color:var(--muted)}
 </style>
 </head>
@@ -715,7 +680,8 @@ Load the style-guide skill. Group the changes by type: features first, then fixe
 <div class="iterm" role="group" aria-label="Install commands">
 <div class="iterm-h"><div class="itabs" role="tablist" aria-label="Ways to install"><button type="button" role="tab" id="t-cli" aria-controls="p-cli" aria-selected="true">skills CLI</button><button type="button" role="tab" id="t-kst" aria-controls="p-kst" aria-selected="false" tabindex="-1">kasetto</button><button type="button" role="tab" id="t-cc" aria-controls="p-cc" aria-selected="false" tabindex="-1">Claude Code</button><button type="button" role="tab" id="t-cx" aria-controls="p-cx" aria-selected="false" tabindex="-1">Codex</button><button type="button" role="tab" id="t-hand" aria-controls="p-hand" aria-selected="false" tabindex="-1">by hand</button></div><button type="button" class="tb copy" data-copy="tab">Copy</button></div>
 <div class="tps"><div class="tp" role="tabpanel" id="p-cli" aria-labelledby="t-cli"><pre><code>npx skills add skovtunenko/<wbr>skillflow</code></pre></div>
-<div class="tp" role="tabpanel" id="p-kst" aria-labelledby="t-kst"><pre><code>kst add https://<wbr>github.com/<wbr>skovtunenko/<wbr>skillflow --skill skillflow --project</code></pre></div>
+<div class="tp" role="tabpanel" id="p-kst" aria-labelledby="t-kst"><pre><code>test -f kasetto.yaml || echo "agent: claude-code" &gt; kasetto.yaml
+kst add https://<wbr>github.com/<wbr>skovtunenko/<wbr>skillflow --skill skillflow --project</code></pre></div>
 <div class="tp" role="tabpanel" id="p-cc" aria-labelledby="t-cc"><pre><code>claude plugin marketplace add skovtunenko/<wbr>skillflow
 claude plugin install skillflow@skillflow</code></pre></div>
 <div class="tp" role="tabpanel" id="p-cx" aria-labelledby="t-cx"><pre><code>codex plugin marketplace add skovtunenko/<wbr>skillflow
@@ -832,7 +798,7 @@ cp -R skillflow/<wbr>skills/<wbr>skillflow <span class="nw">&lt;skills-folder&gt
 <li><h3>Nothing to install</h3><p>SkillFlow ships its KDL parser, with no dependencies.</p></li>
 </ul>
 <div class="tw wide kdlt" tabindex="0" role="region" aria-label="KDL compared with Markdown and Markdoc"><table>
-<caption class="muted" style="caption-side:bottom;text-align:left;padding:10px 16px;font-size:var(--fs-13)">— not compared</caption>
+<caption class="muted" style="caption-side:bottom;text-align:left;padding:10px 16px;font-size:var(--fs-md)">— not compared</caption>
 <thead><tr><th></th><th>KDL 2.0 · chosen</th><th>Structured Markdown</th><th>Markdoc</th></tr></thead>
 <tbody>
 <tr><th scope="row">Skeleton for a script</th><td>Nodes, arguments, properties, and child blocks; a parser returns the tree</td><td>Own conventions and an own parser; only a linter catches "almost right" text</td><td>Tags <code>{% tag %}</code> on Markdown nodes</td></tr>
@@ -859,7 +825,6 @@ cp -R skillflow/<wbr>skills/<wbr>skillflow <span class="nw">&lt;skills-folder&gt
 </main>
 <footer><div class="wrap"><span>SkillFlow <!--version--></span><span>MIT License</span><a href="#what">Back to top ↑</a></div></footer>
 <script>
-// theme: auto has no attribute, so the page follows the system; a choice is kept in this browser
 const root = document.documentElement, themeTray = document.querySelector(".theme");
 const themeBtns = [...themeTray.querySelectorAll("[data-theme-set]")];
 const paintTheme = () => { const t = root.dataset.theme || "auto"; for (const b of themeBtns) b.setAttribute("aria-pressed", String(b.dataset.themeSet === t)); };
@@ -872,7 +837,6 @@ for (const b of themeBtns) b.addEventListener("click", () => {
 themeTray.hidden = false;
 paintTheme();
 
-// the section in view is marked in the top bar
 const tocLinks = new Map([...document.querySelectorAll(".toc a")].map((a) => [a.hash.slice(1), a]));
 const spy = new IntersectionObserver((entries) => {
   for (const e of entries) if (e.isIntersecting) for (const [id, a] of tocLinks) {
@@ -905,7 +869,6 @@ if (tabs.length) pick(tabs[0]);
 
 const said = document.getElementById("said");
 for (const b of document.querySelectorAll("button.copy")) b.addEventListener("click", async () => {
-  // the Install terminal has one Copy in its bar: it copies the command of the open tab
   const src = b.dataset.copy === "tab" ? b.closest(".iterm").querySelector(".tp:not([hidden]) pre") : b.previousElementSibling, text = src.textContent;
   try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; said.textContent = "Copied to the clipboard."; }
   catch { getSelection().selectAllChildren(src); b.textContent = "Select it"; said.textContent = "The browser did not allow a copy. Select the text and copy it."; }
@@ -918,6 +881,7 @@ if (tut) {
   const stepTabs = [...tut.querySelectorAll('[role="tab"]')], nav = tut.querySelector(".tnav"), done = document.querySelector(".tdone");
   const pos = nav.querySelector(".tpos"), [back, next] = nav.querySelectorAll("button");
   let at = 0;
+  const scrollTheRailAndNotThePage = (rail, t) => rail.scrollTo({left: t.offsetLeft - (rail.clientWidth - t.offsetWidth) / 2});
   const go = (i, focus) => {
     at = Math.max(0, Math.min(stepTabs.length - 1, i));
     stepTabs.forEach((t, k) => {
@@ -928,9 +892,8 @@ if (tut) {
     nav.querySelector(".tbar i").style.setProperty("--p", `${(at + 1) / stepTabs.length * 100}%`);
     back.disabled = at === 0; next.disabled = at === stepTabs.length - 1;
     done.hidden = at !== stepTabs.length - 1;
-    // scroll the rail only: scrollIntoView would also scroll the page, on load too
     const t = stepTabs[at], rail = t.parentElement;
-    rail.scrollTo({left: t.offsetLeft - (rail.clientWidth - t.offsetWidth) / 2});
+    scrollTheRailAndNotThePage(rail, t);
     if (focus) stepTabs[at].focus();
   };
   stepTabs.forEach((t, k) => {
@@ -945,12 +908,13 @@ if (tut) {
   next.addEventListener("click", () => go(at + 1));
   nav.hidden = false;
   go(0);
-  // the marks animate only after a step is chosen, not on the first paint
-  requestAnimationFrame(() => tut.classList.add("live"));
+  const animateMarksOfTheStepsChosenLater = () => tut.classList.add("live");
+  requestAnimationFrame(animateMarksOfTheStepsChosenLater);
 }
 
 // a link to a section of Help opens it in the playground of this page; the viewer reads the address of its frame
 const frame = document.querySelector(".pg iframe");
+const changeAddressWithoutScrollingThisPage = (w, hash) => { w.history.replaceState(null, "", hash); w.dispatchEvent(new HashChangeEvent("hashchange")); };
 for (const a of document.querySelectorAll("a[data-help]")) a.addEventListener("click", (e) => {
   if (!frame) return;
   e.preventDefault();
@@ -958,9 +922,8 @@ for (const a of document.querySelectorAll("a[data-help]")) a.addEventListener("c
   document.getElementById("playground").scrollIntoView({behavior: matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth"});
   const hash = "#" + a.dataset.help;
   try {
-    // a loaded playground: write its address without a navigation, which would also scroll this page, and tell the viewer
-    const w = frame.contentWindow;
-    if (w.location.pathname.endsWith("/play/") && w.skillflow) { w.history.replaceState(null, "", hash); w.dispatchEvent(new HashChangeEvent("hashchange")); return; }
+    const w = frame.contentWindow, isLoaded = w.location.pathname.endsWith("/play/") && w.skillflow;
+    if (isLoaded) { changeAddressWithoutScrollingThisPage(w, hash); return; }
   } catch { /* another origin, as a file opened from disk: load the address */ }
   frame.src = "play/" + hash;
 });
@@ -974,14 +937,14 @@ for (const fig of document.querySelectorAll("[data-pair]")) {
     fig.classList.toggle("hl", !!key);
     for (const el of fig.querySelectorAll(".ln,[data-node],[data-by]")) el.classList.toggle("on", !!key && el.dataset[k] === v);
   };
+  const showThePairedLineBelowAStackedGraph = () => fig.querySelector(".ln.on")?.scrollIntoView({block: "nearest"});
   fig.addEventListener("click", (e) => {
     const t = e.target.closest("[data-node],button[data-by]");
     if (!t) return;
     pin = pin === keyOf(t) ? "" : keyOf(t);
     for (const b of fig.querySelectorAll("button")) b.setAttribute("aria-pressed", String(keyOf(b) === pin));
     show(pin);
-    // a stacked layout puts the code below the graph: bring the paired line into view
-    if (pin && t.closest(".cv")) fig.querySelector(".ln.on")?.scrollIntoView({block: "nearest"});
+    if (pin && t.closest(".cv")) showThePairedLineBelowAStackedGraph();
   });
   fig.addEventListener("mouseover", (e) => { const t = e.target.closest("[data-node]"); show(t ? keyOf(t) : pin); });
   fig.addEventListener("mouseleave", () => show(pin));

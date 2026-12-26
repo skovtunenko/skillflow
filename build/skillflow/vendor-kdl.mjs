@@ -1,11 +1,12 @@
-// Vendors the KDL v2 parser @bgotink/kdl into the SkillFlow skill (OpenSpec change
-// productivity-skillflow-port-to-javascript, design D4). Node built-ins only; no bundler.
+// Vendors the KDL v2 parser @bgotink/kdl into the SkillFlow skill, which downloads nothing at run time.
+// Node built-ins only; no bundler.
+// Run it in this folder:
 //
-//   node build/productivity/skillflow/vendor-kdl.mjs --outdated          pinned and registry versions
-//   node build/productivity/skillflow/vendor-kdl.mjs --check             vendored files = pinned package files
-//   node build/productivity/skillflow/vendor-kdl.mjs --update [VERSION]  vendor VERSION (default: latest) after tests pass
-//   node build/productivity/skillflow/vendor-kdl.mjs --suite [DIR]       KDL 2.0.0 test suite on DIR (default: vendored)
+//   node vendor-kdl.mjs --check             vendored files = pinned package files
+//   node vendor-kdl.mjs --update [VERSION]  vendor VERSION (default: latest) after tests pass
+//   node vendor-kdl.mjs --suite [DIR]       KDL 2.0.0 test suite on DIR (default: vendored)
 //
+// vendor-outdated.mjs tells whether an update is due.
 // Every mode except --suite on a local DIR needs the network. Behind an HTTP proxy, set NODE_USE_ENV_PROXY=1.
 import {spawnSync} from "node:child_process";
 import {createHash} from "node:crypto";
@@ -40,8 +41,7 @@ async function get(url) {
 
 const download = async (url) => Buffer.from(await (await get(url)).arrayBuffer());
 
-/** Regular files of a .tar.gz as path -> bytes, first path segment removed (npm "package/", GitHub "kdl-2.0.0/"). */
-function untar(gz) {
+function untarWithoutTopFolder(gz) {
   const data = gunzipSync(gz), files = new Map();
   let longPath = null;
   for (let at = 0; at + 512 <= data.length;) {
@@ -62,8 +62,7 @@ function untar(gz) {
   return files;
 }
 
-/** Files reached from index.js through relative import/export statements, sorted. */
-function closure(files) {
+function filesReachedFromIndex(files) {
   const seen = new Set();
   const visit = (path) => {
     if (seen.has(path)) return;
@@ -88,24 +87,23 @@ async function fetchPackage(tarball, integrity) {
   const gz = await download(tarball);
   const actual = `sha512-${sha("sha512", gz, "base64")}`;
   if (actual !== integrity) fail(`${tarball}: integrity ${actual} does not match ${integrity}`);
-  return untar(gz);
+  return untarWithoutTopFolder(gz);
 }
 
-/** KDL 2.0.0 suite on the parser in dir: inputs with an expected_kdl file must parse; the others must fail. */
 async function runSuite(dir, pinnedSha256) {
   const gz = await download(SUITE.url);
   const digest = sha("sha256", gz);
   if (pinnedSha256 && digest !== pinnedSha256) fail(`${SUITE.url}: sha256 ${digest} does not match the pinned ${pinnedSha256}`);
-  const files = untar(gz);
+  const files = untarWithoutTopFolder(gz);
   const {parse} = await import(pathToFileURL(join(dir, "index.js")).href);
   const inputs = [...files.keys()].filter((path) => path.startsWith(`${SUITE.cases}input/`) && path.endsWith(".kdl")).sort();
   const bad = [];
   for (const path of inputs) {
     const name = posix.basename(path);
-    const want = files.has(`${SUITE.cases}expected_kdl/${name}`);
-    let got = true;
-    try { parse(files.get(path).toString("utf8")); } catch { got = false; }
-    if (got !== want) bad.push(`${name}: expected ${want ? "parse" : "error"}`);
+    const mustParse = files.has(`${SUITE.cases}expected_kdl/${name}`);
+    let parsed = true;
+    try { parse(files.get(path).toString("utf8")); } catch { parsed = false; }
+    if (parsed !== mustParse) bad.push(`${name}: expected ${mustParse ? "parse" : "error"}`);
   }
   if (!inputs.length) fail(`${SUITE.url}: no test cases under ${SUITE.cases}`);
   return {sha256: digest, agree: inputs.length - bad.length, total: inputs.length, bad};
@@ -113,17 +111,10 @@ async function runSuite(dir, pinnedSha256) {
 
 const report = (suite) => `KDL 2.0.0 suite: ${suite.agree}/${suite.total} agree` + suite.bad.map((line) => `\n  ${line}`).join("");
 
-async function outdated() {
-  const pin = readPin(), meta = await registry();
-  const tags = Object.entries(meta["dist-tags"]).map(([tag, version]) => `${tag} ${version}`).join(", ");
-  console.log(`pinned ${pin.version}; registry: ${tags}`);
-  console.log(pin.version === meta["dist-tags"].latest ? "up to date" : "update available: run --update");
-}
-
 async function check() {
   const pin = readPin();
   const files = await fetchPackage(pin.tarball, pin.integrity);
-  const expected = [...closure(files), licenseOf(files)].sort();
+  const expected = [...filesReachedFromIndex(files), licenseOf(files)].sort();
   const problems = [];
   if (JSON.stringify(expected) !== JSON.stringify(Object.keys(pin.files))) problems.push("the file list in PIN.json does not match the package closure");
   for (const [path, digest] of Object.entries(pin.files)) {
@@ -141,9 +132,8 @@ async function check() {
 function skillflowTests() {
   const tests = existsSync(TESTS) ? readdirSync(TESTS).filter((name) => name.endsWith(".test.mjs")) : [];
   if (!tests.length) { console.log("SkillFlow tests: none yet (*.test.mjs), skipped"); return true; }
-  // The tests need no network; the proxy flag makes child processes print certificate errors that break stderr checks.
-  const {NODE_USE_ENV_PROXY, ...env} = process.env;
-  return spawnSync(process.execPath, ["--test", ...tests.map((name) => join(TESTS, name))], {stdio: "inherit", env}).status === 0;
+  const {NODE_USE_ENV_PROXY: breaksStderrChecksWithCertificateErrors, ...envForTestsWithoutNetwork} = process.env;
+  return spawnSync(process.execPath, ["--test", ...tests.map((name) => join(TESTS, name))], {stdio: "inherit", env: envForTestsWithoutNetwork}).status === 0;
 }
 
 async function update(requested) {
@@ -151,25 +141,25 @@ async function update(requested) {
   const version = requested ?? meta["dist-tags"].latest;
   const dist = meta.versions[version]?.dist ?? fail(`${PACKAGE}@${version} is not in the registry`);
   const files = await fetchPackage(dist.tarball, dist.integrity);
-  const list = [...closure(files), licenseOf(files)].sort();
+  const list = [...filesReachedFromIndex(files), licenseOf(files)].sort();
 
-  const staging = mkdtempSync(join(dirname(VENDOR), ".staging-")) // same folder, so renameSync stays on one file system;
-  for (const path of list) { mkdirSync(dirname(join(staging, path)), {recursive: true}); writeFileSync(join(staging, path), files.get(path)); }
+  const stagingOnTheFileSystemOfVendor = mkdtempSync(join(dirname(VENDOR), ".staging-"));
+  for (const path of list) { mkdirSync(dirname(join(stagingOnTheFileSystemOfVendor, path)), {recursive: true}); writeFileSync(join(stagingOnTheFileSystemOfVendor, path), files.get(path)); }
   const previous = existsSync(PIN_FILE) ? readPin() : null;
-  const suite = await runSuite(staging, previous?.suite?.sha256);
+  const suite = await runSuite(stagingOnTheFileSystemOfVendor, previous?.suite?.sha256);
   console.log(report(suite));
-  if (suite.agree < SUITE.minimum) { rmSync(staging, {recursive: true}); fail(`fewer than ${SUITE.minimum} suite cases agree; nothing changed`); }
+  if (suite.agree < SUITE.minimum) { rmSync(stagingOnTheFileSystemOfVendor, {recursive: true}); fail(`fewer than ${SUITE.minimum} suite cases agree; nothing changed`); }
 
   const pin = {
     package: PACKAGE, version, tarball: dist.tarball, integrity: dist.integrity,
     suite: {url: SUITE.url, sha256: suite.sha256, minimum: SUITE.minimum, agree: suite.agree, total: suite.total},
     files: Object.fromEntries(list.map((path) => [path, sha("sha256", files.get(path))])),
   };
-  writeFileSync(join(staging, "PIN.json"), JSON.stringify(pin, null, 2) + "\n");
-  const backup = existsSync(VENDOR) ? `${staging}.previous` : null;
+  writeFileSync(join(stagingOnTheFileSystemOfVendor, "PIN.json"), JSON.stringify(pin, null, 2) + "\n");
+  const backup = existsSync(VENDOR) ? `${stagingOnTheFileSystemOfVendor}.previous` : null;
   if (backup) renameSync(VENDOR, backup);
   mkdirSync(dirname(VENDOR), {recursive: true});
-  renameSync(staging, VENDOR);
+  renameSync(stagingOnTheFileSystemOfVendor, VENDOR);
   if (!skillflowTests()) {
     rmSync(VENDOR, {recursive: true});
     if (backup) renameSync(backup, VENDOR);
@@ -180,12 +170,11 @@ async function update(requested) {
 }
 
 const {values, positionals} = parseArgs({allowPositionals: true, options: {
-  outdated: {type: "boolean"}, check: {type: "boolean"}, update: {type: "boolean"}, suite: {type: "boolean"}}});
-if (values.outdated) await outdated();
-else if (values.check) await check();
+  check: {type: "boolean"}, update: {type: "boolean"}, suite: {type: "boolean"}}});
+if (values.check) await check();
 else if (values.update) await update(positionals[0]);
 else if (values.suite) {
   const suite = await runSuite(resolve(positionals[0] ?? VENDOR), existsSync(PIN_FILE) ? readPin().suite.sha256 : null);
   console.log(report(suite));
   if (suite.agree < SUITE.minimum) process.exitCode = 1;
-} else fail("use --outdated, --check, --update [VERSION], or --suite [DIR]");
+} else fail("use --check, --update [VERSION], or --suite [DIR]");

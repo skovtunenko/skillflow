@@ -7,21 +7,17 @@
     e.preventDefault(); openSheet(); ta.focus();
   });
   function menuOpen() { return !!document.querySelector('.tmenu:popover-open'); }
-  // N and P: the next and the previous step of the open Scenario panel
   listen(document, 'keydown', function (e) {
     var d = e.key === 'n' || e.key === 'N' ? 1 : e.key === 'p' || e.key === 'P' ? -1 : 0;
-    if (!d || e.metaKey || e.ctrlKey || e.altKey || state.view !== 'graph' || dlg.open || editable(e.target) || menuOpen() || cur().kind !== 'scenario' || !scnStep) return;
-    e.preventDefault(); scnStep(d);
+    if (!d || e.metaKey || e.ctrlKey || e.altKey || state.view !== 'graph' || dlg.open || editable(e.target) || menuOpen() || cur().kind !== 'scenario' || !moveScenarioStep) return;
+    e.preventDefault(); moveScenarioStep(d);
   });
   listen(document, 'keydown', function (e) {
-    // Escape with More or About open closes that only
-    if (e.key !== 'Escape' || state.view !== 'graph' || e.target.tagName === 'TEXTAREA' || dlg.open || menuOpen()) return;
+    if (e.key !== 'Escape' || state.view !== 'graph' || e.target.tagName === 'TEXTAREA' || document.querySelector('dialog[open]') || menuOpen()) return;
     if (state.stack.length > 1) back(); else closeSheet();
   });
 
 
-  // ---------- the shortcut card: a header button and the ? key open it; the group of the current view comes first ----------
-  // a key is written [Key] in the rows; the card lights a key while it is held, so the reader can try a key without effect
   var KEY_GROUPS = [
     { id: 'all', name: 'Everywhere', rows: [['[?]', 'Open or close this card'], ['[←] [→] on the view tabs', 'Graph, Source, Help']] },
     { id: 'graph', name: 'Graph', rows: [['[+] [−] [0], or [Ctrl]/[⌘] with the wheel', 'Zoom'], ['Arrows; [Shift] with an arrow; [Home]; [Space] with a drag', 'Move the canvas'],
@@ -31,7 +27,7 @@
     { id: 'source', name: 'Source', rows: [['[N] [P]', 'Next or previous commented line'], ['[↑] [↓]; [Shift]+[↑] [↓] on a line number', 'Move; extend the range'],
       ['[←] [→] on a line number', 'Fold or unfold'], ['[C]; [Esc]', 'Comment on the lines; clear them']] }
   ];
-  if (host) KEY_GROUPS.push({ id: 'edit', name: 'Source in Edit mode', rows: [['[Ctrl]/[⌘]+[S]', 'Save the flow file'], ['[F8]; [Shift]+[F8]', 'Next or previous problem'],
+  if (host) KEY_GROUPS.push({ id: 'edit', name: 'Source in Edit mode', rows: [['[Ctrl]/[⌘]+[K]', 'Go to a block or run a command'], ['[Ctrl]/[⌘]+[S]', 'Save the flow file'], ['[F8]; [Shift]+[F8]', 'Next or previous problem'],
     ['[Alt]+[Shift]+[F]', 'Format the text'], ['[Ctrl]/[⌘]+[Enter]', 'Check and draw again'],
     ['[Alt]+[↓]; [Ctrl]+[Space]', 'Show what fits at the cursor'], ['[↓]', 'Go into the open list'], ['[Enter]; [Tab]', 'Insert the selected item; Tab then goes to the next field'],
     ['[Tab] after a word', 'Complete the word'], ['[Esc]', 'Close the list'], ['[Esc], then [Tab]', 'Leave the text'],
@@ -60,7 +56,6 @@
   var keysBtn = button('icon-btn kbtn', glyph('keys'), null, 'Keyboard shortcuts (?)');
   keysBtn.setAttribute('popovertarget', keysMenu.id);
   themeBtn.parentNode.insertBefore(keysBtn, themeBtn);
-  // under the button, its right edge on the button's right edge, inside the window
   keysMenu.addEventListener('beforetoggle', function (e) {
     if (e.newState !== 'open') return;
     drawKeys();

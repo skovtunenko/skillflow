@@ -6,13 +6,8 @@ const KEY = "skillflow-editor", VIEWS = ["graph", "source"], SPLITS = ["one", "c
 /** The graph's share of the page in percent, kept inside 20–80 so neither side closes. */
 export const clampRatio = (percent) => Math.min(80, Math.max(20, Math.round(Number(percent)) || 55)); // 55: the default share, a little more than half for the graph, as in viewer/model.js
 
-/** `name=value` of the choices, for a cookie or for readPrefs. */
 export const prefsPair = ({view, split, ratio, srcMode, panelShut, dir, order}) => `${KEY}=${view}.${split || "one"}.${clampRatio(ratio)}.${srcMode}.${panelShut ? "shut" : "open"}.${split || dir || "cols"}.${order === "sg" ? "sg" : "gs"}`;
 
-/**
- * The choices that `saved` holds (a cookie string). With nothing saved, or a pair this version does not know, the page starts as an editor:
- * the text in Edit mode, with the graph beside it on a wide window, and the details panel hidden.
- */
 export function readPrefs(saved, narrow = false) {
   const [view, split, ratio, mode, panel, dir, order] = new RegExp(`(?:^|;\\s*)${KEY}=([^;]*)`).exec(saved ?? "")?.[1].split(".") ?? [];
   // ratio 55: the default share, a little more than half for the graph, as in viewer/model.js

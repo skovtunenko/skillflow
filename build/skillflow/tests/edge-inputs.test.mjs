@@ -8,7 +8,8 @@ import {tmpDir} from "./tmp.mjs";
 import {SKILL} from "./skill-path.mjs";
 
 const CLI = path.join(SKILL, "scripts/skillflow.mjs");
-delete process.env.NODE_USE_SYSTEM_CA; // children print keychain errors to stderr in a sandbox
+const PRINTS_KEYCHAIN_ERRORS_TO_STDERR_IN_A_SANDBOX = "NODE_USE_SYSTEM_CA";
+delete process.env[PRINTS_KEYCHAIN_ERRORS_TO_STDERR_IN_A_SANDBOX];
 
 const run = (...args) => spawnSync("node", [CLI, ...args], {encoding: "utf8"});
 const tmp = () => tmpDir("sf-edge-");
@@ -58,7 +59,6 @@ test("render refuses a page it cannot read and leaves it unchanged", {skip: proc
   assert.equal(fs.readFileSync(page, "utf8"), before);
 });
 
-// Feedback from 20 reverse runs (2026-11-14): page name and version, closing end, library writes, depth in catch, router size base.
 const skill = (dir, md, files = {}) => {
   const root = path.join(dir, "sk");
   fs.mkdirSync(path.join(root, "references"), {recursive: true});

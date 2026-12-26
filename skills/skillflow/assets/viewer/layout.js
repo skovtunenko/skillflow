@@ -1,73 +1,99 @@
   // Owns the card elements and the block layout of a flow. Fills canvas.js's els with the cards it makes.
   // ---------- node cards ----------
+  // the last lines of a card: the file it runs, what it gives, the tools and the skill it uses, and its label in the skill
   function foot(n) {
-    var f = el('div', 'nf');
-    // a node input is material the skill asks the user for there
-    [['tools', 'tool', 'tool'], ['inputs', 'input', 'ask'], ['outputs', 'output', 'output']].forEach(function (k) {
-      var c = (n[k[0]] || []).length;
-      if (c) f.appendChild(add(el('span'), glyph(k[1]), document.createTextNode(c + ' ' + k[2] + (c === 1 ? '' : 's'))));
-    });
-    if (n.file) f.appendChild(add(el('span'), glyph('script'), document.createTextNode('script')));
-    if (n.skill) f.appendChild(add(el('span'), glyph('skill'), document.createTextNode('skill')));
+    var f = el('div', 'nf'), tools = (n.tools || []).length, outputs = n.outputs || [];
+    if (n.file) f.appendChild(el('code', 'nfile', n.file));
+    if (outputs.length) f.appendChild(el('span', null, (outputs.length === 1 ? 'Output: ' : 'Outputs: ') + outputs.join(', ')));
+    if (tools) f.appendChild(el('span', null, plural(tools, 'tool')));
+    if (n.skill) f.appendChild(el('span', null, 'Skill: ' + n.skill));
+    if (n.ref) f.appendChild(el('span', null, 'Ref: ' + n.ref));
     var u = unclearOf(n).length;
     if (u) f.appendChild(add(el('span', 'ask'), glyph('ask'), document.createTextNode(u + ' unclear')));
     return f.childNodes.length ? f : null;
   }
-  // prose sits in an unpadded clamp box inside a padded wrapper, so a clamped line is never half visible
-  function nb(text) { return add(el('div', 'nb'), inline(el('div', 'cl'), text)); }
+  function cardHead(mark, tone, name, kind) {
+    return add(el('div', 'nh'), add(el('span', 'tile t-' + tone), glyph(mark)),
+      add(el('div', 'nt'), name ? el('span', 'nm', name) : null, el('span', 'ty', kind)));
+  }
+  function execWord(by) { return !EXEC[by] ? '' : by === 'llm' ? 'LLM ' : by.charAt(0).toUpperCase() + by.slice(1) + ' '; }
+  function kindWord(n) {
+    var word = { decide: 'branch', gate: 'gate' }[n.kind] || 'step', by = execWord(n.by);
+    return (by ? by + word : word.charAt(0).toUpperCase() + word.slice(1)) + (n.kind === 'decide' ? ' · ' + (n.whens.length + (n.implied || []).length) + ' ways' : '');
+  }
+  function askBand(n) {
+    if (!(n.inputs || []).length) return null;
+    return add(el('div', 'band'), glyph('input'), add.apply(null, [el('div'), el('b', null, 'Asks the user for')].concat(n.inputs.map(function (name) {
+      return inline(el('span', 'bl'), plain((n.asks && n.asks[name]) || (M.data[name] && M.data[name].about) || name));
+    }))));
+  }
+  function dataName(name) { var b = dataChip(name); b.className = 'dn'; return b; }
+  function strips(list) {
+    var few = list.length > 3 ? list.slice(0, 2) : list, box = el('div', 'strips');
+    few.forEach(function (k) {
+      var x = EXEC[k.by] ? k.by : '';
+      box.appendChild(add(el('div', 'strip'), glyph(x || (k.kind === 'phase' || k.kind === 'end' ? k.kind : 'step'), x ? 'c-' + x : ''),
+        el('span', null, k.kind === 'end' ? 'End' + (k.text ? ': ' + sfText.bare(k.text) : '') : k.name || sfText.bare(k.question || k.prose) || k.kind)));
+    });
+    if (list.length > few.length) box.appendChild(add(el('div', 'strip rest'), el('span', null, '+' + (list.length - few.length) + ' more')));
+    return box;
+  }
+  function itemsWord(list) { return plural(list.length, list.every(function (k) { return k.kind === 'step'; }) ? 'step' : 'item'); }
   function makeNode(n) {
-    var d = el('div', 'node k-' + n.kind), head = el('div', 'nh'), body = null, f = null;
+    var d = el('div', 'node k-' + n.kind), head = null, body = null, f = null, last = null;
     d.dataset.id = n.id;
-    // the flow's inputs enter at the start card and its named outputs leave at the implied end, as data chips
     if (n.kind === 'start') {
-      add(d, add(head, glyph('start'), document.createTextNode(n.inputs.length ? 'start · inputs' : 'start')));
-      if (n.inputs.length) { d.classList.add('io'); d.appendChild(add.apply(null, [el('div', 'outrow')].concat(n.inputs.map(dataChip)))); }
-      return d;
+      if (n.inputs.length) {
+        d.classList.add('io');
+        add(d, add(el('div', 'iocard'), cardHead('input', 'input', 'Inputs', 'What the skill takes at the start'), add.apply(null, [el('dl')].concat(n.inputs.reduce(function (rows, x) {
+          return rows.concat(add(el('dt'), x.name ? dataName(x.name) : 'Input'), inline(el('dd'), plain(x.text)));
+        }, [])))), el('i', 'iolink'));
+      }
+      return add(d, add(el('div', 'pin'), el('span', 'pl', 'Start')));
     }
     if (n.kind === 'done') {
-      // implied end: the top-level sequence falls off its end
       d.title = 'implied end of the flow';
-      add(d, add(head, glyph('end'), document.createTextNode(n.outputs.length ? 'end · outputs' : 'end · done')));
-      if (n.outputs.length) d.appendChild(add.apply(null, [el('div', 'outrow')].concat(n.outputs.map(dataChip))));
+      add(d, add(el('div', 'pin ring'), el('span', 'pl', 'Done')));
+      if (n.outputs.length) d.classList.add('io');
+      n.outputs.forEach(function (x) {
+        add(d, el('i', 'iolink'), add(el('div', 'iocard out'), add(el('div', 'nh'), add(el('span', 'tile t-output'), glyph('output')),
+          add(el('div', 'nt'), x.name ? dataName(x.name) : inline(el('span', 'dn'), plain(x.text)), inline(el('span', 'ty'), x.name && x.text ? 'Output · ' + plain(x.text) : 'Output')))));
+      });
       return d;
     }
     d.tabIndex = 0; d.setAttribute('role', 'button');
     if (n.kind === 'phase' || n.kind === 'when') {
-      // a folded unit is a deck of cards: the knob opens it, the name says what comes first, the strip shows the hidden path
-      var c = countIn(n.children), isPhase = n.kind === 'phase', first = n.children.filter(function (k) { return k.kind !== 'end'; })[0];
+      var isPhase = n.kind === 'phase';
       if (!isPhase) d.className = 'node k-fold';
-      add(head, add(el('span', 'knob'), glyph('right')), el('span', 'kw', isPhase ? 'phase' : 'then'),
-        el('span', 'nm', isPhase ? n.name : first ? title(first) || plain(first.question) : 'end'));
-      body = add(el('div', 'nb'), peek(n.children),
-        el('div', 'meta', [plural(c.step, 'step'), c.decide ? plural(c.decide, 'decision') : ''].filter(Boolean).join(' · ') + (n.ends ? ' · ends' : '')));
+      head = add(cardHead(isPhase ? 'phase' : 'decide', 'track', isPhase ? n.name : n.outcome, (isPhase ? 'Phase · ' : 'Branch · ') + itemsWord(n.children) + (n.ends ? ' · ends' : '')), el('span', 'xp', 'Expand'));
+      last = strips(n.children);
       d.setAttribute('aria-label', (isPhase ? 'Collapsed phase ' + n.name : 'Collapsed branch ' + n.outcome) + '. Enter expands it.'); d.setAttribute('aria-expanded', 'false');
     } else if (n.kind === 'end') {
-      add(head, glyph('end'), el('span', 'kw', 'end'));
+      head = add(el('div', 'nh'), el('i', 'ringmark'), el('span', 'nm', 'End'));
       if (n.text) body = cardProse(n.text);
       d.setAttribute('aria-label', 'End' + (n.text ? ': ' + plain(n.text) : ''));
     } else if (n.kind === 'catch') {
-      add(head, glyph('fail'), document.createTextNode('catch'), el('span', 'arrow', '→'), el('span', 'how ' + (n.ends ? 'stop' : 'recover'), n.ends ? 'stop' : 'recover'));
+      head = cardHead('loop', 'fail', 'catch', n.ends ? 'Stops the flow' : 'Recover');
       if (n.prose) body = cardProse(n.prose);
       f = foot(n);
       d.setAttribute('aria-label', 'Catch of ' + title(byId[n.step]));
     } else {
       d.classList.add('by-' + (EXEC[n.by] ? n.by : 'x'));
-      if (n.kind === 'decide' || n.kind === 'gate') head.appendChild(add(el('span', 'dg'), glyph(n.kind)));
-      add(head, execChip(n.by), n.name ? el('span', 'nm', n.name) : null);
-      if (n.kind === 'gate') head.appendChild(el('span', 'gt', 'approval'));
+      head = cardHead(EXEC[n.by] ? n.by : 'step', EXEC[n.by] ? n.by : 'track', n.name, kindWord(n));
+      if (n.kind === 'gate') head.appendChild(el('span', 'gt', 'Waits for user'));
       var text = n.kind === 'decide' || n.kind === 'gate' ? n.question || n.prose : n.prose;
       if (text) body = cardProse(text);
       f = foot(n);
       if (footnoted(n.catch)) {
-        // a catch that holds one end stops the flow: the footnote says why, from the end, else from the catch
         var fo = n.catch, stop = fo.children.length > 0, said = (stop && fo.children[0].text) || fo.prose;
         var note = add(el('div', 'nfail'), add(el('span', 'how ' + (stop ? 'stop' : 'recover')), stop ? '■ catch → stop' : '↻ catch'),
           el('span', 'ft', said ? plain(said).replace(/^(-|\d+\.)\s+/, '') : stop ? 'the flow stops' : 'the flow continues'));
         f = f ? add(el('div'), f, note) : note;
       }
+      last = askBand(n);
       d.setAttribute('aria-label', ({ decide: 'Decision ', gate: 'Approval gate ' }[n.kind] || 'Step ') + (n.name || plain(n.question)) + ', by ' + (EXEC[n.by] || n.by));
     }
-    add(d, head, body, f);
+    add(d, head, body, f, last);
     if (!f) d.classList.add('nofoot');
     if (!f && !body) d.classList.add('bare');
     return d;
@@ -84,15 +110,25 @@
     canvas.appendChild(d);
     return { el: d, w: Math.ceil(d.offsetWidth) + 12, h: Math.ceil(d.offsetHeight) };
   }
+  function leadIn(text, prose) {
+    var p = text.querySelector('p');
+    if (!p || p !== text.firstChild) return;
+    var parts = sfText.leadSentence(parseProse(prose)[0].text);
+    if (!parts) return;
+    p.textContent = '';
+    add(p, inline(el('span', 'glead'), parts[0]));
+    if (parts[1]) inline(add(p, ' '), parts[1]);
+  }
+  function noteWidth(w) { return Math.min(440, w - 2 * PAD); }
+  function noteLeft(w, ax) { return Math.max(PAD, Math.min(ax - noteWidth(w) / 2, w - PAD - noteWidth(w))); }
   // Measure at the final width so zoom, list spacing and font size cannot hide the last line.
   function phaseDescription(n, w, ax) {
     var text = state.descriptions && n.prose && rich(n.prose);
     if (!text) return null;
-    var width = Math.min(440, w - 2 * PAD);
-    text.classList.add('gdesc');
-    var note = add(el('div', 'gnote'), text);
-    note.style.width = width + 'px';
-    note.style.left = Math.max(PAD, Math.min(ax - width / 2, w - PAD - width)) + 'px';
+    text.classList.add('gdesc'); leadIn(text, n.prose);
+    var sheet = add(el('div', 'gsheet'), text), note = add(el('div', 'gnote'), sheet, el('i', 'gfold'));
+    note.style.width = noteWidth(w) + 'px';
+    note.style.left = noteLeft(w, ax) + 'px';
     note.style.top = HEAD + 'px';
     canvas.appendChild(note);
     if (n._open || text.offsetHeight <= Math.ceil(6 * parseFloat(getComputedStyle(text).lineHeight))) return note;
@@ -106,18 +142,19 @@
       if (expanded) next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }, label + ' about ' + n.name);
     more.setAttribute('aria-expanded', String(expanded));
-    return add(note, more);
+    sheet.appendChild(more);
+    return note;
   }
+  function phaseTitle(n, chevron) { return [chevron ? glyph('down') : null, el('span', 'gname', n.name), el('span', 'gtag', 'Phase · ' + itemsWord(n.children))]; }
   function measureHead(n) {
-    var h = add(el('div', 'ghead measure'), add(el('span', 'gtoggle'), glyph('down'), el('span', 'gtag', 'phase'), el('span', 'gname', n.name)),
-      el('span', 'ginfo', 'details'));
+    var h = add(el('div', 'ghead measure'), add.apply(null, [el('span', 'gtoggle')].concat(phaseTitle(n, true))),
+      el('span', 'ginfo', 'Details'));
     canvas.appendChild(h);
     var w = Math.ceil(h.scrollWidth);
     canvas.removeChild(h);
     return w;
   }
 
-  // ---------- layout: nested sequence / branch blocks, top to bottom ----------
   // ex: x where the path leaves a block, when it differs from the entry axis ax (a fork with one open lane)
   function exitX(b) { return b.ex != null ? b.ex : b.ax; }
   function near(a, b) { return Math.abs(a - b) < 0.5; }
@@ -157,7 +194,6 @@
     if (open && !near(lx, left)) out.ex = lx;
     return normalize(out);
   }
-  // implied `revise` of a gate: an arrow from the gate back to the work before it (or a self-loop when nothing precedes it)
   function loopBack(out, b, dx, y, prev, at) {
     var sx = dx + b.loop.x, sy = y + b.loop.y, tx, ty, xr;
     if (prev && prev.nodes.length) {
@@ -172,26 +208,24 @@
     lab.el.dataset.c = b.loop.key; lab.el.dataset.k = b.loop.key.split('=')[0]; lab.el.dataset.o = 'revise';
     out.labels.push({ el: lab.el, w: lab.w, h: lab.h, kind: 'implied', x: xr - lab.w / 2 + 6, y: (sy + ty) / 2 });
   }
-  // Lanes sit side by side under the head; each lane is at least as wide as its measured label, so labels never overlap.
   function fork(head, lanes, align) {
     var out = blank(), x = 0, laneX = [], laneAx = [], laneW = [];
     var LH = 0, rejoin = null;
     lanes.forEach(function (l, i) {
-      // parts: the outcomes the lane draws, several when outcomes with no card share it; their labels stand in a column
-      l.parts = l.shared || [l];
-      l.parts.forEach(function (p) { p.lab = measureLabel(p.label, l.kind); });
-      l.stackH = l.parts.reduce(function (h, p) { return h + p.lab.h; }, 0) + STACK * (l.parts.length - 1);
+      l.outcomes = l.shared || [l];
+      l.outcomes.forEach(function (p) { p.lab = measureLabel(p.label, l.kind); });
+      l.stackH = l.outcomes.reduce(function (h, p) { return h + p.lab.h; }, 0) + STACK * (l.outcomes.length - 1);
       LH = Math.max(LH, l.stackH);
       if (l.kind === 'fail' && l.block.exit) { l.back = measureLabel('then continues', 'fail'); rejoin = Math.max(rejoin || 0, l.back.h); }
-      var w = Math.max.apply(null, [l.block.w, l.back ? l.back.w : 0].concat(l.parts.map(function (p) { return p.lab.w; })));
-      if (i && l.kind === 'fail') x += GAP_X;  // a catch lane stands further off the main line
+      var w = Math.max.apply(null, [l.block.w, l.back ? l.back.w : 0].concat(l.outcomes.map(function (p) { return p.lab.w; })));
+      if (i && l.kind === 'fail') x += GAP_BETWEEN_COLUMNS;
       laneX.push(x); laneW.push(w);
       laneAx.push(l.block.nodes.length ? x + (w - l.block.w) / 2 + l.block.ax : x + w / 2);
-      x += w + GAP_X;
+      x += w + GAP_BETWEEN_COLUMNS;
     });
     LH += 16;
     var joinGap = rejoin ? rejoin + 28 : JOIN;
-    var W = x - GAP_X, axis = align != null ? laneAx[align] : (laneAx[0] + laneAx[laneAx.length - 1]) / 2;
+    var W = x - GAP_BETWEEN_COLUMNS, axis = align != null ? laneAx[align] : (laneAx[0] + laneAx[laneAx.length - 1]) / 2;
     var headX = axis - head.ax, shift = Math.max(0, -headX);
     axis += shift; headX += shift;
     out.w = Math.max(W + shift, headX + head.w); out.ax = axis;
@@ -202,9 +236,8 @@
     var yJoin = yTop + laneH + joinGap, open = lanes.filter(function (l) { return l.block.exit; }).length, single = null;
     lanes.forEach(function (l, i) {
       var ax = laneAx[i] + shift, has = l.block.nodes.length > 0;
-      // one edge per outcome, all on the same points: Scenario lights the line when the run takes any of them
       var ly = yFork + (LH - l.stackH) / 2;
-      l.parts.forEach(function (p) {
+      l.outcomes.forEach(function (p) {
         out.edges.push({ kind: l.kind, arrow: has, cond: [p.key], pts: [[axis, head.h], [axis, yFork], [ax, yFork], [ax, yTop]] });
         p.lab.el.dataset.c = p.key; p.lab.el.dataset.k = p.key.split('=')[0]; p.lab.el.dataset.o = p.key.slice(p.key.indexOf('=') + 1);
         out.labels.push({ el: p.lab.el, w: p.lab.w, h: p.lab.h, kind: l.kind, x: ax, y: ly + p.lab.h / 2 });
@@ -216,7 +249,7 @@
         // one open lane: the path goes straight on from where it is, with no join dot
         // after: the edge leaves the lane, so it is on the run only when the run passes through the whole lane
         if (open === 1) single = lx;
-        l.parts.forEach(function (p) {
+        l.outcomes.forEach(function (p) {
           out.edges.push({ kind: l.kind, arrow: false, cond: [p.key], after: p.key, pts: open === 1 ? [[lx, yTop + l.block.h], [lx, yJoin]] : [[lx, yTop + l.block.h], [lx, yJoin - 10], [axis, yJoin - 10], [axis, yJoin]] });
         });
         if (l.back) { l.back.el.dataset.c = l.key; out.labels.push({ el: l.back.el, w: l.back.w, h: l.back.h, kind: 'fail', x: lx, y: (yTop + l.block.h + yJoin - 10) / 2 }); }
@@ -247,13 +280,13 @@
     if (n.kind === 'end') return leaf(n, END_W, true);
     if (n.kind === 'phase') {
       if (isCollapsed(n)) return leaf(n, PHASE_W, n.ends);
-      // an end is drawn outside the phase frame: the trailing one below it, the others beside it
       var kids = n.children, tail = kids.length && kids[kids.length - 1].kind === 'end' ? kids[kids.length - 1] : null;
       if (tail) kids = kids.slice(0, -1);
       var inner = series(kids.map(function (k) { return layoutNode(k, free || { l: true, r: true }); })), out = blank(), hw = measureHead(n);
       var w = Math.max(inner.w + 2 * PAD, PHASE_W + 2 * PAD, hw + 16), ix = (w - inner.w) / 2;
       out.w = w; out.ax = inner.nodes.length ? ix + inner.ax : w / 2;
       var description = phaseDescription(n, w, out.ax), extra = description ? description.offsetHeight : 0;
+      if (description) description.style.height = extra + 'px';
       var top = INNER_TOP + extra;
       out.h = top + inner.h + PAD + (inner.exit ? 8 : 0);
       out.groups.push({ id: n.id, x: 0, y: 0, w: w, h: out.h, ax: out.ax, hw: hw, description: description });
@@ -269,12 +302,10 @@
     }
     var head = leaf(n, NODE_W, false);
     if (n.kind === 'gate' || n.kind === 'decide') {
-      // an implied outcome that continues (a gate's approved, a one-when decide's other outcome) is a dotted bypass lane
       var bypass = (n.implied || []).filter(function (o) { return o.outcome !== 'revise'; }).map(function (o) { return { label: o.outcome, kind: 'implied', key: n.id + '=' + o.outcome, block: blank() }; });
       var written = n.whens.map(function (w) { return { label: w.outcome, kind: 'branch', key: n.id + '=' + w.outcome, when: w, ends: !!w.ends }; });
       var lanes = endsOut(n.kind === 'gate' ? bypass.concat(written) : written.concat(bypass), free);
       lanes.forEach(function (l, i) { if (l.when) l.block = laneBlock(l.when, l.key, sideOf(free, i, lanes.length)); });
-      // outcomes that hold no card and go on share one lane, straight under the head (spec: Shared line for empty outcomes)
       var empty = lanes.filter(function (l) { return l.when && !l.block.nodes.length && l.block.exit; });
       if (empty.length > 1) {
         var at = lanes.indexOf(empty[0]);
@@ -288,7 +319,7 @@
     }
     if (n.kind === 'step' && n.catch && !footnoted(n.catch)) {
       var f = n.catch, failBlock = tagLane(series([leaf(f, FAIL_W, false)].concat(f.children.map(function (k) { return layoutNode(k, free && { l: false, r: free.r }); }))), f.id + '=fails');
-      return fork(head, [{ label: 'ok', kind: 'main', key: f.id + '=ok', block: blank() }, { label: 'catch', kind: 'fail', key: f.id + '=fails', block: failBlock }], 0);
+      return fork(head, [{ label: 'ok', kind: 'main', key: f.id + '=ok', block: blank() }, { label: 'on fail', kind: 'fail', key: f.id + '=fails', block: failBlock }], 0);
     }
     return head;
   }
@@ -309,7 +340,6 @@
       out.edges.push({ kind: inc ? inc.kind : 'main', arrow: true, to: p.id, cond: inc ? inc.cond : null, pts: [att].concat(spot.y === att[1] ? [] : [[att[0], spot.y]], [[spot.ax, spot.y]]) });
       p.x = spot.nx; p.y = spot.y - p.h / 2; p.att = [spot.ax, spot.y];
     });
-    // an end placed low may reach below the block: the block grows, and its exit edge runs to the new bottom
     var bottom = ends.reduce(function (m, p) { return Math.max(m, p.y + p.h); }, out.h);
     if (bottom > out.h) {
       out.edges.forEach(function (e) { var q = e.pts[e.pts.length - 1]; if (Math.abs(q[1] - out.h) < 0.5 && Math.abs(q[0] - exitX(out)) < 0.5) q[1] = bottom; });
