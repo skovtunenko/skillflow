@@ -3,11 +3,9 @@
 
 /** Characters: a longer link breaks in some browsers and chats, so Copy link refuses it. */
 export const LINK_LIMIT = 32_000;
-/** Characters of the opened text: a small link can inflate to much more, so a larger text is refused. */
 export const TEXT_LIMIT = 5_000_000;
 const PREFIX = "#kdl=";
 
-/** The `#kdl=` part of the address that holds `text`. */
 export async function flowHash(text) {
   const bytes = await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer();
   let binary = "";
@@ -15,7 +13,6 @@ export async function flowHash(text) {
   return PREFIX + btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-/** The text of a `#kdl=` address; null for any other address. Throws when the address holds no text. */
 export async function readFlowHash(hash) {
   if (!hash.startsWith(PREFIX)) return null;
   const binary = atob(decodeURIComponent(hash.slice(PREFIX.length)).replace(/-/g, "+").replace(/_/g, "/"));

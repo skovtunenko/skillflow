@@ -8,10 +8,10 @@ import {test} from "node:test";
 import {SKILL} from "./skill-path.mjs";
 
 const CLI = path.join(SKILL, "scripts/skillflow.mjs");
-delete process.env.NODE_USE_SYSTEM_CA; // children print keychain errors to stderr in a sandbox
+const PRINTS_KEYCHAIN_ERRORS_TO_STDERR_IN_A_SANDBOX = "NODE_USE_SYSTEM_CA";
+delete process.env[PRINTS_KEYCHAIN_ERRORS_TO_STDERR_IN_A_SANDBOX];
 
 const run = (...args) => spawnSync("node", [CLI, ...args], {encoding: "utf8"});
-/** The stderr lines of a run that must exit 2. */
 const fails = (...args) => {
   const result = run(...args);
   assert.equal(result.status, 2, result.stderr);
@@ -39,7 +39,6 @@ test("an error names the usage placeholders and ends with the command's usage an
   assert.equal(error("validate", "f.kdl", "--skill"), "error: --skill needs a value: --skill DIR");
   assert.equal(error("render", "f.kdl", "-o"), "error: -o needs a value: -o PAGE");
   assert.equal(error("validate", "f.kdl", "--draft=yes"), "error: --draft takes no value");
-  // Node calls a value that looks like a flag "ambiguous": the value is still missing
   assert.equal(error("validate", "f.kdl", "--skill", "--draft"), "error: --skill needs a value: --skill DIR");
   assert.deepEqual(fails("validat", "x"), ["error: unknown command validat; did you mean validate? commands: page, lint, edit, validate, render, fmt, map, rules", "more: node skillflow.mjs --help"]);
 });
@@ -60,7 +59,6 @@ test("--help, help, and <command> --help exit 0; one command shows only its flag
   assert.match(one.stdout, /^usage: node skillflow\.mjs validate FLOW \[--skill DIR\] \[--draft\]\n/);
   assert.doesNotMatch(one.stdout, /-o PAGE|map SKILL_DIR/);
   assert.equal(run("help", "map").stdout, run("map", "-h").stdout);
-  // map and rules never exit 1: their help says so
   assert.match(run("map", "--help").stdout, /\nexit: 0 ok · 2 the command line is wrong or the folder cannot be read\n$/);
   assert.equal(error("help", "nope"), "error: unknown command nope; commands: page, lint, edit, validate, render, fmt, map, rules");
 });

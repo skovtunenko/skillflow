@@ -1,30 +1,26 @@
 // Folder commands: map and rules (port of skill_files, condition, run_rules, run_map).
 import fs from "node:fs";
 import path from "node:path";
-import { InputError, FAILURE, READ_LIMIT, W, cut, isFile, skillFiles, squash } from "./validate.mjs";
+import { InputError, FAILURE, LARGEST_SCANNED_FILE_BYTES, UNICODE_WORD, cutChars, isFile, skillFiles, squash } from "./validate.mjs";
 
 export { skillFiles };
 
-const LARGE_BYTES = 50_000; // bytes: `map` marks a larger file that is not Markdown [name and purpose only], so reverse does not read it in full
-const RULE_WORDS = new RegExp(`(?<![${W}])(never|only|before|until|unless|except|defer[${W}]*|do not|don't|unavailable|task list)(?![${W}])`, "iu");
+const MOST_BYTES_REVERSE_READS_IN_FULL = 50_000;
+const RULE_WORDS = new RegExp(`(?<![${UNICODE_WORD}])(never|only|before|until|unless|except|defer[${UNICODE_WORD}]*|do not|don't|unavailable|task list)(?![${UNICODE_WORD}])`, "iu");
 const WRITES = new RegExp(
-  `\\.write_(text|bytes)\\(|(?<![${W}])open\\([^)]*['"][wax]b?\\+?['"]|\\.open\\(\\s*['"][wax]|\\.mkdir\\(|(?<![${W}])os\\.(makedirs|replace|rename|remove|unlink)\\(|\\.unlink\\(|\\.touch\\(|\\.save\\(|(?<![${W}])ZipFile\\([^)]*['"][wax]['"]|(?<![${W}])shutil\\.(copy[${W}]*|move|rmtree|make_archive|unpack_archive)\\(|(?<![${W}])(NamedTemporaryFile|mkstemp|mkdtemp)\\(|(?<![${W}])(writeFile|appendFile|mkdir|rm|rename|copyFile)(Sync)?\\(`,
+  `\\.write_(text|bytes)\\(|(?<![${UNICODE_WORD}])open\\([^)]*['"][wax]b?\\+?['"]|\\.open\\(\\s*['"][wax]|\\.mkdir\\(|(?<![${UNICODE_WORD}])os\\.(makedirs|replace|rename|remove|unlink)\\(|\\.unlink\\(|\\.touch\\(|\\.save\\(|(?<![${UNICODE_WORD}])ZipFile\\([^)]*['"][wax]['"]|(?<![${UNICODE_WORD}])shutil\\.(copy[${UNICODE_WORD}]*|move|rmtree|make_archive|unpack_archive)\\(|(?<![${UNICODE_WORD}])(NamedTemporaryFile|mkstemp|mkdtemp)\\(|(?<![${UNICODE_WORD}])(writeFile|appendFile|mkdir|rm|rename|copyFile)(Sync)?\\(`,
   "u",
 );
-// Shell scripts only: a file command in command position, `sed -i`, or a redirect into a file (not `>&2`, not /dev/null).
-const SHELL_WRITES = new RegExp(
-  `(?:^|[;&|({!]|(?<![${W}])(?:then|do|else|sudo|exec|command))\\s*(?:mkdir|install|cp|mv|rm|rmdir|touch|ln|tee|mktemp|truncate)(?=\\s|$)`
-  + `|(?<![${W}])sed\\s+(?:-[${W}]*\\s+)*-[${W}]*i|(?<=^|\\s|\\d)>>?\\s*(?![&>]|/dev/(?:null|stderr|stdout|tty))[^\\s&>]`,
-  "u",
-);
-// quoted text is blanked before the shell patterns run: "run a | install b" in a message is not a command
+const SHELL_FILE_COMMAND = `(?:^|[;&|({!]|(?<![${UNICODE_WORD}])(?:then|do|else|sudo|exec|command))\\s*(?:mkdir|install|cp|mv|rm|rmdir|touch|ln|tee|mktemp|truncate)(?=\\s|$)`;
+const SED_IN_PLACE = `(?<![${UNICODE_WORD}])sed\\s+(?:-[${UNICODE_WORD}]*\\s+)*-[${UNICODE_WORD}]*i`;
+const REDIRECT_INTO_FILE = `(?<=^|\\s|\\d)>>?\\s*(?![&>]|/dev/(?:null|stderr|stdout|tty))[^\\s&>]`;
+const SHELL_WRITES = new RegExp(`${SHELL_FILE_COMMAND}|${SED_IN_PLACE}|${REDIRECT_INTO_FILE}`, "u");
 const QUOTED = /"(?:\\.|[^"\\])*"|'[^']*'/g;
 const isShell = (relative, lines) => /\.(sh|bash|zsh)$/.test(relative) || /^#!.*(?<![a-z])(ba|z|da|k)?sh(?![a-z])/.test(lines[0] ?? "");
-const BRANCH = new RegExp(`^(if|elif|else|except|while|for|with)(?![${W}])|^\\}?\\s*(else|catch)(?![${W}])`, "u");
-const LINK = new RegExp(`(?<![${W}.-])((?:scripts|references|assets)/[${W}./-]*[${W}])(?![${W}./-]*[*{])`, "gu");
+const BRANCH = new RegExp(`^(if|elif|else|except|while|for|with)(?![${UNICODE_WORD}])|^\\}?\\s*(else|catch)(?![${UNICODE_WORD}])`, "u");
+const LINK = new RegExp(`(?<![${UNICODE_WORD}.-])((?:scripts|references|assets)/[${UNICODE_WORD}./-]*[${UNICODE_WORD}])(?![${UNICODE_WORD}./-]*[*{])`, "gu");
 
 const splitLines = (text) => text.split(/\r\n|\r|\n/);
-// a final newline adds no empty last line
 const textLines = (text) => {
   const lines = splitLines(text);
   if (lines[lines.length - 1] === "") lines.pop();
@@ -37,24 +33,23 @@ function showRoot(dir) {
   return p.length > 1 && p.endsWith("/") ? p.slice(0, -1) : p;
 }
 
-/** The skill folder as given, without a trailing slash; an InputError when it holds no SKILL.md. */
 function skillRoot(dir) {
   const root = showRoot(dir);
   if (!isFile(path.join(root, "SKILL.md"))) throw new InputError(`${root}: no SKILL.md here; pass the skill folder that holds SKILL.md`);
   return root;
 }
 
-// The nearest enclosing branch line above lines[index], by indentation: the condition a failure or write sits under.
-export function condition(lines, index) {
+const LINES_OF_A_USUAL_BLOCK = 40, CHARS_THAT_SHOW_A_CONDITION = 120;
+
+export function enclosingBranch(lines, index) {
   let indent = lstripLen(lines[index]);
-  // search at most 40 lines back: the enclosing branch of a usual block is nearer
-  for (const line of lines.slice(Math.max(0, index - 40), index).reverse()) {
+  for (const line of lines.slice(Math.max(0, index - LINES_OF_A_USUAL_BLOCK), index).reverse()) {
     const text = line.trim();
     if (!text || text.startsWith("#")) continue;
     const level = lstripLen(line);
     if (level < indent) {
       if (text.includes("__name__")) return "";
-      if (BRANCH.test(text)) return cut(squash(text), 120); // 120 characters show the condition; the file has the rest above the reported line
+      if (BRANCH.test(text)) return cutChars(squash(text), CHARS_THAT_SHOW_A_CONDITION);
       if (text.startsWith("def ") || text.startsWith("function ") || text.startsWith("async def ") || level === 0) return "";
       indent = level;
     }
@@ -72,25 +67,23 @@ export function runRules(args) {
     if (fs.lstatSync(full).isSymbolicLink() || relative.startsWith("assets/")) continue;
     let text;
     try {
-      if (fs.statSync(full).size > READ_LIMIT) continue;
+      if (fs.statSync(full).size > LARGEST_SCANNED_FILE_BYTES) continue;
       text = decoder().decode(fs.readFileSync(full));
     } catch { continue; }
     const lines = textLines(text);
     const md = path.extname(relative) === ".md";
-    // a shell script may hold Python or JavaScript in a heredoc, so it gets both pattern sets
     const shell = !md && isShell(relative, lines);
     const writes = (line) => WRITES.test(line) || (shell && SHELL_WRITES.test(line.replace(QUOTED, '"_"')));
     lines.forEach((line, i) => {
       const rule = md && RULE_WORDS.test(line), failure = !md && FAILURE.test(line), write = !md && writes(line);
       if (!rule && !failure && !write) return;
-      // a line that handles a failure and writes a file counts in both: the write list must stay complete
       if (rule) counts.rule++;
       if (failure) counts.failure++;
       if (write) counts.write++;
       // 240 characters keep a long rule sentence whole and cut a minified line
-      let out = `${relative}:${i + 1}: ${cut(squash(line), 240)}`;
+      let out = `${relative}:${i + 1}: ${cutChars(squash(line), 240)}`;
       if (!rule) {
-        const when = condition(lines, i);
+        const when = enclosingBranch(lines, i);
         out += (write ? "  [write]" : "") + (when ? `  [under: ${when}]` : "");
       }
       console.log(out);
@@ -113,7 +106,7 @@ export function runMap(args) {
     let size, text;
     try {
       size = fs.statSync(full).size;
-      if (size > READ_LIMIT) {
+      if (size > LARGEST_SCANNED_FILE_BYTES) {
         console.log(`  ${relative}  ${size} bytes  [name and purpose only]`);
         continue;
       }
@@ -127,7 +120,7 @@ export function runMap(args) {
       continue;
     }
     const isMd = path.extname(relative) === ".md";
-    const large = relative.startsWith("assets/") || (size > LARGE_BYTES && !isMd);
+    const large = relative.startsWith("assets/") || (size > MOST_BYTES_REVERSE_READS_IN_FULL && !isMd);
     const lines = textLines(text);
     console.log(`  ${relative}  ${lines.length} lines` + (large ? "  [name and purpose only]" : ""));
     if (!isMd) continue;
@@ -140,7 +133,6 @@ export function runMap(args) {
         const t = line.trim();
         if (t.startsWith(fence) && [...t].every((c) => c === fence[0])) fence = null;
       } else if (/^#{1,3} /.test(line)) console.log(`      ${number}: ${line}`);
-      // references count inside code fences too: script calls live there
       for (const word of line.split(/[\s"'()<>\[\]`]+/u)) {
         if (word.includes("://") || word.startsWith("../")) continue;
         for (const m of word.matchAll(LINK)) {
@@ -152,7 +144,6 @@ export function runMap(args) {
   if (links.length) {
     console.log("references from Markdown:");
     const files = skillFiles(root);
-    // a path absent at the root may be relative to a subfolder, such as a scaffold the skill copies
     const holders = (target) => [...new Set(files.flatMap((file) => {
       const at = `/${file}/`.indexOf(`/${target}/`);
       return at > 0 ? [file.slice(0, at)] : [];

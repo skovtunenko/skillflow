@@ -33,10 +33,10 @@ function action(depth = 0, handler = false) {
     return `step ${name} by=code {\n${ports()}${fail}}\n`;
   }
   const outcomes = kind === "gate" ? pick([["rejected"], ["approved", "rejected"], ["approved"], ["revise", "rejected"]]) : pick([["yes"], ["yes", "no"]]);
-  // an outcome with nothing in it carries prose: a bare `when` is an error
   const whens = outcomes.map((outcome) => {
     const body = `${random() < 0.4 ? `output ${data()}\n` : ""}${random() < 0.6 ? action(depth + 1) : ""}${random() < 0.25 ? 'end "stopped"\n' : ""}`;
-    return `when ${outcome}${body ? "" : ' "nothing"'} {\n${body}}\n`;
+    const proseForABareWhen = body ? "" : ' "nothing"';
+    return `when ${outcome}${proseForABareWhen} {\n${body}}\n`;
   });
   return `${kind} ${name} "Q?" ${kind === "decide" ? "by=llm" : ""} {\n${ports()}${whens.join("")}}\n`;
 }
@@ -60,8 +60,8 @@ for (const [profile, settings] of Object.entries(PROFILES)) test(`${settings.cas
       };
       doc.nodes.forEach((node) => visit(node, ""));
       const {report} = check(file, null);
-      // the generator must write grammar-valid flows (a bare `when` among them is an error): only data-path errors may remain
-      assert.deepEqual(report.errors.filter(([, message]) => !/never runs|^flow output `/.test(message)), [], `${profile} case ${i}:\n${text}`);
+      const isDataPathError = ([, message]) => /never runs|^flow output `/.test(message);
+      assert.deepEqual(report.errors.filter((error) => !isDataPathError(error)), [], `${profile} case ${i}:\n${text}`);
       const read = new Set(report.warnings.flatMap(([line, message]) => {
         const found = /^input `(.+?)` exists already: reading is prose$/.exec(message);
         return found ? [`${owners.get(line)}:${found[1]}`] : [];
@@ -85,7 +85,6 @@ for (const [profile, settings] of Object.entries(PROFILES)) test(`${settings.cas
       seen.recovery += status === "all" && strict.outputStatus.c !== "all";
       seen.ended += lenient.end === null;
     }
-    // a changed generator must keep exercising each kind of finding, or this test proves little
     for (const kind of Object.keys(seen)) assert.ok(seen[kind] >= P.min[kind], `${profile}: only ${seen[kind]} cases with ${kind} (want ${P.min[kind]})`);
   } finally { fs.rmSync(tmp, {recursive: true, force: true}); }
 });

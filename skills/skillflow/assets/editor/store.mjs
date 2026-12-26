@@ -15,7 +15,6 @@ export const serverStore = {
 /** True in a browser that can write to a file the person picks (Chromium); others download. */
 export const canLink = () => typeof window.showSaveFilePicker === "function" && window.isSecureContext;
 
-/** Ask the person for the flow file. Resolves to {store, disk}: the store of that file and the text it holds now. */
 export async function linkFile(name) {
   const handle = await window.showSaveFilePicker({suggestedName: name, types: [{description: "SkillFlow file", accept: {"text/plain": [".kdl"]}}]});
   const read = async () => (await handle.getFile()).text();
@@ -32,11 +31,11 @@ export async function linkFile(name) {
   }};
 }
 
+const TIME_FOR_DOWNLOAD_TO_READ_URL_MS = 1000;
 export function download(name, text, type) {
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([text], {type}));
   link.download = name;
   link.click();
-  // revoke later, not at once: click() only starts the download, which still reads the URL; 1 s leaves room for that and frees the text soon after
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  setTimeout(() => URL.revokeObjectURL(link.href), TIME_FOR_DOWNLOAD_TO_READ_URL_MS);
 }

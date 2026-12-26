@@ -11,11 +11,11 @@ const {startEditor} = await import(skillUrl("scripts/edit.mjs"));
 const {replaceFile, saveFlow} = await import(skillUrl("scripts/flow-file.mjs"));
 
 const CLI = path.join(SKILL, "scripts/skillflow.mjs");
-delete process.env.NODE_USE_SYSTEM_CA; // children print keychain errors to stderr in a sandbox
+const PRINTS_KEYCHAIN_ERRORS_TO_STDERR_IN_A_SANDBOX = "NODE_USE_SYSTEM_CA";
+delete process.env[PRINTS_KEYCHAIN_ERRORS_TO_STDERR_IN_A_SANDBOX];
 
 const FLOW = 'skillflow 1.0\n\nstep read by=llm "Read the request."\n\nend "done"\n';
 
-/** A skill folder `demo` with a flow file in it; returns {dir, skill, flow}. */
 function skillWith(text = FLOW) {
   const dir = fs.realpathSync(tmpDir("skillflow-edit-")), skill = path.join(dir, "demo"), flow = path.join(skill, "flow.kdl");
   fs.mkdirSync(skill);
@@ -24,6 +24,7 @@ function skillWith(text = FLOW) {
   return {dir, skill, flow};
 }
 const put = (url, body) => fetch(url + "flow", {method: "PUT", body: typeof body === "string" ? body : JSON.stringify(body)});
+const saveAsEditorsDo = (file, text) => { fs.writeFileSync(file + ".swap", text); fs.renameSync(file + ".swap", file); };
 const everyFile = (dir) => fs.readdirSync(dir, {recursive: true}).sort();
 
 /**
@@ -31,8 +32,7 @@ const everyFile = (dir) => fs.readdirSync(dir, {recursive: true}).sort();
  * A repeat of the last event of its kind is left out: a slow watcher may send again what the stream started with, and a page ignores it.
  */
 function listen(url, count) {
-  // a stream that stays silent fails the test after 10 s instead of holding the run
-  const stop = new AbortController(), state = {}, signal = AbortSignal.any([stop.signal, AbortSignal.timeout(10000)]);
+  const stop = new AbortController(), state = {}, silentStreamTimeout = AbortSignal.timeout(10000), signal = AbortSignal.any([stop.signal, silentStreamTimeout]);
   const ready = new Promise((open) => { state.open = open; });
   const events = (async () => {
     const response = await fetch(url + "events", {signal}), out = [], last = {};
@@ -51,12 +51,11 @@ function listen(url, count) {
   return {ready, events};
 }
 
-test("replaceFile writes in one step, keeps the mode, and leaves no temporary file; a read-only file stays", () => {
+test("replaceFile writes in one step, keeps the mode, writes through a symlink, and leaves no temporary file; a read-only file stays", () => {
   const {skill, flow} = skillWith();
   fs.chmodSync(flow, 0o640);
   replaceFile(flow, "new text\n");
   assert.deepEqual([fs.readFileSync(flow, "utf8"), fs.statSync(flow).mode & 0o777, fs.readdirSync(skill)], ["new text\n", 0o640, ["SKILL.md", "flow.kdl"]]);
-  // through a symlink: the link stays a link, and its target gets the text
   const link = path.join(skill, "link.kdl");
   fs.symlinkSync(flow, link);
   replaceFile(link, "by link\n");
@@ -85,6 +84,15 @@ test("tree holds a linked file with no text, as the validator reads no linked Ma
   assert.deepEqual([files["/skill/demo/alias.md"], files["/skill/demo/notes.txt"]], ["", "## Alpha\n"]);
 });
 
+test("tree leaves out a link to a file or a folder outside the skill folder", () => {
+  const {dir, skill} = skillWith(), outside = path.join(dir, "demo-private");
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, "secret.txt"), "private text\n");
+  fs.symlinkSync(path.join(outside, "secret.txt"), path.join(skill, "linked-file.txt"));
+  fs.symlinkSync(outside, path.join(skill, "linked-folder"));
+  assert.deepEqual(tree(skill, "/skill/demo"), {"/skill/demo/SKILL.md": "# demo\n", "/skill/demo/flow.kdl": FLOW});
+});
+
 test("places keeps a flow inside its skill folder inside it, and puts any other flow apart", () => {
   const {dir, skill, flow} = skillWith();
   assert.deepEqual(places(flow, skill), {skill: "/skill/demo", flow: "/skill/demo/flow.kdl"});
@@ -94,20 +102,18 @@ test("places keeps a flow inside its skill folder inside it, and puts any other 
   assert.deepEqual(places(apart, null), {skill: null, flow: "/flow/demo-flow.kdl"});
 });
 
-test("the import map holds every module as a data: URL with no relative import left, and the Node stand-ins", () => {
+test("the import map holds every module as a data: URL with no relative import left, and the Node stand-ins, without the server and the command line", () => {
   const {imports} = importMap(), source = (name) => Buffer.from(imports[name].split(",")[1], "base64").toString("utf8");
   for (const name of ["sf/assets/editor/main.mjs", "sf/scripts/validate.mjs", "sf/scripts/render.mjs", "sf/scripts/fmt.mjs", "sf/scripts/_vendor/bgotink-kdl/index.js", "node:fs", "node:path"])
     assert.match(imports[name] ?? "", /^data:text\/javascript;base64,/, name);
   assert.equal(imports["node:fs"], imports["sf/assets/editor/node-fs.mjs"]);
   for (const name of Object.keys(imports)) {
-    // code lines only: a JSDoc type may still name a file
-    const code = source(name).split("\n").filter((line) => !/^\s*(\/?\*|\/\/)/.test(line)).join("\n");
-    assert.doesNotMatch(code, /\b(?:from|import)\s*["']\.\.?\//, `${name} still has a relative import, which a data: URL cannot resolve`);
-    assert.doesNotMatch(code, /import\.meta\.dirname/, name);
-    assert.doesNotMatch(code, /from\s*["']node:(?!fs["']|path["'])/, `${name} imports a Node module that the page does not have`);
+    const codeWithoutComments = source(name).split("\n").filter((line) => !/^\s*(\/?\*|\/\/)/.test(line)).join("\n");
+    assert.doesNotMatch(codeWithoutComments, /\b(?:from|import)\s*["']\.\.?\//, `${name} still has a relative import, which a data: URL cannot resolve`);
+    assert.doesNotMatch(codeWithoutComments, /import\.meta\.dirname/, name);
+    assert.doesNotMatch(codeWithoutComments, /from\s*["']node:(?!fs["']|path["'])/, `${name} imports a Node module that the page does not have`);
   }
   assert.match(source("sf/scripts/render.mjs"), /"\/app\/scripts"/);
-  // the server and the command line stay out of the page
   assert.deepEqual(Object.keys(imports).filter((name) => /scripts\/(skillflow|ctl|edit|edit-page|flow-file|folder)\.mjs$/.test(name)), []);
 });
 
@@ -131,7 +137,7 @@ test("the server answers only with its token, on 127.0.0.1", async () => {
   } finally { await close(); }
 });
 
-test("a save writes the flow file and no other file; a save over an unseen change is refused with the disk text", async () => {
+test("a save writes the flow file and no other file; a save over an unseen change is refused with the disk text, and goes through once the page has seen it", async () => {
   const {dir, flow, skill} = skillWith(), {url, close} = await startEditor(flow, skill);
   try {
     const before = everyFile(dir);
@@ -139,12 +145,10 @@ test("a save writes the flow file and no other file; a save over an unseen chang
     assert.deepEqual([saved.status, await saved.json()], [200, {saved: true}]);
     assert.equal(fs.readFileSync(flow, "utf8"), FLOW + "// mine\n");
     assert.deepEqual(everyFile(dir), before, "no new file: the temporary file is gone");
-    // another program writes; the page still holds the old text
     fs.writeFileSync(flow, FLOW + "// theirs\n");
     const refused = await put(url, {base: FLOW + "// mine\n", text: FLOW + "// mine 2\n"});
     assert.deepEqual([refused.status, await refused.json()], [409, {saved: false, disk: FLOW + "// theirs\n"}]);
     assert.equal(fs.readFileSync(flow, "utf8"), FLOW + "// theirs\n", "the other program's text stays");
-    // the person chose their own version: the page sends the disk text it has now seen
     assert.equal((await put(url, {base: FLOW + "// theirs\n", text: FLOW + "// mine 2\n"})).status, 200);
     assert.equal(fs.readFileSync(flow, "utf8"), FLOW + "// mine 2\n");
     for (const bad of ["{", {text: 5, base: ""}, {base: FLOW}, {base: 1, text: ""}]) {
@@ -166,18 +170,15 @@ test("a save that cannot write says why and leaves the file", async () => {
   } finally { await close(); }
 });
 
-test("the event stream tells of a change to the flow file, of a change in the skill folder, and of a save", async () => {
+test("the event stream starts with the files as they are now, then tells of a change to the flow file, of a change in the skill folder, and of a save", async () => {
   const {flow, skill} = skillWith(), {url, close} = await startEditor(flow, skill);
   try {
-    // a change after the page was sent and before it listens: the stream starts with the flow and the skill's files as they are now
     fs.writeFileSync(flow, FLOW + "// early\n");
     fs.writeFileSync(path.join(skill, "SKILL.md"), "# demo, early\n");
     await new Promise((done) => setTimeout(done, 400));
     const stream = listen(url, 5);
     await stream.ready;
-    // as an editor saves: a new file renamed over the old one
-    fs.writeFileSync(flow + ".swap", FLOW + "// outside\n");
-    fs.renameSync(flow + ".swap", flow);
+    saveAsEditorsDo(flow, FLOW + "// outside\n");
     await new Promise((done) => setTimeout(done, 400));
     fs.mkdirSync(path.join(skill, "scripts"));
     fs.writeFileSync(path.join(skill, "scripts", "new.sh"), "echo hi\n");

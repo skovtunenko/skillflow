@@ -158,6 +158,9 @@
           "highlights"
          ],
          "outputs": [],
+         "asks": {
+          "highlights": "the changes that the user wants at the top"
+         },
          "catch": null
         }
        ],

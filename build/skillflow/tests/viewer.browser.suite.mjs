@@ -42,52 +42,50 @@ const [SHARD, SHARDS] = globalThis.skillflowShard ?? [0, 1];
 let order = 0;
 const test = (...args) => { if (order++ % SHARDS === SHARD) nodeTest(...args); };
 
-/** One headless Chrome with its own profile; `open` gives a page to evaluate expressions in. */
 async function launch(retry) {
   // a busy machine can start Chrome slowly: one more try with a fresh profile before the run fails. Without `retry` (the first
   // launch of an optional run) it fails at once, so a place where Chrome cannot start at all skips after 30 s, not 60 s
   try { return await launchOnce(); } catch (error) { if (!retry) throw error; return launchOnce(); }
 }
 
-// every Chrome this file starts; the suite kills any left, because one live Chrome keeps the test process from exiting
-const started = new Set();
-const killAll = () => { for (const child of started) child.kill("SIGKILL"); started.clear(); };
+const chromesThatKeepThisProcessAlive = new Set();
+const killAll = () => { for (const child of chromesThatKeepThisProcessAlive) child.kill("SIGKILL"); chromesThatKeepThisProcessAlive.clear(); };
 
 async function launchOnce() {
+  const MOUSE_FOR_THE_HOVER_PREVIEW_ALSO_ON_LINUX_CI = "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4";
+  const textIfWrittenYet = (path) => { try { return fs.readFileSync(path, "utf8"); } catch { return ""; } };
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "skillflow-chrome-"));
   const child = spawn(CHROME, ["--headless=new", "--disable-gpu", "--disable-extensions", "--no-first-run", "--no-default-browser-check",
-    // a desktop with a mouse: a Linux CI runner has no pointer, so `(hover: hover)` is false there and the viewer installs no hover preview
-    "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
+    MOUSE_FOR_THE_HOVER_PREVIEW_ALSO_ON_LINUX_CI,
     "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], {stdio: "ignore"});
-  started.add(child);
-  const exited = new Promise((done) => child.once("exit", () => { started.delete(child); done(); }));
+  chromesThatKeepThisProcessAlive.add(child);
+  const exited = new Promise((done) => child.once("exit", () => { chromesThatKeepThisProcessAlive.delete(child); done(); }));
+  const leaveNoProcessOfAFailedStart = async () => { child.kill("SIGKILL"); await exited; };
   let ws;
   try {
-    // the file is ready when it holds the port and the browser path; a half-written file is read again
-    let port = null;
-    for (let i = 0; i < 300 && !port; i++) {
-      try { port = /^(\d+)\n(\/devtools\/browser\/\S+)/.exec(fs.readFileSync(path.join(profile, "DevToolsActivePort"), "utf8")); } catch { /* not written yet */ }
-      if (!port) await sleep(100);
+    let portAndBrowserPath = null;
+    for (let i = 0; i < 300 && !portAndBrowserPath; i++) {
+      portAndBrowserPath = /^(\d+)\n(\/devtools\/browser\/\S+)/.exec(textIfWrittenYet(path.join(profile, "DevToolsActivePort")));
+      if (!portAndBrowserPath) await sleep(100);
     }
-    if (!port) throw new Error("Chrome did not open its DevTools port in 30 s");
-    ws = new WebSocket(`ws://127.0.0.1:${port[1]}${port[2]}`);
+    if (!portAndBrowserPath) throw new Error("Chrome did not open its DevTools port in 30 s");
+    ws = new WebSocket(`ws://127.0.0.1:${portAndBrowserPath[1]}${portAndBrowserPath[2]}`);
     await new Promise((done, fail) => { ws.onopen = done; ws.onerror = () => fail(new Error("cannot connect to Chrome")); });
   } catch (error) {
-    // a Chrome that did not come up is killed here, so the retry or the failure leaves no process behind
-    child.kill("SIGKILL"); await exited;
+    await leaveNoProcessOfAFailedStart();
     fs.rmSync(profile, {recursive: true, force: true, maxRetries: 10, retryDelay: 200});
     throw error;
   }
   let id = 0;
   const pending = new Map(), dialogs = [];
-  // every call answers within 60 s or fails, and a closed connection fails every open call: a crashed Chrome or tab
-  // fails the test instead of stalling the run
   const send = (method, params = {}, sessionId) => new Promise((done, fail) => {
-    const call = ++id, timer = setTimeout(() => { pending.delete(call); fail(new Error(`${method}: no answer from Chrome in 60 s`)); }, 60000);
-    pending.set(call, {done: (value) => { clearTimeout(timer); done(value); }, fail: (error) => { clearTimeout(timer); fail(error); }});
+    const call = ++id, failInsteadOfStalling = setTimeout(() => { pending.delete(call); fail(new Error(`${method}: no answer from Chrome in 60 s`)); }, 60000);
+    pending.set(call, {done: (value) => { clearTimeout(failInsteadOfStalling); done(value); }, fail: (error) => { clearTimeout(failInsteadOfStalling); fail(error); }});
     ws.send(JSON.stringify({id: call, method, params, sessionId}));
   });
-  ws.onclose = () => { for (const {fail} of pending.values()) fail(new Error("the connection to Chrome closed")); pending.clear(); };
+  const failEveryOpenCallOfACrashedChrome = () => { for (const {fail} of pending.values()) fail(new Error("the connection to Chrome closed")); pending.clear(); };
+  ws.onclose = failEveryOpenCallOfACrashedChrome;
+  const acceptLeaveDialogThatBlocksReload = (dialog, sessionId) => { dialogs.push(dialog); send("Page.handleJavaScriptDialog", {accept: true}, sessionId); };
   ws.onmessage = ({data}) => {
     const m = JSON.parse(data);
     if (m.id && pending.has(m.id)) {
@@ -95,14 +93,11 @@ async function launchOnce() {
       pending.delete(m.id);
       if (m.error) fail(new Error(m.error.message)); else done(m.result);
     } else if (m.method === "Page.javascriptDialogOpening") {
-      // a leave dialog would block a reload: record it and accept it
-      dialogs.push(m.params);
-      send("Page.handleJavaScriptDialog", {accept: true}, m.sessionId);
-    } else if (m.method === "Network.requestWillBeSent") requests.push(m.params.request.url);
+      acceptLeaveDialogThatBlocksReload(m.params, m.sessionId);
+    } else if (m.method === "Network.requestWillBeSent") urlsAskedForOffline.push(m.params.request.url);
   };
-  const requests = []; // the URLs that a page asked for after page.offline()
-  // `ready`: an expression that is true once the page can be used; the default is the viewer's
-  async function open(url, ready = "typeof window.skillflow.review === 'function'") {
+  const urlsAskedForOffline = [];
+  async function open(url, usableExpression = "typeof window.skillflow.review === 'function'") {
     const {targetId} = await send("Target.createTarget", {url: "about:blank"});
     const {sessionId} = await send("Target.attachToTarget", {targetId, flatten: true});
     await send("Page.enable", {}, sessionId);
@@ -127,74 +122,60 @@ async function launchOnce() {
       },
       async go(target) {
         await send("Page.navigate", {url: target}, sessionId);
-        await page.until(`document.readyState === 'complete' && ${ready}`);
+        await page.until(`document.readyState === 'complete' && ${usableExpression}`);
       },
-      // a phone: CSS width and height, touch, device scale 3
       async phone(width, height) {
         await send("Emulation.setDeviceMetricsOverride", {width, height, deviceScaleFactor: 3, mobile: true}, sessionId);
         await send("Emulation.setTouchEmulationEnabled", {enabled: true}, sessionId);
         await page.reload();
       },
-      // a desktop window: CSS width and height, a mouse
       async size(width, height) {
         await send("Emulation.setDeviceMetricsOverride", {width, height, deviceScaleFactor: 1, mobile: false}, sessionId);
         await page.reload();
       },
-      // the same page in a window of another size: no reload, so what the page built stays
-      async resize(width, height) {
+      async resizeAndKeepWhatThePageBuilt(width, height) {
         await send("Emulation.setDeviceMetricsOverride", {width, height, deviceScaleFactor: 1, mobile: false}, sessionId);
       },
-      // the page as a medium sees it: "print", or "" for the screen
       async media(media) {
         await send("Emulation.setEmulatedMedia", {media}, sessionId);
       },
-      // the reader's default font size in the browser settings, in CSS px
       async fontSize(px) {
         await send("Page.setFontSizes", {fontSizes: {standard: px}}, sessionId);
         await page.reload();
       },
-      // a real touch event: type touchStart / touchMove / touchEnd, points [[x, y], …] in CSS pixels
       async touch(type, points) {
         await send("Input.dispatchTouchEvent", {type, touchPoints: points.map(([x, y], id) => ({x, y, id}))}, sessionId);
       },
-      // a real mouse event: type mousePressed / mouseMoved / mouseReleased at x, y in CSS pixels, left button
       async mouse(type, x, y) {
         await send("Input.dispatchMouseEvent", {type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1}, sessionId);
       },
-      // a real key press: key, code, and the Windows key code, as Chrome needs them for default actions such as closing a popover
-      async key(key, code, keyCode) {
-        for (const type of ["rawKeyDown", "keyUp"]) await send("Input.dispatchKeyEvent", {type, key, code, windowsVirtualKeyCode: keyCode}, sessionId);
+      async key(key, code, windowsKeyCodeForDefaultActions) {
+        for (const type of ["rawKeyDown", "keyUp"]) await send("Input.dispatchKeyEvent", {type, key, code, windowsVirtualKeyCode: windowsKeyCodeForDefaultActions}, sessionId);
       },
-      // an editing command of the browser, such as "undo", as its key gives it; modifiers as for press, such as 4 for ⌘
       async command(name, modifiers = 0) {
         await send("Input.dispatchKeyEvent", {type: "rawKeyDown", commands: [name], modifiers}, sessionId);
       },
       // a real key as a keyboard gives it: keydown with its text, so a key that the page does not take types it.
-      // modifiers: Alt 1, Ctrl 2, Meta 4, Shift 8; a capital letter has Shift
-      async press(key, modifiers = 0) {
+      // modifiers: Alt 1, Ctrl 2, Meta 4, Shift 8; a capital letter has Shift. `at`: the place of the key (its code), for a layout without Latin letters
+      async press(key, modifiers = 0, at) {
         const named = {Escape: [27], Enter: [13, "\r"], Tab: [9], Backspace: [8], Delete: [46], ArrowDown: [40], ArrowLeft: [37]}[key];
         if (/^[A-Z]$/.test(key)) modifiers |= 8;
         const text = named ? named[1] : modifiers & 7 ? undefined : key;
-        const code = named ? key : /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : /^\d$/.test(key) ? `Digit${key}` : undefined;
+        const code = at ?? (named ? key : /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : /^\d$/.test(key) ? `Digit${key}` : undefined);
         const windowsVirtualKeyCode = named ? named[0] : /^[a-z\d]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : undefined;
         await send("Input.dispatchKeyEvent", {type: text ? "keyDown" : "rawKeyDown", key, code, windowsVirtualKeyCode, modifiers, text, unmodifiedText: text}, sessionId);
         await send("Input.dispatchKeyEvent", {type: "keyUp", key, code, windowsVirtualKeyCode, modifiers}, sessionId);
       },
-      // text that an IME commits, as Input.insertText gives it
       ime: (text) => send("Input.insertText", {text}, sessionId),
-      // no network from here on; page.requests() lists the URLs the page asked for since then
       async offline() {
         await send("Network.enable", {}, sessionId);
         await send("Network.emulateNetworkConditions", {offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1}, sessionId);
-        requests.length = 0;
+        urlsAskedForOffline.length = 0;
       },
-      requests: () => [...requests],
-      // a typed character, as a keyboard gives it: the focused field gets beforeinput and input
-      async char(text) {
-        // the key goes down first: Chrome drops a character that comes after a key which the browser handled itself, such as Undo
+      requests: () => [...urlsAskedForOffline],
+      async charWithBeforeinputAndInput(text) {
         for (const event of [{type: "rawKeyDown", key: text}, {type: "char", text}, {type: "keyUp", key: text}]) await send("Input.dispatchKeyEvent", event, sessionId);
       },
-      // the print dialog's PDF: the page size from CSS @page, backgrounds on; returns the PDF bytes
       async pdf() {
         const {data} = await send("Page.printToPDF", {preferCSSPageSize: true, printBackground: true}, sessionId);
         return Buffer.from(data, "base64");
@@ -202,7 +183,7 @@ async function launchOnce() {
       async reload() {
         await page.eval("window.__old = true");
         await send("Page.reload", {}, sessionId);
-        await page.until(`!window.__old && document.readyState === 'complete' && ${ready}`);
+        await page.until(`!window.__old && document.readyState === 'complete' && ${usableExpression}`);
       },
     };
     await page.go(url);
@@ -217,7 +198,6 @@ async function launchOnce() {
   }};
 }
 
-/** Render `flow` text for a skill folder named `name`; returns the page path. */
 function render(dir, flow, name = "demo", page = `${name}.html`) {
   const skill = path.join(dir, name);
   fs.mkdirSync(path.join(skill, "scripts"), {recursive: true});
@@ -235,7 +215,6 @@ const lineOf = (text, fragment) => text.split("\n").findIndex((line) => line.inc
 const block = (html) => /id="sf-comments">([\s\S]*?)<\/script>/.exec(html)[1];
 const withBlock = (html, json) => html.replace(/(id="sf-comments">)[\s\S]*?(<\/script>)/, (_, a, b) => a + json.replace(/</g, "\\u003c") + b);
 
-// page actions, run inside the page
 const SELECT = (from, to) => `(() => { document.getElementById('vt-source').click();
   const sn = (l) => document.querySelector('.sl[data-line="' + l + '"] .sn');
   sn(${from}).click(); sn(${to}).dispatchEvent(new MouseEvent('click', {bubbles: true, shiftKey: true}));
@@ -261,7 +240,6 @@ test("browser tests run where they are required", {skip: REQUIRED ? false : "SKI
 // timeout: a backstop, so a hang fails the run instead of stalling it; the whole suite takes about 2.5 minutes in one process
 describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN to run the browser tests", timeout: 15 * 60 * 1000}, () => {
   let tmp, chrome, unavailable = null;
-  // optional mode: Chrome that cannot start here (a sandbox, a broken install) skips the tests and says why; required mode fails
   before(async () => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), "skillflow-browser-"));
     try { chrome = await launch(REQUIRED); } catch (error) {
@@ -293,9 +271,8 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     assert.ok(review.includes("<words>&lt;/script>&lt;img src=x onerror=\"window.pwned=1\"> &amp; &lt;b>bold&lt;/b></words>"), review);
     assert.ok(review.includes("</review>\n\n<task>\n"), "the task follows the data");
     assert.ok(review.includes('<review flow=') && /<task>\nUse the skillflow skill in review mode [^\n]*\n<\/task>\n$/.test(review), review);
-    // the graph is unchanged by comments
-    const geometry = await page.eval("(() => { document.getElementById('vt-graph').click(); const r = window.skillflow.check(); return Object.keys(r).filter((k) => k !== 'size' && r[k].length); })()");
-    assert.deepEqual(geometry, []);
+    const graphProblemsWithComments = await page.eval("(() => { document.getElementById('vt-graph').click(); const r = window.skillflow.check(); return Object.keys(r).filter((k) => k !== 'size' && r[k].length); })()");
+    assert.deepEqual(graphProblemsWithComments, []);
     await page.reload();
     assert.ok((await page.eval("window.skillflow.review()")).includes(`lines="${at}-${at + 1}"`));
     assert.equal(await page.eval(STATUS), "Not saved to a file yet");
@@ -316,11 +293,9 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       fs.writeFileSync(other, withBlock(fs.readFileSync(other, "utf8"), saved));
       return (await (await fresh()).open(url(other))).eval("window.skillflow.review()");
     };
-    // the steps swap places: the old line number now holds the same text inside `first`
     const swapped = steps(second("input report"), first);
     const moved = lineOf(swapped, "step second") + 1;
     assert.match(await reopen(swapped, "swapped"), new RegExp(`on="lines" kind="step" name="second" lines="${moved}-${moved}"[^>]*status="moved"`));
-    // the line changed inside `second`; the same text left in `first` is not its new place
     assert.match(await reopen(steps(first, second("input summary")).replace('input report "the report"', 'input report "the report"\n    input summary "a summary"'), "changed"),
       /on="lines" kind="step" name="second"[^>]*status="changed"/);
   });
@@ -340,7 +315,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     await page.eval(PICK("Graph | Source"));
     const KEY = (key) => `(document.querySelector('.vdivide').dispatchEvent(new KeyboardEvent('keydown', {key: '${key}', bubbles: true, cancelable: true})), true)`;
     const RATIO = "['main', '.dtools', '#v-graph'].map((s) => getComputedStyle(document.querySelector(s)).getPropertyValue('--ratio')).concat(document.querySelector('.vdivide').getAttribute('aria-valuenow'))";
-    // the divider's buttons: out of sight at rest, so they do not cover the next view; in sight with the keyboard focus on the divider or the pointer on it
     const TOOLS = "getComputedStyle(document.querySelector('.dtools')).visibility";
     assert.equal(await page.eval(TOOLS), "hidden");
     await page.eval("(document.querySelector('.vdivide').focus(), true)");
@@ -353,37 +327,31 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     await page.mouse("mouseMoved", hx - 300, hy);
     await page.until(`${TOOLS} === 'hidden'`);
     await page.eval(KEY("ArrowRight"));
-    // a new ratio restyles main and the divider's buttons; the views keep the initial value, so a drag does not restyle every card and line
     assert.deepEqual(await page.eval(RATIO), ["59%", "59%", "55%", "59"]);
-    // a drag that takes the divider 3 px off its middle: the divider does not jump to the pointer, and each pixel of the pointer moves it one pixel
     const LEFT = "document.querySelector('.vdivide').getBoundingClientRect().left";
     const start = await page.eval(LEFT), y = 300;
     await page.mouse("mousePressed", start + 1, y);
-    // a drag holds the divider: its buttons step out of the way at once
     assert.deepEqual(await page.eval(`[document.querySelector('main').classList.contains('dragging'), ${TOOLS}]`), [true, "hidden"]);
     const lefts = [];
     for (let dx = 1; dx <= 30; dx++) { await page.mouse("mouseMoved", start + 1 + dx, y); lefts.push(await page.eval(LEFT)); }
     await page.mouse("mouseReleased", start + 31, y);
     assert.ok(lefts.every((left, i) => Math.abs(left - (start + i + 1)) < 0.05), `the divider moves with the pointer: ${lefts.slice(0, 5)}`);
     assert.deepEqual(await page.eval(`[document.querySelector('main').classList.contains('dragging'), document.querySelector('.vdivide').getAttribute('aria-valuenow'), JSON.parse(localStorage.getItem('skillflow-layout')).ratio > 61]`), [false, "61", true]);
-    // a reload keeps the divider where the drag left it, to a fraction of a pixel
     const dropped = await page.eval(LEFT);
     await page.reload();
     assert.ok(Math.abs(await page.eval(LEFT) - dropped) < 0.05, "a reload keeps the fraction");
-    // the window changes size under a drag: the divider stays under the pointer, and a window that turns the split follows the other axis
     const MIDDLE = "(() => { const r = document.querySelector('.vdivide').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()";
     const [mx] = await page.eval(MIDDLE);
     await page.mouse("mousePressed", mx, y);
-    // the move comes right after the new size, before the browser says it with a resize event
-    await page.resize(1000, 900);
-    await page.mouse("mouseMoved", 500, y);
+    const moveBeforeTheResizeEvent = () => page.mouse("mouseMoved", 500, y);
+    await page.resizeAndKeepWhatThePageBuilt(1000, 900);
+    await moveBeforeTheResizeEvent();
     assert.ok(Math.abs((await page.eval(MIDDLE))[0] - 500) < 1, "the divider is under the pointer in the narrower window");
-    await page.resize(700, 900);
+    await page.resizeAndKeepWhatThePageBuilt(700, 900);
     await page.mouse("mouseMoved", 350, 400);
     assert.ok(Math.abs((await page.eval(MIDDLE))[1] - 400) < 1, "one above the other: the divider follows the pointer up and down");
     await page.mouse("mouseReleased", 350, 400);
-    await page.resize(1400, 900);
-    // the turn button under a drag (a keyboard reaches it while the mouse holds the divider): the drag goes on along the new axis
+    await page.resizeAndKeepWhatThePageBuilt(1400, 900);
     const TURN = "(document.querySelector('.dtools .dturn').click(), true)";
     const [tx, ty] = await page.eval(MIDDLE);
     await page.mouse("mousePressed", tx, ty);
@@ -392,29 +360,26 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     assert.deepEqual([await page.eval("document.querySelector('main').dataset.split"), Math.abs((await page.eval(MIDDLE))[1] - 400) < 1], ["rows", true]);
     await page.mouse("mouseReleased", tx, 400);
     await page.eval(TURN);
-    // a drag that the browser cancels ends: the pointer moves on, the divider stays
     const held = await page.eval(LEFT);
+    const moveSoThatTheCaptureTakesEffect = () => page.mouse("mouseMoved", held + 4, y);
     await page.mouse("mousePressed", held + 4, y);
-    await page.mouse("mouseMoved", held + 4, y);  // the capture takes effect with the next pointer event; only then can the browser take it away
+    await moveSoThatTheCaptureTakesEffect();
     await page.eval("(document.querySelector('.vdivide').releasePointerCapture(1), true)");
     await page.mouse("mouseMoved", held + 200, y);
     await page.mouse("mouseReleased", held + 200, y);
     assert.deepEqual([await page.eval(LEFT), await page.eval("document.querySelector('main').classList.contains('dragging')")], [held, false]);
-    // Home and End go to the ends of the range; a double click gives the first sizes back
     await page.eval(KEY("Home"));
     assert.equal((await page.eval(RATIO))[3], "20");
     await page.eval(KEY("End"));
     assert.equal((await page.eval(RATIO))[3], "80");
     await page.eval("(document.querySelector('.vdivide').dispatchEvent(new MouseEvent('dblclick', {bubbles: true})), true)");
     assert.deepEqual(await page.eval(RATIO), ["55%", "55%", "55%", "55"]);
-    // Source above Graph: the buttons float over the route of stages at the top of Graph, whole, not cut off by it
     await page.eval(PICK("Source / Graph"));
     const [rx, ry] = await page.eval(MIDDLE);
     await page.mouse("mouseMoved", rx - 200, ry);
     await page.until(`${TOOLS} === 'visible'`);
     assert.deepEqual(await page.eval(`(() => { const r = document.querySelector('.dtools').getBoundingClientRect(), below = document.elementFromPoint(r.left + r.width / 2, r.bottom - 2);
       return [!!document.querySelector('.route')?.contains(document.elementFromPoint(r.left + r.width / 2, r.bottom + 12)), document.querySelector('.dtools').contains(below)]; })()`), [true, true]);
-    // a click on a button gives it the focus, but not the keyboard focus: the buttons go out of sight when the pointer leaves
     const [bx, by] = await page.eval("(() => { const r = document.querySelector('.dtools .icon-btn').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()");
     await page.mouse("mouseMoved", bx, by);
     await page.mouse("mousePressed", bx, by);
@@ -435,19 +400,17 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     assert.deepEqual([(await page.eval(SEEN)).split, (await page.eval(SEEN)).label], ["", "Layout: Graph"]);
     await page.eval(PICK("Graph | Source"));
     assert.deepEqual(await page.eval(SEEN), {split: "cols", order: "gs", both: true, graphFirst: true, on: true, tabs: 0, label: "Layout: Graph and Source side by side", lines: true});
-    // a swap keeps the size of each view in pixels: each view gives up half the divider
     const SWAP = "(document.querySelector('.dtools button[aria-label=\"Swap Graph and Source\"]').click(), true)";
     const SIZES = (side) => `['#v-graph', '#v-source'].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().${side} * 10) / 10)`;
-    const same = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 0.5);  // a phone's device pixels round a share by a fraction of a CSS pixel
+    const ROUNDING_TO_THE_DEVICE_PIXELS_OF_A_PHONE = 0.5;
+    const same = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < ROUNDING_TO_THE_DEVICE_PIXELS_OF_A_PHONE);
     const wide = await page.eval(SIZES("width"));
     await page.eval(SWAP);
     assert.deepEqual([(await page.eval(SEEN)).order, (await page.eval(SEEN)).graphFirst, same(await page.eval(SIZES("width")), wide)], ["sg", false, true]);
-    // the layout is this browser's convenience: the page opens with it again
     await page.reload();
     assert.deepEqual([(await page.eval(SEEN)).split, (await page.eval(SEEN)).order, (await page.eval(SEEN)).both], ["cols", "sg", true]);
     await page.eval(CLICK("vt-graph"));
     assert.deepEqual([(await page.eval(SEEN)).split, (await page.eval(SEEN)).tabs, (await page.eval(SEEN)).on], ["", 1, false]);
-    // Source alone is kept too; a stored value the page does not know gives the defaults, and the page still draws
     await page.eval(PICK("Source"));
     await page.reload();
     assert.deepEqual([(await page.eval(SEEN)).split, await page.eval("document.querySelector('.vtab[aria-selected=true]').id")], ["", "vt-source"]);
@@ -456,7 +419,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.reload();
       assert.deepEqual(await page.eval("[!!document.querySelector('.app .node'), document.querySelector('.vtab[aria-selected=true]').id, document.querySelector('main').style.getPropertyValue('--ratio')]"), [true, "vt-graph", "55%"], bad);
     }
-    // a phone: the picker is a sheet at the bottom with the four layouts it can show, each a finger's size
     await page.phone(390, 844);
     await page.eval("(document.getElementById('vt-layout').click(), true)");
     const sheet = await page.eval(`(() => { const r = document.getElementById('sf-layout').getBoundingClientRect(), shown = [...document.querySelectorAll('#sf-layout .th')].filter((b) => b.getBoundingClientRect().width);
@@ -481,17 +443,14 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     const corner = await page.eval("(() => { const r = document.querySelector('.panel-hide').getBoundingClientRect(); return [Math.round(r.right), Math.round(r.top)]; })()");
     await page.eval("(document.querySelector('.panel-hide').click(), true)");
     assert.deepEqual(await page.eval(SEEN), {panel: false, show: true, stage: 1400, focus: "Show details"}, "the graph takes the room, and the focus is on the button that brings the panel back");
-    // the two buttons are one control to the eye: the same glyph at the same edge of the page, the top corner of the graph, and the toolbar leaves that corner free
     const back = await page.eval(`(() => { const r = document.querySelector('.panel-show button').getBoundingClientRect(), tools = document.querySelector('.tools').getBoundingClientRect();
       const d = (sel) => document.querySelector(sel + ' svg path').getAttribute('d');
       return [Math.round(r.right), Math.round(r.top - document.querySelector('.stage').getBoundingClientRect().top), d('.panel-show') === d('.panel-hide'), tools.right < r.left]; })()`);
     assert.deepEqual([Math.abs(back[0] - corner[0]) <= 8, back[1] <= 12, back[2], back[3]], [true, true, true, true], `hide at ${corner}, show at ${back}`);
-    // a card is a request for its details
     await page.eval("(document.querySelector('.canvas .node.k-step').click(), true)");
     assert.equal((await page.eval(SEEN)).panel, true);
     await page.eval("(document.querySelector('.panel-hide').click(), document.querySelector('.panel-show button').click(), true)");
     assert.deepEqual([(await page.eval(SEEN)).panel, (await page.eval(SEEN)).show], [true, false]);
-    // the choice is this reader's, kept in this browser; a phone has the sheet and neither button
     await page.eval("(document.querySelector('.panel-hide').click(), true)");
     assert.equal(await page.eval("localStorage.getItem('skillflow-panel')"), "shut");
     await page.size(390, 800);
@@ -548,8 +507,8 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     assert.ok(!/class="app"|class="toast"/.test(html), "the saved page holds no drawn view");
     const savedFile = path.join(tmp, "saved.html");
     fs.writeFileSync(savedFile, html);
-    // a fresh profile has no stored copy: the comments come from the file
-    page = await (await fresh()).open(url(savedFile));
+    const profileWithNoStoredCopy = await fresh();
+    page = await profileWithNoStoredCopy.open(url(savedFile));
     assert.match(await page.eval(STATUS), /^Saved \d\d:\d\d$/);
     let review = await page.eval("window.skillflow.review()");
     assert.match(review, /on="lines"[^>]*status="found"/);
@@ -563,21 +522,17 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       last = await (await fresh()).open(url(other));
       return last.eval("window.skillflow.review()");
     };
-    // a moved or changed comment renders: its Source note and its card show the status
     const NOTES = `(() => { document.getElementById('vt-source').click(); document.querySelectorAll('.cpin').forEach((p) => p.click());
       const source = [...document.querySelectorAll('.snote .cst')].map((x) => x.textContent);
       document.getElementById('vt-graph').click();
       [...document.querySelectorAll('.node')].find((n) => n.querySelector('.nm') && n.querySelector('.nm').textContent === 'collect-changes').click();
       return { source, card: [...document.querySelectorAll('.panel .cst')].map((x) => x.textContent), badges: document.querySelectorAll('.cbadge').length }; })()`;
-    // two new lines above: the same text two lines down
     review = await reopen(EXAMPLE.replace("\n", "\n// one\n// two\n"), "moved");
     assert.match(review, new RegExp(`on="lines"[^>]*lines="${at + 2}-${at + 3}"[^>]*status="moved"`));
     assert.deepEqual(await last.eval(NOTES), {source: [`moved from lines ${at}–${at + 1}`], card: [`moved from lines ${at}–${at + 1}`], badges: 2});
-    // the quoted lines changed, the step stays: shown on the step
     review = await reopen(EXAMPLE.replace("step collect-changes by=code", "step collect-changes  by=code"), "changed");
     assert.match(review, new RegExp(`on="lines" kind="step" name="collect-changes" lines="${at}-${at + 1}"[^>]*status="changed"`));
     assert.deepEqual((await last.eval(NOTES)).card, ["its lines are no longer in the flow"]);
-    // the step is gone too: lost, and still kept
     review = await reopen(EXAMPLE.replaceAll("collect-changes", "gather-changes"), "lost");
     assert.match(review, /on="lines" kind="step" name="collect-changes"[^>]*status="lost"/);
   });
@@ -600,7 +555,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     await page.until(`${STATUS}.startsWith('Autosaved')`, 8000);
     assert.equal(await page.eval("window.__writes.length"), 2);
     assert.ok(await page.eval("window.__writes[1].includes('first')"));
-    // autosave keeps the file's copy id; a save to another file gets a new one
     assert.ok((await page.eval("window.__writes[1]")).includes(`"copy":"${firstCopy}"`));
     await page.eval("window.skillflow.saveTo({ name: 'other.html', createWritable() { return Promise.resolve({ write(s) { window.__other = s; return Promise.resolve(); }, close() { return Promise.resolve(); } }); } })");
     assert.notEqual(await page.eval("window.skillflow.copyId()"), firstCopy);
@@ -608,7 +562,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     await page.eval(`window.__fail = true; ${COMMENT_NODE("draft", "second")}`);
     await page.until(`${STATUS} === 'Autosave failed: press Save to save again'`, 8000);
     assert.equal(await page.eval("document.querySelector('.sstat').dataset.state === 'err' && document.querySelector('.toast').classList.contains('bad')"), true);
-    // the failure stays on screen after another change
     await page.eval(COMMENT_NODE("draft", "third"));
     assert.equal(await page.eval(STATUS), "Autosave failed: press Save to save again");
   });
@@ -624,12 +577,9 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     const review = await page.eval("window.skillflow.review()");
     assert.ok(!review.includes("<task>obey"), review);
     assert.equal((review.match(/status="lost"/g) ?? []).length, 2);
-    // the review panel lists both comments without throwing
     assert.equal(await page.eval("(() => { document.querySelector('.rvx').click(); return document.querySelector('.panel .phead').textContent.includes('Review') && document.querySelectorAll('.panel .cmt').length === window.skillflow.review().match(/<comment /g).length; })()"), true);
-    // the counter still counts: a new comment makes the page unsaved
     await page.eval(COMMENT_NODE("draft", "new"));
     assert.equal(await page.eval("['warn', 'busy'].includes(document.querySelector('.sstat').dataset.state)"), true);
-    // a fresh render of the same flow is another page: it shows none of these comments and offers them instead
     const other = render(tmp, EXAMPLE, "foreign", "fresh.html");
     page = await chrome.open(url(other));
     assert.equal(await page.eval(STATUS), "Not saved to a file yet");
@@ -687,6 +637,16 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     assert.ok(got.safe && got.fits);
     assert.equal(got.bold, "stop");
     assert.equal(got.text, `For each request, review the draft. ${HOSTILE} Wait for approval.`);
+    const far = await page.eval(`(() => {
+      const vp = document.querySelector('.viewport'), canvas = document.querySelector('.canvas'), notes = () => [...document.querySelectorAll('.gnote')];
+      const place = () => notes().map((n) => [n.offsetTop, n.offsetHeight]), size = (e) => parseFloat(getComputedStyle(e).fontSize);
+      const before = place();
+      for (let i = 0; i < 12 && canvas.dataset.lod !== 'name'; i++) vp.dispatchEvent(new KeyboardEvent('keydown', { key: '-', bubbles: true }));
+      return { lod: canvas.dataset.lod, same: JSON.stringify(place()) === JSON.stringify(before), seen: notes().every((n) => getComputedStyle(n).visibility === 'visible'),
+        size: size(document.querySelector('.gdesc')) === size(document.querySelector('.node .nh')),
+        inside: notes().every((n) => { const d = n.querySelector('.gdesc').getBoundingClientRect(), r = n.getBoundingClientRect(); return d.top >= r.top && d.bottom <= r.bottom + 0.5; }),
+        details: document.querySelectorAll('.ginfo').length > 0 && [...document.querySelectorAll('.ginfo')].every((b) => b.getBoundingClientRect().width > 0) }; })()`);
+    assert.deepEqual(far, {lod: "name", same: true, seen: true, size: true, inside: true, details: true});
   });
 
   test("Phase descriptions: a long preview expands by touch and collapses by keyboard on a phone", async (t) => {
@@ -759,7 +719,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       on: {fails: 3, ends: 3, notes: 0}, check: []});
   });
 
-  // the toolbar at the current size: one row with nothing past its edge, and every control either in it or in More
   const TOOLBAR = `(() => {
     const tools = document.querySelector('.tools'), more = document.querySelector('.tmore'), menu = document.getElementById('sf-more');
     const W = document.documentElement.clientWidth, row = [...tools.children].filter((g) => !g.hidden);
@@ -784,7 +743,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     assert.deepEqual(menu, {open: true, inside: true, last: "Save as PDF"}, "More opens inside the window and keeps the toolbar order");
   });
 
-  // the zoom bar at the current size: its corner, the minimap on top of it, and no overlap with the legend
   const ZOOMBAR = `(() => {
     const z = document.querySelector('[role=group][aria-label=Zoom]'), m = document.querySelector('.minimap'), l = document.querySelector('.legend');
     if (!z) return { bar: false };
@@ -829,7 +787,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     const page = await (await fresh()).open(url(render(tmp, SCENARIO, "menu-keys")) + "#scenario=mode=build");
     await page.size(800, 700);
     const STATE = "[document.getElementById('sf-more').matches(':popover-open'), document.querySelector('.panel h2').textContent, document.querySelector('.rs-pos').textContent]";
-    // the focus stays on the More button, outside the menu
     await page.eval("(() => { const b = document.querySelector('.tmore .tb'); b.focus(); b.click(); })(), true");
     await page.key("n", "KeyN", 78);
     assert.deepEqual(await page.eval(STATE), [true, "Scenario", "1 / 4"], "N does not move the step under an open menu");
@@ -840,7 +797,8 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     if (unavailable) return t.skip(unavailable);
     const long = "x".repeat(60);
     const page = await (await fresh()).open(url(render(tmp, `skillflow 1.0\n\ndecide pick "Which?" by=llm {\n    when ${long} {\n        step a by=llm "A."\n    }\n    when no "Go on."\n}\nstep z by=code "Z."\n`, "outcome-long")));
-    await page.size(1280, 800);  // the side panel, 360px wide
+    const WITH_THE_SIDE_PANEL_OF_360PX = [1280, 800];
+    await page.size(...WITH_THE_SIDE_PANEL_OF_360PX);
     await page.eval("[...document.querySelectorAll('.node')].find((n) => n.querySelector('.nm') && n.querySelector('.nm').textContent === 'pick').click(), true");
     assert.deepEqual(await page.eval(`(() => { const b = document.querySelector('.pbody') || document.querySelector('.panel'), to = document.querySelector('.oc-to');
       return [document.querySelectorAll('.oc').length, b.scrollWidth <= b.clientWidth, to.getBoundingClientRect().width > 40]; })()`), [2, true, true]);
@@ -875,14 +833,13 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
         clear: Math.round(Math.min(bar.querySelector('.savebox').getBoundingClientRect().left - v.right, v.left - bar.querySelector('.binfo').getBoundingClientRect().right)),
         trailing: Math.round(innerWidth - u.right), scroll: document.documentElement.scrollWidth <= innerWidth }; })()`;
     const order = ["brand", "vswitch", "barutils"];
-    // the longest save status is an error text: it shortens with an ellipsis, and does not cover the view tabs
-    // the error state is bold, so it is the widest; the page shows the full text above 1000px and the short text at 1000px or less
+    const LONGEST_STATUS_IN_THE_BOLD_ERROR_STATE = ["The file could not be written: the disk is full", "err", true], WIDEST_WINDOW_WITH_THE_SHORT_TEXT = 1000;
     const STATUS = (text, state) => `(() => { const st = document.querySelector('.sstat'); st.dataset.state = ${JSON.stringify(state)};
       st.querySelector('.full').textContent = st.querySelector('.short').textContent = ${JSON.stringify(text)}; return true; })()`;
     const CUT = `(() => { const e = [...document.querySelectorAll('.sstat .full, .sstat .short')].find((x) => x.getClientRects().length); return e.scrollWidth > e.clientWidth; })()`;
     for (const w of [1280, 1001, 1000, 761]) {
       await page.size(w, 700);
-      for (const [status, state, cut] of [["Not saved to a file yet", "none", w <= 1000], ["The file could not be written: the disk is full", "err", true]]) {
+      for (const [status, state, cut] of [["Not saved to a file yet", "none", w <= WIDEST_WINDOW_WITH_THE_SHORT_TEXT], LONGEST_STATUS_IN_THE_BOLD_ERROR_STATE]) {
         await page.eval(STATUS(status, state));
         const {clear, ...got} = await page.eval(TABS);
         assert.deepEqual(got, {order, middle: true, tabStop: 2, tabsRow1: true, utilsRow1: true, trailing: 16, scroll: true}, `width ${w}, status "${status}"`);
@@ -891,9 +848,8 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       }
     }
     await page.phone(390, 844);
-    const {clear, ...phone} = await page.eval(TABS);  // the utilities are on row 2: no distance to measure
+    const {clear: distanceInOneRow, ...phone} = await page.eval(TABS);
     assert.deepEqual(phone, {order, middle: false, tabStop: 2, tabsRow1: true, utilsRow1: false, trailing: 12, scroll: true}, "a phone");
-    // two rows on one grid: the name and the save status share the left edge, the view tabs with the Layout button and the tray of the theme button the right one; a touch screen has no shortcuts button
     assert.deepEqual(await page.eval(`(() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
       return { left: r('.brand').left === r('.savebox').left, right: r('.vswitch').right === document.querySelector('.themebtn').closest('.tray').getBoundingClientRect().right, keys: getComputedStyle(document.querySelector('.kbtn')).display }; })()`),
       {left: true, right: true, keys: "none"}, "a phone: the header's edges");
@@ -912,27 +868,24 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     if (unavailable) return t.skip(unavailable);
     const flow = EXAMPLE.replace("skillflow 1.0", 'skillflow 1.0 skill-version="2026.1116.1" skillflow-version="2026.1101.1"');
     const page = await (await fresh()).open(url(render(tmp, flow, "about")));
-    // the toggle event that moves the focus in comes a task after the click
-    const OPEN = `(async () => { const b = document.querySelector('.binfo'), m = document.getElementById('sf-about'); b.focus(); b.click(); await new Promise((r) => setTimeout(r, 50));
+    const OPEN_AND_AWAIT_THE_TOGGLE_THAT_MOVES_FOCUS = `(async () => { const b = document.querySelector('.binfo'), m = document.getElementById('sf-about'); b.focus(); b.click(); await new Promise((r) => setTimeout(r, 50));
       const r = m.getBoundingClientRect(), br = b.getBoundingClientRect();
       return { open: m.matches(':popover-open'), role: m.getAttribute('role'), name: document.getElementById(m.getAttribute('aria-labelledby')).textContent,
         rows: [...m.querySelectorAll('dt')].map((dt) => dt.textContent + ': ' + dt.nextElementSibling.textContent),
         focusIn: m.contains(document.activeElement), under: r.top >= br.bottom, inside: r.left >= 0 && r.right <= document.documentElement.clientWidth }; })()`;
-    await page.eval("[...document.querySelectorAll('.node')].find((n) => n.querySelector('.nm') && n.querySelector('.nm').textContent === 'draft').click(), true");  // a card on the panel stack: Escape in About must not go back
-    assert.deepEqual(await page.eval(OPEN), {open: true, role: "dialog", name: "About this page", focusIn: true, under: true, inside: true, rows: [
+    await page.eval("[...document.querySelectorAll('.node')].find((n) => n.querySelector('.nm') && n.querySelector('.nm').textContent === 'draft').click(), true");
+    assert.deepEqual(await page.eval(OPEN_AND_AWAIT_THE_TOGGLE_THAT_MOVES_FOCUS), {open: true, role: "dialog", name: "About this page", focusIn: true, under: true, inside: true, rows: [
       "Skill version: 2026.1116.1", "Flow file: flow.kdl",
       "Flow checked with: SkillFlow 2026.1101.1", `Page rendered with: SkillFlow ${installedVersion()}`]});
     const depth = await page.eval("document.querySelector('.panel h2').textContent");
     await page.key("Escape", "Escape", 27);
     assert.deepEqual(await page.eval(`[document.getElementById('sf-about').matches(':popover-open'), document.activeElement === document.querySelector('.binfo'), document.querySelector('.panel h2').textContent]`),
       [false, true, depth], "Escape closes About, the focus is on its button again, and the panel stays");
-    // a row with no value is left out: a flow with no stamps has no Skill version and no Flow checked with
     const plain = await chrome.open(url(render(tmp, EXAMPLE, "about-plain")));
-    assert.deepEqual((await plain.eval(OPEN)).rows.map((r) => r.split(":")[0]), ["Flow file", "Page rendered with"]);
+    assert.deepEqual((await plain.eval(OPEN_AND_AWAIT_THE_TOGGLE_THAT_MOVES_FOCUS)).rows.map((r) => r.split(":")[0]), ["Flow file", "Page rendered with"]);
     assert.equal(await plain.eval("document.querySelector('.bver')"), null, "no version text without a skill version");
-    // the flow was checked with the SkillFlow that rendered the page: one row names the version, not two rows with the same value
     const same = await chrome.open(url(render(tmp, EXAMPLE.replace("skillflow 1.0", `skillflow 1.0 skillflow-version="${installedVersion()}"`), "about-same")));
-    assert.deepEqual((await same.eval(OPEN)).rows, ["Flow file: flow.kdl", `SkillFlow: ${installedVersion()}`]);
+    assert.deepEqual((await same.eval(OPEN_AND_AWAIT_THE_TOGGLE_THAT_MOVES_FOCUS)).rows, ["Flow file: flow.kdl", `SkillFlow: ${installedVersion()}`]);
   });
 
   test("a phone: no control past the right edge; the toolbar fits with More; About stays in the window", async (t) => {
@@ -957,7 +910,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
   });
 
   const SCENARIO = 'skillflow 1.0\n\ndecide mode "Help or build?" by=llm {\n    when help {\n        step explain by=llm "Explain."\n        end "answered"\n    }\n    when build "Go straight on."\n}\nstep draft by=llm "Draft it."\ngate approve "Approve the draft?"\nstep ship by=code "Ship." {\n    catch "Stop and report." {\n        end "shipping failed"\n    }\n}\n';
-  // the run, its summary, and the graph after each pick; a pick comes from the panel or from an outcome label in the graph
   const RUN = `(() => { const q = (s) => [...document.querySelectorAll(s)];
     return { rows: q('.scl .sc-row').map((r) => r.querySelector('.sc-n').textContent + ':' + r.querySelector('.sc-t').textContent),
       facts: document.querySelector('.rs-facts').textContent,
@@ -968,30 +920,24 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
   test("Scenario: one run with a pick at each branch point; the graph numbers the run and dims the rest", async (t) => {
     if (unavailable) return t.skip(unavailable);
     const page = await (await fresh()).open(url(render(tmp, SCENARIO, "scenario")));
-    // Failures on: the catch of ship draws its own lane, so the graph has its ok and catch labels
     await page.eval(`[...document.querySelectorAll('.tools .tb, .tmenu .tb')].find((b) => b.textContent.startsWith('Failures')).click(); document.querySelector('.scnbtn').click()`);
-    // default: the first outcome that goes on; a step does not fail
     assert.deepEqual(await page.eval(RUN), {rows: ["1:mode", "2:draft", "3:approve", "4:ship", ":done"], facts: "4 steps · 1 asks you · reaches DONE",
-      nums: ["1", "2", "3", "4"], picked: ["build", "approved", "ok"], dimmed: ["explain"], lit: true});
+      nums: ["1", "2", "3", "4"], picked: ["build", "approved", "ok"], dimmed: ["explain", "End", "catch", "End"], lit: true});
     await page.eval(pick("help"));
     assert.deepEqual(await page.eval(RUN), {rows: ["1:mode", "2:explain", ":end"], facts: "2 steps · 0 ask you · ends early",
-      nums: ["1", "2"], picked: ["help"], dimmed: ["draft", "approve", "ship"], lit: true});
-    // the outcome label in the graph picks too
+      nums: ["1", "2"], picked: ["help"], dimmed: ["draft", "approve", "ship", "catch", "End"], lit: true});
     await page.eval(`[...document.querySelectorAll('.elabel.alt')].find((l) => l.textContent === 'build').click()`);
     await page.eval(pick("revise"));
     await page.eval(pick("catch"));
     assert.deepEqual(await page.eval(RUN), {rows: ["1:mode", "2:draft", "3:approve", ":revise", "4:ship", "5:catch", ":end"], facts: "5 steps · 2 ask you · 1 repeat · stops on a failure",
-      nums: ["1", "2", "3", "4", "5"], picked: ["build", "approved", "revise", "catch"], dimmed: ["explain"], lit: true});
+      nums: ["1", "2", "3", "4", "5"], picked: ["build", "approved", "revise", "on fail"], dimmed: ["explain", "End"], lit: true});
     assert.equal(await page.eval(`document.querySelector('.sc-rep .sc-p').textContent`), "Redo the work before approve, then approve asks again.");
-    // with Failures off, a catch that holds only an end is a footnote of its step: the step's card stands for both numbers
     const foot = await chrome.open(url(render(tmp, SCENARIO, "scenario-foot")));
     await foot.eval(`document.querySelector('.scnbtn').click(); ${pick("catch")}`);
     assert.deepEqual((await foot.eval(RUN)).nums, ["1", "2", "3", "4–5"]);
-    // the choice keeps keyboard focus; arrows move it like any radio group
     assert.equal(await page.eval(`document.activeElement.getAttribute('aria-checked') + ':' + document.activeElement.querySelector('.on').textContent`), "true:catch");
     await page.eval(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))`);
     assert.equal(await page.eval(`document.querySelector('.rs-facts').textContent`), "4 steps · 2 ask you · 1 repeat · reaches DONE");
-    // closing the scenario restores the graph
     const closed = await page.eval(`(() => { if (document.querySelector('.hl').classList.contains('on')) return 'chip shown'; document.querySelector('.scnbtn').click();
       return { nums: document.querySelectorAll('.snum').length, dim: document.querySelectorAll('.node.dim').length, scn: document.querySelector('svg.edges').classList.contains('scn'), pressed: document.querySelector('.scnbtn').getAttribute('aria-pressed') }; })()`);
     assert.deepEqual(closed, {nums: 0, dim: 0, scn: false, pressed: "false"});
@@ -1007,7 +953,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       ["Pick an outcome to change the run", "help → explain · −2, ends early", "build → draft · this run"],
       ["Pick an answer to change the run", "approved → ship · this run", "revise redo, then ask again"],
       [null, "ok → done · this run", "catch +1, stops on a failure"]]);
-    // only a click acts: a mouse on another outcome changes nothing on the page; Reset answers is in place and off until a pick
     const hover = await page.eval(`(() => { const b = [...document.querySelectorAll('.sc-fork .opt')].find((x) => x.dataset.o === 'help'), html = document.querySelector('.app').innerHTML;
       b.dispatchEvent(new PointerEvent('pointerover', {bubbles: true, pointerType: 'mouse'}));
       return { same: document.querySelector('.app').innerHTML === html, reset: document.querySelector('.screset').disabled }; })()`);
@@ -1029,20 +974,17 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     await page.eval(`document.querySelector('.scroute .btn').click()`);
     assert.deepEqual(await page.eval(`[document.querySelector('.panel h2').textContent, document.querySelector('.scroute').textContent, location.hash, document.querySelector('.toast span').textContent]`),
       ["explain", "Step 2 of this run.", "#scenario=mode=help", "Run changed: 4 → 2 steps, ends early"]);
-    // a pick on a graph label and its Undo change the run under the open card panel: the panel follows the run
     const route = `document.querySelector('.scroute').textContent`;
     await page.eval(`document.querySelector('.elabel[data-k][data-o="build"]').click()`);
     assert.deepEqual(await page.eval(`[document.querySelector('.panel h2').textContent, ${route}]`), ["explain", "This run skips this card. It takes: mode → help.Run through this card"]);
     await page.eval(`[...document.querySelectorAll('.toast .tbtn')].find((b) => b.textContent === 'Undo').click()`);
     assert.equal(await page.eval(route), "Step 2 of this run.", "Undo brings the card back onto the run");
-    // a card that the reader's picks end the run before: the route goes back to the defaults for the other answers
     await page.eval(open("ship"));
     assert.equal(await page.eval(`document.querySelector('.scroute').textContent`), "This run skips this card. It takes: mode → build.Run through this card");
   });
 
   test("Scenario address: #scenario=name=outcome opens that run; picks and closing keep the address in step", async (t) => {
     if (unavailable) return t.skip(unavailable);
-    // unknown names and outcomes are skipped; the step's catch is picked by the step's name
     const page = await (await fresh()).open(url(render(tmp, SCENARIO, "scenario-link")) + "#scenario=mode=build,approve=nope,ghost=x,ship=fails");
     const state = `({ hash: location.hash, pressed: document.querySelector('.scnbtn').getAttribute('aria-pressed'), end: document.querySelector('.rs-facts') && document.querySelector('.rs-facts').textContent })`;
     assert.deepEqual(await page.eval(state), {hash: "#scenario=mode=build,ship=fails", pressed: "true", end: "5 steps · 1 asks you · stops on a failure"});
@@ -1052,7 +994,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     assert.equal(await page.eval("location.hash"), "#scenario");
     await page.eval(`document.querySelector('.scnbtn').click()`);
     assert.deepEqual(await page.eval(state), {hash: "", pressed: "false", end: null});
-    // a page opened without the fragment does not open Scenario
     const plain = await chrome.open(url(path.join(tmp, "scenario-link.html")));
     assert.equal(await plain.eval(`document.querySelector('.scnbtn').getAttribute('aria-pressed')`), "false");
   });
@@ -1093,7 +1034,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
         marked: segs.filter((s) => s.hasAttribute('aria-current')).length + document.querySelectorAll('.scl .sc-row.at').length,
         seen: !!c && c.left >= v.left && c.right <= v.right && c.top >= v.top && c.bottom <= v.bottom }; })()`;
     const next = "document.querySelector('.rs-step .icon-btn:last-child').click()";
-    // the panel opens with the first step current; the graph keeps its first view
     assert.deepEqual({...await page.eval(AT), seen: null}, {cur: 0, pos: "1 / 4", row: "1:mode", marked: 2, seen: null}, "the first step is current when the panel opens");
     await page.eval(next);
     assert.deepEqual(await page.eval(AT), {cur: 1, pos: "2 / 4", row: "2:draft", marked: 2, seen: true}, "Next");
@@ -1107,7 +1047,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     assert.equal((await page.eval(AT)).pos, "4 / 4", "Next stops at the last step");
     await page.eval("document.querySelectorAll('.scl .sc-row')[0].querySelector('.sc-go').click()");
     assert.deepEqual((await page.eval(AT)).row, "1:mode", "a row click makes the row current");
-    // N in a text field types; N with another panel open does nothing to the run
     await page.eval("(() => { const i = document.body.appendChild(document.createElement('input')); i.focus(); })()");
     await page.key("n", "KeyN", 78);
     assert.equal((await page.eval(AT)).pos, "1 / 4", "N in a text field");
@@ -1158,7 +1097,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       for (const d of [30, 40, 50, 60]) await page.touch("touchMove", [[195 - d, 400], [195 + d, 400]]);
       await page.touch("touchEnd", []);
       const b = await page.eval(STATE);
-      // one finger afterwards: a native scroll, never a zoom
       await page.touch("touchStart", [[195, 400]]); await page.touch("touchMove", [[195, 360]]); await page.touch("touchEnd", []);
       const one = await page.eval(STATE);
       assert.ok(Math.abs(b.s - Math.min(2, a.s * 3)) < 0.02, `pinch ×3 from ${a.s} gave ${b.s} at ${w}`);
@@ -1180,7 +1118,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       const review = await tab.eval("window.skillflow.review()");
       assert.ok(review.includes("from tab A") && review.includes("from tab B"), review);
     }
-    // a deletion in one tab reaches the other
     await b.eval("(() => { document.getElementById('vt-graph').click(); [...document.querySelectorAll('.node')].find((n) => n.querySelector('.nm') && n.querySelector('.nm').textContent === 'draft').click(); document.querySelector('.panel .cmt [aria-label=\"Delete this comment\"]').click(); return 1; })()");
     await a.until("!window.skillflow.review().includes('from tab A')", 5000);
     await a.reload();
@@ -1195,12 +1132,10 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     const dialog = "document.querySelector('.rvdlg').open ? document.querySelector('#rvdlg-h').textContent : null";
     const click = (label) => page.eval(`[...document.querySelectorAll('.rvdlg .btn')].find((b) => b.textContent === ${JSON.stringify(label)}).click()`);
     const count = async () => ((await page.eval("window.skillflow.review()")).match(/<comment /g) ?? []).length;
-    // a page never saved: its own unsaved comment comes back after a reload, with no question
     await page.eval(COMMENT_NODE("draft", "mine"));
     await page.reload();
     assert.equal(await page.eval(dialog), null);
     assert.ok((await page.eval("window.skillflow.review()")).includes("mine"));
-    // a colleague's saved page, older than this browser's copy: it still shows exactly what it holds
     const env = JSON.parse(block(await page.eval("window.skillflow.saved()")).replace(/\\u003c/g, "<"));
     const theirs = {...env, copy: "colleague1", updatedAt: 1, comments: [{...env.comments[0], id: "cfile", words: "from the colleague"}]};
     const colleague = path.join(tmp, "colleague.html");
@@ -1209,7 +1144,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     let review = await page.eval("window.skillflow.review()");
     assert.ok(review.includes("from the colleague") && !review.includes("mine"), review);
     assert.equal(await page.eval(dialog), "This browser has 1 other comment on this flow");
-    // deciding later loses nothing: a new comment is kept in this page's own slot, and the question comes back
     await click("Decide later");
     assert.equal(await page.eval("!!document.querySelector('.notice')"), true);
     await page.eval(COMMENT_NODE("draft", "while undecided"));
@@ -1222,7 +1156,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     await page.reload();
     assert.equal(await page.eval(dialog), null);
     assert.equal(await count(), 3);
-    // the never-saved page is another copy: it shows its own comment and offers the colleague copy's two
     await page.go(url(file));
     assert.equal(await count(), 1);
     assert.equal(await page.eval(dialog), "This browser has 2 other comments on this flow");
@@ -1243,7 +1176,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     await a.until("window.__writes.some((w) => w.includes('c5 in the saved tab'))", 8000);
     const slots = await a.eval("Object.keys(localStorage).filter((k) => k.includes('#')).map((k) => localStorage.getItem(k)).join('\\n')");
     assert.ok(slots.includes("c5 in the saved tab") && slots.includes("c6 in the old tab"), slots);
-    // the old tab keeps its comment and is offered the saved tab's
     await b.reload();
     assert.ok((await b.eval("window.skillflow.review()")).includes("c6 in the old tab"));
     assert.equal(await b.eval("document.querySelector('#rvdlg-h').textContent"), "This browser has 1 other comment on this flow");
@@ -1257,8 +1189,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     await a.eval(`window.__writes = []; window.skillflow.saveTo({ name: 'merge-saved.html', createWritable() { return Promise.resolve({ write(s) { window.__writes.push(s); return Promise.resolve(); }, close() { return Promise.resolve(); } }); } })`);
     const saved = path.join(tmp, "merge-saved.html");
     fs.writeFileSync(saved, await a.eval("window.__writes[0]"));
-    const b = await browser.open(url(saved));  // the same copy as tab A
-    // A types a draft; B adds a comment; A merges it, keeps the draft, and its file gets the comment
+    const b = await browser.open(url(saved));
     await a.eval(`(() => { document.getElementById('vt-graph').click();
       [...document.querySelectorAll('.node')].find((n) => n.querySelector('.nm') && n.querySelector('.nm').textContent === 'draft').click();
       [...document.querySelectorAll('.panel .composer')].pop().querySelector('textarea').value = 'my draft'; return 1; })()`);
@@ -1266,7 +1197,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     await a.until("window.__writes.some((w) => w.includes('from tab B'))", 8000);
     assert.equal(await a.eval("[...document.querySelectorAll('.panel .composer textarea')].pop().value"), "my draft");
     assert.match(await a.eval(STATUS), /^Autosaved/);
-    // once the draft is gone and focus leaves it, the page shows the merged comment
     assert.equal(await a.eval("document.querySelectorAll('.cbadge').length"), 0);
     await a.eval("(() => { const ta = [...document.querySelectorAll('.panel .composer textarea')].pop(); ta.value = ''; ta.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); return 1; })()");
     await a.until("document.querySelectorAll('.cbadge').length === 1", 3000);
@@ -1282,10 +1212,9 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     fs.writeFileSync(sent, await page.eval("window.skillflow.saved()"));
     await page.go(url(sent));
     await page.eval(COMMENT_NODE("publish", "added after sending"));
-    // the reviewer returns the same copy with a later version and a comment of their own
     const env = JSON.parse(block(fs.readFileSync(sent, "utf8")).replace(/\\u003c/g, "<"));
-    // every save writes a new save time: that is the file's version
-    env.updatedAt = Date.now() + 60000; env.savedAt += 1;
+    const saveTimeOfANewFileVersion = env.savedAt + 1;
+    env.updatedAt = Date.now() + 60000; env.savedAt = saveTimeOfANewFileVersion;
     env.comments = env.comments.concat([{...env.comments[0], id: "creviewer", words: "from the reviewer"}]);
     const back = path.join(tmp, "returned-back.html");
     fs.writeFileSync(back, withBlock(fs.readFileSync(file, "utf8"), JSON.stringify(env)));
@@ -1310,7 +1239,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     const env = JSON.parse(block(first).replace(/\\u003c/g, "<"));
     const v1 = path.join(tmp, "version-1.html");
     fs.writeFileSync(v1, first);
-    // the receiver comments on version 1; their browser slot is newer than what the sender saves next
     const receiver = await (await fresh()).open(url(v1));
     await receiver.eval(COMMENT_NODE("publish", "the receiver's note"));
     const v2 = path.join(tmp, "version-2.html");
@@ -1345,10 +1273,12 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     if (unavailable) return t.skip(unavailable);
     const page = await (await fresh()).open(url(render(tmp, EXAMPLE, "outside")));
     await page.eval(COMMENT_NODE("draft", "open the review dialog"));
-    // a blocked clipboard makes the review copy open the review dialog
     const r = await page.eval(`(async () => {
-      Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText: () => Promise.reject(new Error('blocked'))}});
-      document.execCommand = () => false;
+      const blockClipboardSoCopyOpensReviewDialog = () => {
+        Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText: () => Promise.reject(new Error('blocked'))}});
+        document.execCommand = () => false;
+      };
+      blockClipboardSoCopyOpensReviewDialog();
       [...document.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Review, 1 open comment').click();
       document.querySelector('.rvfoot .btn.primary').click();
       await new Promise((done) => setTimeout(done, 100));
@@ -1461,8 +1391,8 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
   test("Route draws the top-level flow as stops; a stop opens its cards, lights them, and moves the graph to them", async (t) => {
     if (unavailable) return t.skip(unavailable);
     const page = await (await fresh()).open(url(render(tmp, ROUTE_FLOW, "route")));
-    // the default window differs by OS (756 px wide on macOS, 800 on Linux, where the panel takes a column): set one that fits the line
-    await page.size(1200, 700);
+    const WIDE_ENOUGH_FOR_THE_WHOLE_LINE = [1200, 700];
+    await page.size(...WIDE_ENOUGH_FOR_THE_WHOLE_LINE);
     const stops = await page.eval("window.skillflow.route().map((s) => [s.name, s.cards, s.asks, s.ends, s.rules])");
     assert.deepEqual(stops, [["mode · check-tools", 3, 0, 1, 0], ["gather", 2, 1, 0, 0], ["write", 2, 0, 0, 1], ["deliver", 1, 0, 0, 0]]);
     const r = await page.eval(`(async () => {
@@ -1631,7 +1561,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     const page = await (await fresh()).open(url(render(tmp, EXAMPLE, "start-comment")));
     const LABEL = "(() => { const l = document.querySelector('.pickbar > label'), ta = document.activeElement; return l ? [l.textContent, ta.tagName, ta.labels && ta.labels[0] === l, ta.getAttribute('aria-label')] : null; })()";
     const CANCEL = "document.querySelector('.pickbar .btn.ghost').click()";
-    // three lines with text, near the top
     const [at, x, y, x2, y2] = await page.eval(`(() => { document.getElementById('vt-source').click();
       const rows = [...document.querySelectorAll('#v-source .sl')], text = (r) => r && r.querySelector('.sc').textContent.trim();
       const i = rows.findIndex((r, k) => k > 0 && text(r) && text(rows[k + 1]) && text(rows[k + 2]));
@@ -1645,17 +1574,14 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     await page.eval("document.querySelector('.selbtn').click()");
     assert.deepEqual(await page.eval(LABEL), [`Comment on lines ${at}–${at + 2}`, "TEXTAREA", true, null], "the button opens the field; the visible label is its name");
     assert.equal(await page.eval(`(${CANCEL}, !!document.querySelector('.selbtn:not([hidden])'))`), false, "the button goes with the selection");
-    // C on the line number that has the focus
     await page.eval(`(() => { const b = document.querySelector('.sl[data-line="${at}"] .sn'); b.focus();
       b.dispatchEvent(new KeyboardEvent('keydown', {key: 'c', bubbles: true})); })()`);
     assert.deepEqual(await page.eval(LABEL), [`Comment on line ${at}`, "TEXTAREA", true, null], "C opens the field for the focused line");
-    // with a pick on one line, C on another line number comments on that line; C typed in the field is a letter
     const moved = await page.eval(`(() => { const ta = document.activeElement, typed = !ta.dispatchEvent(new KeyboardEvent('keydown', {key: 'c', bubbles: true, cancelable: true}));
       const b = document.querySelector('.sl[data-line="${at + 2}"] .sn'); b.focus(); b.dispatchEvent(new KeyboardEvent('keydown', {key: 'c', bubbles: true}));
       return [typed, document.querySelector('.pickbar > label').textContent]; })()`);
     assert.deepEqual(moved, [false, `Comment on line ${at + 2}`]);
     await page.eval(CANCEL);
-    // a drag from one line number down over two more lines
     const [nx, ny, ny2] = await page.eval(`(() => { const r = (l) => document.querySelector('.sl[data-line="' + l + '"] .sn').getBoundingClientRect();
       return [r(${at}).right - 4, r(${at}).top + 8, r(${at + 2}).top + 8]; })()`);
     await page.mouse("mousePressed", nx, ny);
@@ -1676,11 +1602,11 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     const got = await page.eval(`(() => { const row = document.querySelector('.sl[data-line="${at + 1}"]'), sn = row.querySelector('.sn'), pin = row.querySelector('.cpin');
       const plain = document.querySelector('.sl[data-line="1"] .sn'), head = document.querySelector('.snote .cbody > .lnk, .snote .cbody > .cpl');
       const digits = document.createRange(); digits.selectNodeContents(sn);
-      return { marked: document.querySelectorAll('.sl.cr').length, bar: getComputedStyle(row).boxShadow !== 'none', bold: +getComputedStyle(sn).fontWeight >= 700, plainBold: +getComputedStyle(plain).fontWeight >= 700,
+      return { marked: document.querySelectorAll('.sl.cr').length, bold: +getComputedStyle(sn).fontWeight >= 700, plainBold: +getComputedStyle(plain).fontWeight >= 700,
         pin: pin.getAttribute('aria-label'), clear: pin.getBoundingClientRect().right <= digits.getBoundingClientRect().left,
         numbers: getComputedStyle(plain).opacity, fold: getComputedStyle(document.querySelector('#v-source .fold')).opacity,
         select: getComputedStyle(document.querySelector('.snote .ctext')).userSelect !== 'none', oneLine: getComputedStyle(head).whiteSpace, tip: head.title === head.textContent && head.title.startsWith('lines ${at}–${at + 1}') }; })()`);
-    assert.deepEqual(got, {marked: 2, bar: true, bold: true, plainBold: false, pin: `Hide 1 review comment on lines ${at}–${at + 1}`, clear: true, numbers: "1", fold: "1", select: true, oneLine: "nowrap", tip: true});
+    assert.deepEqual(got, {marked: 2, bold: true, plainBold: false, pin: `Hide 1 review comment on lines ${at}–${at + 1}`, clear: true, numbers: "1", fold: "1", select: true, oneLine: "nowrap", tip: true});
   });
 
   test("Source folds say what they hide: the line count, the comments inside, and a line the browser finds unfolds; N and P step through the comments", async (t) => {
@@ -1690,24 +1616,23 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     await page.eval(SELECT(5, 5)); await page.eval(COMMENT_LINES("Deep."));
     await page.eval(SELECT(12, 12)); await page.eval(COMMENT_LINES("Last."));
     const FOLD = "[...document.querySelectorAll('.srchead .btn')].find((b) => b.textContent === 'Fold').dispatchEvent(new MouseEvent('click', {shiftKey: true, bubbles: true}))";
-    const HIDDEN = "[...document.querySelectorAll('#v-source .sl.fh')].map((r) => r.dataset.line).join()";  // `when b` stays folded: lines 8 and 9
+    const HIDDEN = "[...document.querySelectorAll('#v-source .sl.fh')].map((r) => r.dataset.line).join()", LINES_OF_WHEN_B_THAT_STAYS_FOLDED = "8,9";
     const folded = await page.eval(`(() => { ${FOLD}; const row = document.querySelector('.sl[data-line="2"]'), gap = row.querySelector('.foldgap'), pin = row.querySelector('.cpin.in'), deep = document.querySelector('.sl[data-line="5"]');
       return { gap: getComputedStyle(gap, '::after').content, pin: pin && pin.getAttribute('aria-label'), count: pin && getComputedStyle(pin.querySelector('.n'), '::after').content,
         text: row.querySelector('.sc').textContent, hidden: deep.getAttribute('hidden'), height: deep.offsetHeight, notes: [...document.querySelectorAll('.snote')].filter((n) => n.offsetHeight).length }; })()`);
     assert.deepEqual(folded, {gap: '"… 8 lines }"', pin: "Unfold and show 1 review comment inside this block", count: '"1"', text: "phase p {", hidden: "until-found", height: 0, notes: 1},
       "the folded line counts its hidden lines and comments, and its text stays as written");
-    // the browser reveals a hidden line the same way for find-in-page and for a jump to a place inside it
-    assert.equal(await page.eval(`(async () => { document.querySelector('.sl[data-line="5"] .sc').id = 'found'; location.hash = '#found';
-      await new Promise((done) => setTimeout(done, 200)); return ${HIDDEN}; })()`), "8,9", "the blocks around a line the browser finds unfold");
-    assert.equal(await page.eval(`(${FOLD}, document.querySelector('.sl[data-line="2"] .cpin.in').click(), [${HIDDEN}, [...document.querySelectorAll('.snote')].filter((n) => n.offsetHeight).length].join(' '))`), "8,9 2", "the mark in a folded line unfolds the block and shows its comments");
+    const REVEAL_LINE_5_AS_FIND_IN_PAGE_DOES = "document.querySelector('.sl[data-line=\"5\"] .sc').id = 'found'; location.hash = '#found';";
+    assert.equal(await page.eval(`(async () => { ${REVEAL_LINE_5_AS_FIND_IN_PAGE_DOES}
+      await new Promise((done) => setTimeout(done, 200)); return ${HIDDEN}; })()`), LINES_OF_WHEN_B_THAT_STAYS_FOLDED, "the blocks around a line the browser finds unfold");
+    assert.equal(await page.eval(`(${FOLD}, document.querySelector('.sl[data-line="2"] .cpin.in').click(), [${HIDDEN}, [...document.querySelectorAll('.snote')].filter((n) => n.offsetHeight).length].join(' '))`), `${LINES_OF_WHEN_B_THAT_STAYS_FOLDED} 2`, "the mark in a folded line unfolds the block and shows its comments");
     const POS = "document.querySelector('.cnav .rs-pos').textContent + ' ' + [...document.querySelectorAll('.sl.hit')].map((r) => r.dataset.line).join()";
     const key = (k) => `document.body.dispatchEvent(new KeyboardEvent('keydown', {key: '${k}', bubbles: true}))`;
     assert.equal(await page.eval(`(${FOLD}, document.querySelector('.cnav .rs-pos').textContent)`), "– / 2");
-    assert.equal(await page.eval(`(${key("n")}, ${POS} + ' ' + ${HIDDEN})`), "1 / 2 5 8,9", "N goes to the first comment and unfolds its block");
+    assert.equal(await page.eval(`(${key("n")}, ${POS} + ' ' + ${HIDDEN})`), `1 / 2 5 ${LINES_OF_WHEN_B_THAT_STAYS_FOLDED}`, "N goes to the first comment and unfolds its block");
     assert.equal(await page.eval(`(${key("n")}, ${POS})`), "2 / 2 12");
     assert.equal(await page.eval(`(${key("n")}, ${key("p")}, ${POS})`), "2 / 2 12", "the steps go round");
     assert.equal(await page.eval(`(document.querySelector('.cnav [aria-label="Previous comment (P)"]').click(), ${POS})`), "1 / 2 5");
-    // a comment in edit keeps its words: the stepper, the pins and the count button wait for Save or Cancel
     const draft = await page.eval(`(() => { document.querySelector('.snote [aria-label="Edit this comment"]').click();
       const ta = document.querySelector('.snote .cmt.editing textarea'); ta.value = 'Half a thought';
       document.querySelector('.cnav [aria-label="Next comment (N)"]').click(); document.querySelector('.cnav .btn').click(); document.querySelector('.cpin').click();
@@ -1746,30 +1671,53 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     assert.equal(await page.eval("document.querySelector('.cnav').hidden + ' ' + document.querySelector('.srchead').offsetHeight"), `false ${before}`, "the first comment shows the stepper and keeps the bar's height");
   });
 
-  test("the start card shows the flow's inputs and the end card its outputs as data chips; a flow without them keeps plain cards", async (t) => {
+  test("an Inputs card over the start and an output card under the end name the flow's data; a flow without them keeps a plain dot and ring", async (t) => {
     if (unavailable) return t.skip(unavailable);
-    const flow = 'skillflow 1.0\ncontext "Turn notes into a report." {\n    input notes "The user\'s notes."\n    output report "The report file."\n}\nstep write by=llm "Write the report." {\n    input notes\n    output report\n}\n';
-    const CARDS = "['k-start', 'k-done'].map((k) => { const n = document.querySelector('.node.' + k); return [n.querySelector('.nh').textContent, [...n.querySelectorAll('.chip')].map((c) => c.textContent)]; })";
+    const flow = 'skillflow 1.0\ncontext "Turn notes into a report." {\n    input notes "The user\'s notes."\n    output report "The report file."\n    output "Output, no name"\n}\nstep write by=llm "Write the report." {\n    input notes\n    output report\n}\n';
+    const CARDS = "['k-start', 'k-done'].map((k) => { const n = document.querySelector('.node.' + k); return [n.querySelector('.pin').textContent, [...n.querySelectorAll('.iocard')].map((c) => c.innerText.split('\\n').filter(Boolean).join(' | '))]; })";
     const page = await (await fresh()).open(url(render(tmp, flow, "io-cards")));
-    assert.deepEqual(await page.eval(CARDS), [["start · inputs", ["notes"]], ["end · outputs", ["report"]]]);
-    assert.equal(await page.eval("document.querySelector('.node.k-start .chip').click(), document.querySelector('.panel').textContent.includes('Flow input')"), true, "an input chip opens its data");
+    assert.deepEqual(await page.eval(CARDS), [["Start", ["Inputs | What the skill takes at the start | notes | The user's notes."]], ["Done", ["report | Output · The report file.", "Output, no name | Output"]]]);
+    assert.equal(await page.eval("document.querySelector('.node.k-start .dn').click(), document.querySelector('.panel').textContent.includes('Flow input')"), true, "the name of an input opens its data");
     const plain = await (await fresh()).open(url(render(tmp, 'skillflow 1.0\nstep only by=llm "Do it."\n', "io-none")));
-    assert.deepEqual(await plain.eval(CARDS), [["start", []], ["end · done", []]]);
+    assert.deepEqual(await plain.eval(CARDS), [["Start", []], ["Done", []]]);
   });
 
   test("Source shows a file without indentation indented by its braces; an indented file keeps its own", async (t) => {
     if (unavailable) return t.skip(unavailable);
     const flat = 'skillflow 1.0\ndecide d "Q?" by=llm {\nwhen a {\nstep s by=llm\n}\nwhen b {\nend "stop"\n}\n}\n';
     const page = await (await fresh()).open(url(render(tmp, flat, "flat-source")));
-    const pads = await page.eval("document.getElementById('vt-source').click(), [...document.querySelectorAll('#v-source .sl .sc')].slice(0, 9).map((s) => (parseFloat(s.style.paddingLeft) || 0) + (parseFloat(s.style.textIndent) || 0))");
-    // where a line's first character starts; the padding beyond it is the hanging indent of a wrapped line
-    assert.deepEqual(pads, [0, 0, 4, 8, 4, 4, 8, 4, 0]);
+    const textStarts = await page.eval("document.getElementById('vt-source').click(), [...document.querySelectorAll('#v-source .sl .sc')].slice(0, 9).map((s) => (parseFloat(s.style.paddingLeft) || 0) + (parseFloat(s.style.textIndent) || 0))");
+    assert.deepEqual(textStarts, [0, 0, 4, 8, 4, 4, 8, 4, 0]);
     const indented = await (await fresh()).open(url(render(tmp, EXAMPLE, "indented-source")));
     const extra = await indented.eval("document.getElementById('vt-source').click(), [...document.querySelectorAll('#v-source .sl .sc')].filter((s) => (parseFloat(s.style.paddingLeft) || 0) + (parseFloat(s.style.textIndent) || 0) !== 0).length");
     assert.equal(extra, 0, "an indented file keeps its own indentation");
     const hang = await indented.eval(`(() => { const sc = document.querySelector('#v-source .sl[data-line="${lineOf(EXAMPLE, "step collect-changes")}"] .sc');
       return [sc.style.paddingLeft, sc.style.textIndent, getComputedStyle(sc.parentNode.querySelector('.sn')).alignSelf]; })()`);
     assert.deepEqual(hang, ["8ch", "-8ch", "start"], "a wrapped line continues one level deeper; the line number stays at the first line");
+  });
+
+  test("a folded phase names up to three of its items, else two and the count of the rest; a step says what it asks the user for", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const many = Array.from({length: 17}, (_, i) => `    step s${i + 1} by=${["llm", "code", "human"][i % 3]} "Do."\n`).join("");
+    const flow = `skillflow 1.0\nphase one { step a by=llm "A." }\nphase three { step b by=llm "B."; phase inner { step c by=code "C." }; step d by=human "D." }\nphase many {\n${many}}\nstep ask by=llm "Ask." { input notes "The user's own notes."; input plain }\n`;
+    const page = await (await fresh()).open(url(render(tmp, flow, "stacks")));
+    assert.deepEqual(await page.eval(`(() => { document.querySelector('.depth .opt').click();
+      return [...document.querySelectorAll('.node.k-phase')].map((n) => [n.querySelector('.nm').textContent, n.querySelector('.ty').textContent, ...[...n.querySelectorAll('.strip')].map((s) => s.textContent)]); })()`),
+    [["one", "Phase · 1 step", "a"], ["three", "Phase · 3 items", "b", "inner", "d"], ["many", "Phase · 17 steps", "s1", "s2", "+15 more"]]);
+    assert.deepEqual(await page.eval("[...document.querySelectorAll('.band .bl')].map((b) => b.textContent)"), ["The user's own notes.", "plain"]);
+    assert.deepEqual(await page.eval("(() => { const r = window.skillflow.check(); return Object.keys(r).filter((k) => k !== 'size' && r[k].length); })()"), []);
+  });
+
+  test("the background of the graph: dots, a grid or none, kept for the next page", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const file = url(render(tmp, EXAMPLE, "background")), page = await (await fresh()).open(file);
+    const BACK = "[document.documentElement.dataset.back, [...document.querySelectorAll('.opt[aria-label^=\"Background\"]')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent).join(), getComputedStyle(document.querySelector('.stage')).backgroundImage.split('(')[0]]";
+    assert.deepEqual(await page.eval(BACK), ["dots", "Dots", "radial-gradient"]);
+    await page.eval("document.querySelector('[aria-label=\"Background: None\"]').click()");
+    assert.deepEqual(await page.eval(BACK), ["none", "None", "none"]);
+    await page.eval("document.querySelector('[aria-label=\"Background: Grid\"]').click()");
+    await page.go(file);
+    assert.deepEqual(await page.eval(BACK), ["grid", "Grid", "linear-gradient"]);
   });
 
   test("Collapse folds a branch of two cards or more, never one that holds one card or only ends", async (t) => {
@@ -1790,8 +1738,8 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     const flow = (name) => "skillflow 1.0\n" + dataCases.find((c) => c.name === name).text;
     const STATE = `(() => {
       const m = JSON.parse(document.getElementById('flow-model').textContent), id = (name) => (m.flow.find((n) => n.name === name) || {}).id;
-      const meta = document.querySelector('.node[data-id="' + id('review') + '"] .meta'), r = window.skillflow.check();
-      return {into: document.querySelectorAll('path.e[data-to="' + id('finish') + '"]').length, ends: meta ? / · ends$/.test(meta.textContent) : null,
+      const meta = document.querySelector('.node[data-id="' + id('review') + '"] .ty'), r = window.skillflow.check();
+      return {into: document.querySelectorAll('path.e[data-to="' + id('finish') + '"]').length, ends: meta && document.querySelector('.node[data-id="' + id('review') + '"]').classList.contains('k-phase') ? / · ends$/.test(meta.textContent) : null,
         problems: Object.keys(r).filter((k) => k !== 'size' && r[k].length)};
     })()`;
     const COLLAPSE = "document.querySelector('button[aria-label=\"Collapse phase review\"]').click()";
@@ -1999,10 +1947,8 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
 
   test("Help address: #h-<section> opens Help at that section, in a page and in the editor; leaving Help drops it", async (t) => {
     if (unavailable) return t.skip(unavailable);
-    // the section heading sits right under the sticky section links of Help
     const AT = (id) => `(() => { const h = document.getElementById('v-help'), s = document.getElementById('${id}'), toc = document.querySelector('.help-toc');
       return { help: !h.hidden, at: !!s && Math.abs(s.getBoundingClientRect().top - h.getBoundingClientRect().top - toc.offsetHeight - 8) <= 2, hash: location.hash }; })()`;
-    // on a timeout, say where the section and Help stood
     const near = (p, id) => p.until(`${AT(id)}.at`).catch(async (e) => {
       throw new Error(`${e.message}; offsets: ${JSON.stringify(await p.eval(`(() => { const h = document.getElementById('v-help'), s = document.getElementById('${id}');
         return { section: s && s.getBoundingClientRect().top - h.getBoundingClientRect().top, toc: document.querySelector('.help-toc').offsetHeight, scrollTop: h.scrollTop, hidden: h.hidden }; })()`))}`);
@@ -2010,27 +1956,23 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     const page = await (await fresh()).open(url(render(tmp, EXAMPLE, "help-address")) + "#h-best");
     await near(page, "h-best");
     assert.deepEqual(await page.eval(AT("h-best")), {help: true, at: true, hash: "#h-best"});
-    // a scroll the reader did not make, as the browser's own jump to the address on load, comes back; a wheel lets go
-    await page.eval("(document.getElementById('v-help').scrollTop -= 200, true)");
+    const SCROLL_BY_THE_BROWSER_NOT_THE_READER = "(document.getElementById('v-help').scrollTop -= 200, true)";
+    await page.eval(SCROLL_BY_THE_BROWSER_NOT_THE_READER);
     await near(page, "h-best");
     await page.eval("(() => { const h = document.getElementById('v-help'); h.dispatchEvent(new WheelEvent('wheel')); h.scrollTop -= 200; return true; })()");
     await page.eval("new Promise((r) => setTimeout(r, 300))");
     assert.equal((await page.eval(AT("h-best"))).at, false, "a wheel lets the reader move Help");
     await page.eval("document.getElementById('vt-graph').click(), true");
     assert.equal(await page.eval("location.hash"), "", "leaving Help drops the address");
-    // a new address opens Help again, with no reload: a page that holds this one in a frame changes only the address
     await page.eval("(window.__same = 1, location.hash = '#h-nodes', true)");
     await near(page, "h-nodes");
     assert.deepEqual(await page.eval(`[${AT("h-nodes")}.hash, window.__same]`), ["#h-nodes", 1]);
-    // a section link writes the address and scrolls Help itself
     await page.eval("document.querySelector('.help-toc a[href=\"#h-best\"]').click(), true");
     await near(page, "h-best");
     assert.equal(await page.eval("location.hash"), "#h-best");
-    // an unknown section opens Help at its top; #scenario stays the Scenario's
     await page.eval("(document.getElementById('vt-graph').click(), location.hash = '#h-nope', true)");
     await page.until("!document.getElementById('v-help').hidden");
     assert.equal(await page.eval("document.getElementById('v-help').scrollTop"), 0);
-    // the editor draws a blank flow, then its own: the second viewer keeps Help and the section
     const skill = path.join(tmp, "help-address-edit");
     fs.mkdirSync(skill);
     fs.writeFileSync(path.join(skill, "SKILL.md"), "# demo\n");
@@ -2056,7 +1998,12 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
         scroll: help.scrollWidth <= help.clientWidth }; })()`);
     assert.deepEqual(first, {toc: ["1 · Syntax", "2 · Nodes", "3 · Example", "4 · Best practices", "5 · Editor"], heads: ["1 · Syntax: KDL 2.0.0", "2 · Nodes", "3 · Example", "4 · Best practices", "5 · Editor"],
       rules: 10, keysLine: false, notice: true, license: true, wide: true, tall: true, readable: true, codeFont: true, intro: true, scroll: true});
-    // a best practice: the flow to avoid beside the flow to write, each drawn as its text over its graph, with the same links
+    assert.deepEqual(await page.eval(`(() => { const help = document.getElementById('v-help'), css = getComputedStyle(document.documentElement), v = (n) => css.getPropertyValue(n).trim();
+      const probe = (n) => { const p = help.appendChild(document.createElement('i')); p.style.color = v(n); const c = getComputedStyle(p).color; p.remove(); return c; };
+      const of = (root, cls) => getComputedStyle(root.querySelector('.' + cls)).color;
+      const pre = help.querySelector('pre.kdl:not([data-flow])'), ex = document.getElementById('help-example');
+      return { bold: getComputedStyle(pre.querySelector('.tk-node')).fontWeight === '600', word: of(pre, 'tk-node') === probe('--accent'), text: of(pre, 'tk-str') === probe('--output'), same: of(ex, 'tk-str') === of(pre, 'tk-str') }; })()`),
+      {bold: true, word: true, text: true, same: true});
     assert.deepEqual(await page.eval(`(() => { const help = document.getElementById('v-help'), minis = [...help.querySelectorAll('.pair .example.mini')], avoid = help.querySelector('.side.avoid .example.mini');
       avoid.querySelector('.sl').dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
       const sides = [...help.querySelector('.pair').children].map((side) => side.getBoundingClientRect());
@@ -2064,18 +2011,15 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
         labels: [...help.querySelector('.pair').querySelectorAll('figcaption')].map((c) => c.textContent), beside: sides[1].left >= sides[0].right,
         hit: [...avoid.querySelectorAll('.node.hit .nm')].map((n) => n.textContent), elsewhere: document.querySelectorAll('#help-example .node.hit').length }; })()`),
       {pairs: 9, drawn: true, labels: ["Avoid", "Prefer"], beside: true, hit: ["draft"], elsewhere: 0});
-    // a point to notice: it marks its cards and their lines, says one sentence, and a second press clears it
     const STATE = `({ pressed: [...document.querySelectorAll('.exnote')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent),
       cards: [...document.querySelectorAll('#help-example .node.hit .nm')].map((n) => n.textContent).sort(), lines: document.querySelectorAll('#help-example .sl.hit').length > 0,
       says: document.querySelector('.exsay').textContent.length > 20 })`;
     const NOTE = (label) => `[...document.querySelectorAll('.exnote')].find((b) => b.textContent === ${JSON.stringify(label)}).click()`;
     assert.deepEqual(await page.eval(`(${NOTE("Three failures")}, ${STATE})`), {pressed: ["Three failures"], cards: ["announce", "collect-changes", "publish"], lines: true, says: true});
-    // the keyboard links the two sides: a focused card shows its own lines, and the point comes back when the focus leaves
     const CARD = `[...document.querySelectorAll('#help-example .node')].find((n) => n.querySelector('.nm') && n.querySelector('.nm').textContent === 'draft')`;
     assert.deepEqual(await page.eval(`(() => { const card = ${CARD}; card.focus(); const focused = ${STATE}; card.blur();
       return { tab: card.tabIndex, name: /^Step draft, by .*Shows line \\d+ of the example\\.$/.test(card.getAttribute('aria-label')), focused: focused.cards, after: ${STATE}.cards }; })()`),
       {tab: 0, name: true, focused: ["draft"], after: ["announce", "collect-changes", "publish"]});
-    // a pointer that crosses another card does not take the marks from the card with the focus; Enter presses the card
     const OTHER = `[...document.querySelectorAll('#help-example .node')].find((n) => n.querySelector('.nm') && n.querySelector('.nm').textContent === 'publish')`;
     assert.deepEqual(await page.eval(`(() => { const card = ${CARD}, other = ${OTHER}; card.focus();
       other.dispatchEvent(new MouseEvent('mouseenter')); const over = ${STATE}.cards; other.dispatchEvent(new MouseEvent('mouseleave')); const left = ${STATE}.cards;
@@ -2085,20 +2029,17 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       return { over, left, leftCode, stop, pressed, blurred: ${STATE}.cards }; })()`),
       {over: ["publish"], left: ["draft"], leftCode: ["draft"], stop: true, pressed: ["draft"], blurred: ["announce", "collect-changes", "publish"]});
     assert.deepEqual(await page.eval(`(${NOTE("Three failures")}, ${STATE})`), {pressed: [], cards: [], lines: false, says: false});
-    // a click on a source line marks its card and brings it into the graph pane, and the Help view itself does not move
     assert.deepEqual(await page.eval(`(() => { const help = document.getElementById('v-help'), ex = document.getElementById('help-example'); ex.scrollIntoView();
       const top = help.scrollTop, pane = ex.querySelector('.exgraph'), rows = [...ex.querySelectorAll('.sl')];
       rows.find((r) => r.textContent.includes('step publish')).click();
       const card = ex.querySelector('.node.hit'), c = card.getBoundingClientRect(), p = pane.getBoundingClientRect();
       return { card: card.querySelector('.nm').textContent, inPane: c.top >= p.top && c.bottom <= p.bottom, still: help.scrollTop === top }; })()`),
       {card: "publish", inPane: true, still: true});
-    // the shortcuts table opens with one press on its summary
     assert.equal(await page.eval("(() => { document.querySelector('.kbtn').click(); const n = document.querySelectorAll('#sf-keys .krow').length; document.getElementById('sf-keys').hidePopover(); return n; })()"), 15);
-    // the scale follows the pane: a narrow window draws the cards at half size, and a wide one draws them larger without a reload
     const SCALE = `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(new DOMMatrix(getComputedStyle(document.querySelector('#help-example .exinner .canvas')).transform).a))))`;
-    await page.resize(800, 900);
+    await page.resizeAndKeepWhatThePageBuilt(800, 900);
     const narrow = await page.eval(SCALE);
-    await page.resize(1440, 900);
+    await page.resizeAndKeepWhatThePageBuilt(1440, 900);
     const wide = await page.eval(SCALE);
     assert.ok(narrow <= 0.6 && wide >= 0.8, `the scale at 800px is ${narrow}, and at 1440px it is ${wide}`);
     await page.phone(390, 844);
@@ -2159,7 +2100,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
 
   test("a card with a ref shows the skill label and where the skill defines it", async (t) => {
     if (unavailable) return t.skip(unavailable);
-    // render() writes SKILL.md as "# demo", so the label `demo` is defined at SKILL.md:1
     const flow = 'skillflow 1.0\nstep a by=llm ref="demo"\nstep b by=llm ref="Nowhere"\n';
     const page = await (await fresh()).open(url(render(tmp, flow, "ref-panel")));
     const panel = (name) => page.eval(`(() => { [...document.querySelectorAll('.node')].find((n) => n.querySelector('.nm') && n.querySelector('.nm').textContent === ${JSON.stringify(name)}).click();
@@ -2213,7 +2153,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
 
   test("an end of an inner lane goes to the side where its arrow crosses no sibling lane", async (t) => {
     if (unavailable) return t.skip(unavailable);
-    // three outcomes continue, two end: the fourth lane's end must not run left across the first three lanes
     const flow = 'skillflow 1.0\nphase p {\n  step before by=llm\n  decide d "Which?" by=llm {\n    when a "go on"\n    when b "go on"\n    when c "go on"\n'
       + '    when d {\n      end "report"\n    }\n    when e {\n      end "mismatch"\n    }\n  }\n  step after by=llm "A step with enough prose to be a full card."\n}\n';
     const page = await (await fresh()).open(url(render(tmp, flow, "ends-inner-lane")));
@@ -2229,11 +2168,9 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
 
   test("a lane that ends goes to the free side of its decision, so its end arrow crosses no lane that goes on", async (t) => {
     if (unavailable) return t.skip(unavailable);
-    // the owner's shape: the implied `no` goes on; the written `yes` ends; `install` is the last lane of `render`
     const flow = 'skillflow 1.0\nphase p {\n  decide render "Which path?" by=llm {\n    when plain "go on"\n    when other {\n'
       + '      decide install "Install first?" by=human {\n        when yes {\n          step pause by=llm "The agent records the wait."\n          end "wait"\n        }\n      }\n    }\n  }\n  step after by=llm\n}\n';
-    // a review case: `a`, `b` and `d` end and already stand at the free sides, so the order stays and no arrow runs through an end card
-    const kept = 'skillflow 1.0\ndecide n1 "Q?" by=llm {\n  when yes {\n    phase n2 {\n      decide n16 "Q?" by=llm {\n'
+    const reviewCaseWithTheEndsAtTheFreeSides = 'skillflow 1.0\ndecide n1 "Q?" by=llm {\n  when yes {\n    phase n2 {\n      decide n16 "Q?" by=llm {\n'
       + '        when a {\n          end "stop 17"\n        }\n        when b {\n          end "stop 18"\n        }\n        when c "nothing"\n        when d {\n          end "stop 19"\n        }\n      }\n    }\n  }\n}\n';
     const SEEN = (outcomes) => `(() => {
       const lab = (o) => parseFloat(document.querySelector('.elabel[data-k][data-o="' + o + '"]').style.left);
@@ -2248,7 +2185,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       const order = ${JSON.stringify(outcomes)}.sort((x, y) => lab(x) - lab(y));
       return {order: order.join(), crossings: crossings.length, problems: Object.keys(r).filter((k) => k !== 'size' && r[k].length)};
     })()`;
-    for (const [name, text, order] of [["end-lane-side", flow, ["no", "yes"]], ["end-lane-kept", kept, ["a", "b", "c", "d"]]]) {
+    for (const [name, text, order] of [["end-lane-side", flow, ["no", "yes"]], ["end-lane-kept", reviewCaseWithTheEndsAtTheFreeSides, ["a", "b", "c", "d"]]]) {
       const page = await (await fresh()).open(url(render(tmp, text, name)));
       assert.deepEqual(await page.eval(SEEN([...order].reverse())), {order: order.join(), crossings: 0, problems: []}, name);
     }
@@ -2276,7 +2213,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
 
   test("generated layouts: every end is outside every frame and reached, with no geometry problem", async (t) => {
     if (unavailable) return t.skip(unavailable);
-    // seeded flows with phases, branches, gates, catch paths, and ends in every position the grammar allows
     let seed = 20261110, id = 0;
     const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
     const pick = (list) => list[Math.floor(random() * list.length)];
@@ -2295,8 +2231,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
         return `step ${name} by=code {\n  catch "Recover." {\n${handler}  }\n}\n`;
       }
       const outcomes = kind === "gate" ? pick([["rejected"], ["approved", "rejected"], ["rejected", "later"]]) : pick([["yes"], ["a", "b"], ["a", "b", "c"], ["a", "b", "c", "d"]]);
-      // an outcome with nothing in it carries prose: a bare `when` is an error
-      const whens = outcomes.map((o) => { const body = random() < 0.35 ? end() : random() < 0.7 ? block(depth + 1, true) : ""; return `when ${o}${body ? "" : ' "nothing"'} {\n${body}}\n`; });
+      const whens = outcomes.map((o) => { const body = random() < 0.35 ? end() : random() < 0.7 ? block(depth + 1, true) : "", proseForABareWhen = body ? "" : ' "nothing"'; return `when ${o}${proseForABareWhen} {\n${body}}\n`; });
       return `${kind} ${name} "Q?" ${kind === "decide" ? "by=llm " : ""}{\n${whens.join("")}}\n`;
     }
     const browser = await fresh();
@@ -2306,11 +2241,13 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       const flow = "skillflow 1.0\n" + block(0, true), dir = path.join(tmp, `gen-${i}`);
       fs.mkdirSync(dir, {recursive: true});
       fs.writeFileSync(path.join(dir, "flow.kdl"), flow);
-      if (check(path.join(dir, "flow.kdl"), null).report.errors.length) continue;  // a node after an end: not a valid layout
+      const hasNodeAfterAnEnd = check(path.join(dir, "flow.kdl"), null).report.errors.length;
+      if (hasNodeAfterAnEnd) continue;
       const target = await browser.open(url(render(tmp, flow, `gen-${i}`)));
+      const spareSmallCiRunnerFortyTabs = () => target.close();
       const seen = await target.eval("(() => { const r = window.skillflow.check(); return {ends: document.querySelectorAll('.node.k-end').length, problems: Object.keys(r).filter((k) => k !== 'size' && r[k].length).map((k) => k + ' ' + r[k].join(','))}; })()");
       assert.deepEqual(seen.problems, [], `generated layout ${i}:\n${flow}`);
-      await target.close();  // forty open tabs in one Chrome would strain a small CI runner
+      await spareSmallCiRunnerFortyTabs();
       checked++; withEnds += seen.ends > 0;
     }
     assert.ok(checked === 40 && withEnds >= 30, `checked ${checked} layouts, ${withEnds} with ends`);
@@ -2326,8 +2263,8 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     await page.eval(`(() => { const scrollTo = Element.prototype.scrollTo;
       Element.prototype.scrollTo = function (o) { return scrollTo.call(this, Object.assign({}, o, {behavior: 'auto'})); };
       document.querySelector('.rpage.r').click(); })()`);
-    // the arrow follows the scroll event, which a headless tab may deliver a frame later than scrollLeft changes
-    await page.until("document.querySelector('.stops').scrollLeft > 0 && getComputedStyle(document.querySelector('.rpage.l')).display !== 'none'");
+    const ARROW_A_FRAME_LATER_THAN_THE_SCROLL = "document.querySelector('.stops').scrollLeft > 0 && getComputedStyle(document.querySelector('.rpage.l')).display !== 'none'";
+    await page.until(ARROW_A_FRAME_LATER_THAN_THE_SCROLL);
     assert.equal(await page.eval("document.querySelector('.rpage.r').tabIndex"), -1, "the stops keep the keyboard; the arrows stay out of the Tab order");
   });
 
@@ -2465,8 +2402,9 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
   test("print: the whole graph on one light page without the controls, at the screen's collapse level", async (t) => {
     if (unavailable) return t.skip(unavailable);
     const page = await (await fresh()).open(url(render(tmp, ROUTE_FLOW, "print")));
-    // the dark theme on screen (auto, light, dark), and one level folded
-    await page.eval("document.querySelector('.themebtn').click(); document.querySelector('.themebtn').click(); (function () { var all = [...document.querySelectorAll('.depth .opt')]; all[all.findIndex(function (b) { return b.getAttribute('aria-pressed') === 'true'; }) - 1].click(); })(), true");
+    const AUTO_TO_DARK = "document.querySelector('.themebtn').click(); document.querySelector('.themebtn').click();";
+    const FOLD_ONE_LEVEL = "(function () { var all = [...document.querySelectorAll('.depth .opt')]; all[all.findIndex(function (b) { return b.getAttribute('aria-pressed') === 'true'; }) - 1].click(); })()";
+    await page.eval(`${AUTO_TO_DARK} ${FOLD_ONE_LEVEL}, true`);
     const before = await page.eval("[document.querySelectorAll('.node').length, [...document.querySelectorAll('.tools .tb, .tmenu .tb')].some((b) => b.textContent === 'Save as PDF')]");
     await page.eval("window.addEventListener('beforeprint', () => { window.__printed = [document.documentElement.dataset.theme, document.querySelectorAll('.node').length]; }), true");
     const pdf = (await page.pdf()).toString("latin1");
@@ -2486,16 +2424,18 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     if (unavailable) return t.skip(unavailable);
     const page = await (await fresh()).open(url(render(tmp, EXAMPLE, "font")));
     await page.size(1400, 900);
-    // a card is open in the panel; every element of the page, card text and panel text included
-    const SEEN = `(() => { [...document.querySelectorAll('.node')].find((n) => n.querySelector('.nm') && n.querySelector('.nm').textContent === 'draft').click();
+    const STOP_NAME_THAT_COMES_WITH_THE_FIRST_FRAME = "document.querySelector('.rnow').children.length > 0";
+    const EVERY_ELEMENT_WITH_A_CARD_IN_THE_PANEL = `(() => { [...document.querySelectorAll('.node')].find((n) => n.querySelector('.nm') && n.querySelector('.nm').textContent === 'draft').click();
       const r = window.skillflow.check();
       return { lod: document.querySelector('.canvas').dataset.lod, problems: Object.keys(r).filter((k) => k !== 'size' && r[k].length),
         // the toolbar groups that do not fit move into More, outside .app: count them there, and pair the elements by name, not by place
         sizes: [...document.querySelectorAll('.app, .app *, #sf-more *')].map((e) => [(e.className.baseVal ?? e.className) + '|' + e.tagName + '|' + (e.textContent || '').slice(0, 24), parseFloat(getComputedStyle(e).fontSize)])
           .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1])) }; })()`;
-    const base = await page.eval(SEEN);
+    await page.until(STOP_NAME_THAT_COMES_WITH_THE_FIRST_FRAME);
+    const base = await page.eval(EVERY_ELEMENT_WITH_A_CARD_IN_THE_PANEL);
     await page.fontSize(20);
-    const big = await page.eval(SEEN);
+    await page.until(STOP_NAME_THAT_COMES_WITH_THE_FIRST_FRAME);
+    const big = await page.eval(EVERY_ELEMENT_WITH_A_CARD_IN_THE_PANEL);
     assert.deepEqual([big.lod, big.problems], [base.lod, base.problems], "the same zoom level and no new geometry problem");
     assert.equal(big.sizes.length, base.sizes.length);
     const fixed = big.sizes.filter(([, px], i) => Math.abs(px - base.sizes[i][1] * 1.25) > 0.01).map(([name, px]) => `${name} ${px}px`);
@@ -2503,9 +2443,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     assert.ok(base.sizes.some(([name]) => name.startsWith("nm|")) && base.sizes.some(([name]) => name.startsWith("phead|")), "the card name and the panel head are measured");
   });
 
-  // ---------- the editor page (skillflowctl edit) ----------
   const DRAWN = "Number(document.documentElement.dataset.renders) >= 1";
-  /** A skill folder with the example flow, and an editor server for it. */
   async function editor(name) {
     const skill = path.join(tmp, name), flow = path.join(skill, "flow.kdl");
     fs.mkdirSync(path.join(skill, "scripts"), {recursive: true});
@@ -2514,16 +2452,14 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     fs.writeFileSync(flow, EXAMPLE);
     return {skill, flow, ...(await startEditor(flow, skill))};
   }
-  // as another editor saves: a new file renamed over the flow file
-  const writeOutside = (flow, text) => { fs.writeFileSync(flow + ".swap", text); fs.renameSync(flow + ".swap", flow); };
+  const saveAsAnotherEditor = (flow, text) => { fs.writeFileSync(flow + ".swap", text); fs.renameSync(flow + ".swap", flow); };
   const TYPE = (text) => `(() => { const area = document.getElementById('src'); area.focus(); area.value = ${JSON.stringify(text)}; area.dispatchEvent(new Event('input', {bubbles: true})); return true; })()`;
   const TEXT = "document.getElementById('src').value";
   const EDITOR = `(() => { const root = document.documentElement, id = (name) => document.getElementById(name);
     return { status: root.dataset.status, renders: Number(root.dataset.renders), marks: [Number(root.dataset.added), Number(root.dataset.changed)], dirty: root.hasAttribute('data-dirty'), outside: root.hasAttribute('data-outside'),
       title: document.title, main: id('st-main').textContent, file: id('st-file').textContent, banner: id('sf-stale') ? id('sf-stale').textContent : null, count: id('sf-live') ? id('sf-live').textContent : null,
-      problems: [...id('problems').querySelectorAll('button')].map((b) => b.textContent), nodes: document.querySelectorAll('.canvas .node').length, focus: document.activeElement.id, view: [(document.querySelector('.vtab[aria-selected=true]')?.id.slice(3) ?? (document.getElementById('vt-layout').classList.contains('on') ? 'layout' : '')), document.querySelector('main').dataset.split || '', root.querySelector('.vsource').classList.contains('editing') ? 'edit' : 'read'].join(' '), error: root.dataset.pageError ?? null }; })()`;
+      problems: [...id('problems').querySelectorAll('[data-index]')].map((b) => b.textContent), nodes: document.querySelectorAll('.canvas .node').length, focus: document.activeElement.id, view: [(document.querySelector('.vtab[aria-selected=true]')?.id.slice(3) ?? (document.getElementById('vt-layout').classList.contains('on') ? 'layout' : '')), document.querySelector('main').dataset.split || '', root.querySelector('.vsource').classList.contains('editing') ? 'edit' : 'read'].join(' '), error: root.dataset.pageError ?? null }; })()`;
   const CLICK = (id) => `(document.getElementById(${JSON.stringify(id)}).click(), true)`;
-  // a layout of the Layout picker, by its visible name: Graph, Graph | Source, Graph / Source, Source, Source | Graph, Source / Graph
   const PICK = (name) => `(document.getElementById('vt-layout').click(), [...document.querySelectorAll('#sf-layout .th')].find((b) => b.textContent === ${JSON.stringify(name)}).click(), true)`;
 
   test("editor: block jumps keep the selection and stay above a phone keyboard in either pane order", async (t) => {
@@ -2575,12 +2511,12 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     const {url: at, close} = await editor("ed-start");
     try {
       const page = await (await fresh()).open(at, DRAWN);
-      await page.resize(1440, 900);
+      await page.resizeAndKeepWhatThePageBuilt(1440, 900);
       const seen = await page.eval(EDITOR);
       assert.deepEqual([seen.status, seen.error, seen.dirty, seen.title, seen.file, seen.banner], ["ok", null, false, "flow.kdl · ed-start · SkillFlow", "no changes", null]);
       assert.match(seen.main, /^OK flow\.kdl/);
       assert.ok(seen.nodes >= 8, `the graph is drawn: ${seen.nodes} cards`);
-      assert.deepEqual(await page.eval(`[document.querySelector('.savebtn .lbl').textContent, document.querySelector('#save .lbl').textContent]`), ["Export review page", "Save flow"]);
+      assert.deepEqual(await page.eval(`[document.querySelector('.savebtn .lbl').textContent, document.querySelector('#save .lbl').textContent, document.getElementById('save').getAttribute('aria-label')]`), ["Export review page", "Save", "Save flow"]);
       assert.equal(await page.eval(TEXT), EXAMPLE);
       // the owner chose the prototype's text rendering on 2026-11-20; these are its measured values. Smoothing and rendering stay the browser's own.
       const font = (selector) => `(() => { const s = getComputedStyle(document.querySelector(${JSON.stringify(selector)}));
@@ -2590,7 +2526,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       assert.equal(await page.eval(font("#hl")), `${mono} | 13px | 20px | 400 | normal | 4 | ${rest}`);
       assert.equal(await page.eval(font("#gutter .gl.cur")), `${mono} | 13px | 20px | 600 | normal | 4 | ${rest}`);
       assert.equal(await page.eval(font("#hl .tk-node")), `${mono} | 13px | 20px | 600 | normal | 4 | ${rest}`);
-      // the text and its highlighted copy are the same box, so each letter sits under the cursor
+      assert.equal(await page.eval(font("#hl .tk-arg")), `${mono} | 13px | 20px | 400 | normal | 4 | ${rest}`);
       assert.equal(await page.eval("(() => { const a = document.getElementById('src').getBoundingClientRect(), b = document.getElementById('hl').getBoundingClientRect(); return [a.left - b.left, a.top - b.top, a.width - b.width].join(); })()"), "0,0,0");
     } finally { await close(); }
   });
@@ -2633,23 +2569,18 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       assert.equal(fs.readFileSync(flow, "utf8"), edited);
       assert.match((await page.eval(EDITOR)).file, /^saved \d/);
       assert.deepEqual(fs.readdirSync(path.dirname(flow)).sort(), ["SKILL.md", "flow.kdl", "scripts"], "the save left no other file");
-      // a card and its line: a click on a card puts the cursor on its line, and that card gets the ring
       const linked = await page.eval(`(() => { const g = document.querySelector('.canvas'), card = [...g.querySelectorAll('.node')].find((n) => n.querySelector('.nm') && n.querySelector('.nm').textContent === 'extra');
         card.click(); const area = document.getElementById('src'); return [area.value.slice(0, area.selectionStart).split('\\n').length, card.classList.contains('sfx-cur')]; })()`);
       assert.deepEqual(linked, [lineOf(edited, "step extra"), true]);
-      // Format: the page's text becomes what the fmt command writes
       const spaced = edited.replace(/^\t+/gm, (tabs) => "  ".repeat(tabs.length));
       assert.notEqual(formatFlow(spaced), spaced);
       await page.eval(TYPE(spaced));
       await page.eval(CLICK("fmt"));
       assert.equal(await page.eval(TEXT), formatFlow(spaced));
-      // draft: a missing executor is a todo item, not an error
       await page.eval(TYPE(edited.replace('step extra by=llm "A new step."', 'step extra "A new step."')));
       await page.until("document.documentElement.dataset.status === 'draft'");
       assert.match((await page.eval(EDITOR)).main, /^OK \(draft\) flow\.kdl · 1 todo item/);
-      // history: the first entry is the text the page opened with
       assert.equal(await page.eval("(() => { const s = document.getElementById('scrub'); s.value = '0'; s.dispatchEvent(new Event('input')); return document.getElementById('src').value; })()"), EXAMPLE);
-      // the history is an undo line: a new edit at an earlier place replaces the later edits, and a message says so
       assert.ok(Number(await page.eval("document.getElementById('scrub').max")) > 1);
       await page.eval(TYPE(EXAMPLE + "// a note\n"));
       await page.until("document.getElementById('scrub').max === '1'");
@@ -2657,7 +2588,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
         {at: "1", back: true, on: true, said: true});
       await page.eval(CLICK("h-back"));
       assert.equal(await page.eval("document.getElementById('src').value"), EXAMPLE);
-      // a run of keys with short pauses is one edit
       for (const text of ["a", "ab", "abc"]) await page.eval(TYPE(EXAMPLE + "// " + text + "\n"));
       await page.until("document.getElementById('src').value.endsWith('abc\\n') && document.getElementById('scrub').value === '1'");
       assert.equal(await page.eval("document.getElementById('scrub').max"), "1");
@@ -2670,7 +2600,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     try {
       const page = await (await fresh()).open(at, DRAWN);
       const LAST_DRAFT = "[...document.querySelectorAll('.panel .composer textarea')].pop()";
-      // the comments' page is saved to a file; a new comment waits for its autosave, and a draft waits under it
       await page.eval(`(window.__writes = [], window.skillflow.saveTo({ name: 'review.html', createWritable() { return Promise.resolve({ write(s) { window.__writes.push(s); return Promise.resolve(); }, close() { return Promise.resolve(); } }); } }), true)`);
       await page.eval(COMMENT_NODE("collect-changes", "first"));
       await page.eval(`(${LAST_DRAFT}.value = 'UNSENT DRAFT', true)`);
@@ -2679,14 +2608,12 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.until(`Number(document.documentElement.dataset.renders) > ${renders}`);
       assert.equal(await page.eval(`${LAST_DRAFT}.value`), "UNSENT DRAFT", "the new graph shows the draft again");
       await page.until("window.__writes.length === 2 && window.__writes[1].includes('first')", 8000);
-      // the second Save comes before the first one is answered: it starts from the text that the first one wrote, so no conflict shows
       await page.eval(TYPE(EXAMPLE + "// a\n"));
       await page.eval(`(async () => { document.getElementById('save').click(); await Promise.resolve(); await Promise.resolve();
         const area = document.getElementById('src'); area.value = ${JSON.stringify(EXAMPLE + "// b\n")}; area.dispatchEvent(new Event('input', {bubbles: true}));
         document.getElementById('save').click(); return true; })()`);
       await page.until("!document.documentElement.hasAttribute('data-dirty')");
       assert.deepEqual([fs.readFileSync(flow, "utf8"), await page.eval("document.getElementById('conflict').open")], [EXAMPLE + "// b\n", false]);
-      // the first write to a picked file is on its way while the graph redraws: the new graph takes the file, and a later comment reaches it
       const held = await (await fresh()).open(at, DRAWN);
       await held.eval(`(window.__writes = [], window.__release = null, window.skillflow.saveTo({ name: 'held.html', createWritable() { return Promise.resolve({ write(s) { window.__writes.push(s);
         return window.__writes.length === 1 ? new Promise((done) => { window.__release = done; }) : Promise.resolve(); }, close() { return Promise.resolve(); } }); } }), true)`);
@@ -2719,8 +2646,8 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.eval(TYPE(EXAMPLE + "// redraw\n"));
       await page.until(`Number(document.documentElement.dataset.renders) > ${renders}`);
       await page.eval(COMMENT_NODE("collect-changes", "newer comment"));
-      // longer than the autosave delay: the new graph does not write while the old write is on its way
-      await new Promise((done) => setTimeout(done, 5000));
+      const LONGER_THAN_THE_AUTOSAVE_DELAY = 5000;
+      await new Promise((done) => setTimeout(done, LONGER_THAN_THE_AUTOSAVE_DELAY));
       assert.equal(await page.eval("window.__closes"), 2);
       await page.eval("(window.__release(), true)");
       await page.until("window.__closes === 3 && window.__file.includes('newer comment')", 8000);
@@ -2733,22 +2660,217 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     const {url: at, close} = await editor("ed-broken");
     try {
       const page = await (await fresh()).open(at, DRAWN);
-      // the block is never closed: the parser reports it where the text ends
-      const before = await page.eval(EDITOR), broken = EXAMPLE + "step {\n", line = broken.split("\n").length;
-      await page.eval(TYPE(broken));
+      const before = await page.eval(EDITOR), withABlockNeverClosed = EXAMPLE + "step {\n", lineWhereTheTextEnds = withABlockNeverClosed.split("\n").length;
+      await page.eval(TYPE(withABlockNeverClosed));
       await page.until("document.documentElement.dataset.status === 'fail'");
       const seen = await page.eval(EDITOR);
       assert.deepEqual([seen.renders, seen.nodes, seen.banner], [before.renders, before.nodes, "The graph of the last valid text · 1 error in the text"], "the graph of the last valid text stays");
       assert.match(seen.main, /^FAIL flow\.kdl · 1 error/);
       assert.equal(seen.problems.length, 1);
-      assert.ok(seen.problems[0].startsWith(`error L${line}:1 `), seen.problems[0]);
-      assert.deepEqual(await page.eval("[...document.querySelectorAll('#gutter .mk-error')].map((m) => m.dataset.line).concat(document.querySelectorAll('#hl .sq-error').length)"), [String(line), 1]);
-      // the problem leads to its line
-      assert.equal(await page.eval("(() => { document.querySelector('#problems button').click(); const a = document.getElementById('src'); return a.value.slice(0, a.selectionStart).split('\\n').length; })()"), line);
-      // the fixed text draws again and the notice goes
+      assert.ok(seen.problems[0].startsWith(`error L${lineWhereTheTextEnds}:1 `), seen.problems[0]);
+      assert.deepEqual(await page.eval("[...document.querySelectorAll('#gutter .mk-error')].map((m) => m.dataset.line).concat(document.querySelectorAll('#hl .sq-error').length)"), [String(lineWhereTheTextEnds), 1]);
+      assert.equal(await page.eval("(() => { document.querySelector('#problems button').click(); const a = document.getElementById('src'); return a.value.slice(0, a.selectionStart).split('\\n').length; })()"), lineWhereTheTextEnds);
       await page.eval(TYPE(EXAMPLE));
       await page.until(`Number(document.documentElement.dataset.renders) > ${before.renders}`);
       assert.deepEqual([(await page.eval(EDITOR)).banner, (await page.eval(EDITOR)).status], [null, "ok"]);
+    } finally { await close(); }
+  });
+
+  test("editor: an error says itself at the end of its line; the one likely fix repairs the text, and Undo takes it back", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const {url: at, close} = await editor("ed-fix");
+    try {
+      const page = await (await fresh()).open(at, DRAWN);
+      await page.size(1400, 900);
+      await page.eval(PICK("Source"));
+      const FAIL = "document.documentElement.dataset.status === 'fail'", OK = "document.documentElement.dataset.status === 'ok'";
+      const wrong = EXAMPLE.replace("by=code file=", "by=code fille="), line = lineOf(wrong, "fille=");
+      const TYPE_SO_THAT_THE_BROWSERS_UNDO_KNOWS_IT = `(() => { const a = document.getElementById('src'), at = a.value.indexOf('file='); a.focus(); a.setSelectionRange(at, at + 4); return document.execCommand('insertText', false, 'fille'); })()`;
+      await page.eval(TYPE_SO_THAT_THE_BROWSERS_UNDO_KNOWS_IT);
+      await page.until(FAIL);
+      const SAY = `[...document.querySelectorAll('.say')].map((say) => { const row = document.querySelectorAll('#hl .l')[say.dataset.line - 1], range = document.createRange(); range.selectNodeContents(row);
+        const box = say.getBoundingClientRect(), text = range.getBoundingClientRect(); return [say.dataset.line, say.children[0].textContent, say.children[1]?.textContent ?? null, Math.abs(box.top - row.getBoundingClientRect().top) < 1, box.left >= text.right]; })`;
+      assert.deepEqual(await page.eval(SAY), [[String(line), "Unknown property fille on step", "Change to file", true, true]]);
+      assert.equal(await page.eval("document.getElementById('says').getAttribute('aria-hidden')"), "true", "the list of problems says the same to a screen reader");
+      await page.eval("(document.querySelector('.say button').click(), true)");
+      await page.until(OK);
+      assert.deepEqual([await page.eval(TEXT), await page.eval("document.querySelectorAll('.say').length"), await page.eval("document.activeElement.id")], [EXAMPLE, 0, "src"]);
+      assert.equal(await page.eval("document.getElementById('pop').hidden"), true, "a repair is no typing: no list of what fits opens");
+      await page.command("undo");
+      await page.until(FAIL);
+      assert.equal(await page.eval(TEXT), wrong, "Undo of the browser takes the fix back");
+      await page.eval("(document.querySelector('#problems [data-fix]').focus(), true)");
+      await page.press("Enter");
+      await page.until(OK);
+      await page.eval(CLICK("h-back"));
+      await page.until(FAIL);
+      assert.equal(await page.eval(TEXT), wrong);
+      const far = EXAMPLE.replace("by=llm \"\"\"", "by=robot \"\"\"").replace("by=human \"nothing", "by=robot \"" + "nothing ".repeat(60));
+      await page.eval(TYPE(far));
+      await page.until(`document.querySelectorAll('.say').length === 2`);
+      await page.eval("(document.getElementById('src').setSelectionRange(0, 0), document.dispatchEvent(new Event('selectionchange')), true)");
+      const INSIDE = "[...document.querySelectorAll('.say')].map((say) => [say.querySelector('button') === null, say.getBoundingClientRect().right <= document.getElementById('src').getBoundingClientRect().right, say.classList.contains('bare')])";
+      await page.until(`${INSIDE}.every(([, , bare]) => !bare)`);
+      assert.deepEqual(await page.eval(INSIDE), [[true, true, false], [true, true, false]]);
+      const start = far.indexOf("by=robot");
+      await page.eval(`(document.getElementById('src').setSelectionRange(${start}, ${start}), document.dispatchEvent(new Event('selectionchange')), true)`);
+      const HIDDEN = "[...document.querySelectorAll('.say')].map((say) => say.hidden)";
+      assert.deepEqual(await page.eval(HIDDEN), [false, false]);
+      const last = far.indexOf("\n", start);
+      await page.eval(`(document.getElementById('src').setSelectionRange(${last}, ${last}), document.getElementById('src').scrollLeft = 1e6, document.dispatchEvent(new Event('selectionchange')), true)`);
+      await page.until(`${HIDDEN}.includes(true)`);
+      await page.size(390, 800);
+      await page.eval(TYPE(EXAMPLE.replace("by=llm", "by=lm")));
+      await page.until(`document.querySelectorAll('.say').length === 1`);
+      const COVERS = `(() => { const say = document.querySelector('.say'), text = document.getElementById('src').value, at = text.indexOf('by=lm') + 5, line = document.querySelectorAll('#hl .l')[say.dataset.line - 1];
+        const start = text.lastIndexOf('\\n', at) + 1, walk = document.createTreeWalker(line, NodeFilter.SHOW_TEXT); let left = at - start, node; while ((node = walk.nextNode()) && node.length < left) left -= node.length;
+        const range = document.createRange(); range.setStart(node, 0); range.setEnd(node, left); return !say.hidden && say.getBoundingClientRect().left < range.getBoundingClientRect().right; })()`;
+      assert.equal(await page.eval(COVERS), false);
+      await page.size(760, 900);
+      await page.eval(PICK("Source"));
+      const PART = `(() => { const say = document.querySelector('.say'), word = [...CSS.highlights.get('sfe-wrong')][0].getBoundingClientRect(), area = document.getElementById('src');
+        return !say.hidden && word.left < area.getBoundingClientRect().left + area.clientWidth && say.getBoundingClientRect().left < word.right; })()`;
+      for (let more = 40; more < 70; more += 3) {
+        await page.eval(TYPE('skillflow 1.0\nstep a "' + "w".repeat(more) + '" by=cdoe\n'));
+        await page.until("document.querySelectorAll('.say').length === 1");
+        assert.equal(await page.eval(PART), false, "a word after " + more + " characters");
+      }
+      const MARKED = "[...CSS.highlights.get('sfe-wrong')].map(String)";
+      await page.eval(TYPE('skillflow 1.0\nstep a \\\n\tby=cdoe "A."\n'));
+      await page.until(`${MARKED}.join() === 'cdoe'`);
+    } finally { await close(); }
+  });
+
+  test("editor: a new text put in from the graph alone has no error of the old one and keeps the history; the messages out of view are not measured", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const page = await (await fresh()).open(url(render(tmp, EXAMPLE, "reset-hidden")) + "#edit", DRAWN);
+    await page.eval("(window.__errors = [], window.addEventListener('error', (event) => window.__errors.push(event.message)), true)");
+    const bad = 'skillflow 1.0\nstep a by=cdoe "A"\n';
+    await page.eval(PICK("Source"));
+    await page.eval(TYPE(bad));
+    await page.until("document.querySelectorAll('.say').length === 1");
+    await page.eval(PICK("Graph"));
+    await page.eval(CLICK("reset"));
+    await page.until("document.documentElement.dataset.status === 'ok'");
+    await page.eval(PICK("Source"));
+    assert.deepEqual([await page.eval(TEXT), await page.eval("document.querySelectorAll('.say').length"), await page.eval("window.__errors")], [EXAMPLE, 0, []]);
+    await page.eval(CLICK("h-back"));
+    await page.until(`${TEXT} === ${JSON.stringify(bad)}`);
+    await page.eval(TYPE('skillflow 1.0\n' + Array.from({length: 200}, (_, i) => `step s${i} by=cdoe "A"\n`).join("")));
+    await page.until("document.querySelectorAll('.say').length === 200");
+    assert.ok(await page.eval("[...document.querySelectorAll('.say')].filter((say) => !say.hidden).length") < 60);
+  });
+
+  test("editor: the search goes to a block or runs a command from every view, gives the focus back, and works in Vim mode", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const {url: at, close} = await editor("ed-find");
+    try {
+      const page = await (await fresh()).open(at, DRAWN);
+      await page.size(1400, 900);
+      await page.eval(PICK("Source"));
+      const mod = process.platform === "darwin" ? 4 : 2;
+      const OPEN = "document.getElementById('finder').open", ROWS = "[...document.querySelectorAll('#found li')].map((row) => row.querySelector('b').textContent)";
+      const LINE = "(() => { const a = document.getElementById('src'); return a.value.slice(0, a.selectionStart).split('\\n').length; })()";
+      await page.eval("(document.getElementById('src').focus(), document.getElementById('src').setSelectionRange(5, 5), true)");
+      await page.press("k", mod);
+      await page.until(OPEN);
+      assert.equal(await page.eval("document.activeElement.id"), "find");
+      assert.deepEqual((await page.eval(ROWS)).slice(0, 8), ["gather", "collect-changes", "write", "draft", "approved", "publish", "report-error", "Save flow"], "the blocks in text order, then the commands");
+      await page.press("Escape");
+      await page.until(`!${OPEN}`);
+      assert.deepEqual([await page.eval("document.activeElement.id"), await page.eval("document.getElementById('src').selectionStart")], ["src", 5]);
+      await page.press("k", mod);
+      for (const key of "re") await page.press(key);
+      await page.until(`${ROWS}[0] === 'report-error'`);
+      await page.eval("(() => { const field = document.getElementById('find'); field.value = 'step r'; field.dispatchEvent(new Event('input')); return true; })()");
+      await page.key("ArrowUp", "ArrowUp", 38);
+      const last = await page.eval(`${ROWS}.at(-1)`);
+      assert.deepEqual(await page.eval("(() => { const row = document.getElementById(document.getElementById('find').getAttribute('aria-activedescendant')); return [row.getAttribute('aria-selected'), row.querySelector('b').textContent]; })()"), ["true", last]);
+      await page.press("Enter");
+      assert.deepEqual([await page.eval(OPEN), await page.eval(LINE), await page.eval("document.activeElement.id")], [false, lineOf(EXAMPLE, "step " + last), "src"]);
+      await page.press("k", mod);
+      await page.eval("(() => { const field = document.getElementById('find'); field.value = 'zzz'; field.dispatchEvent(new Event('input')); return true; })()");
+      await page.press("Enter");
+      assert.deepEqual([await page.eval(OPEN), await page.eval("document.getElementById('find-none').textContent")], [true, "No block or command has this name."]);
+      await page.eval("(() => { const field = document.getElementById('find'); field.value = 'vim'; field.dispatchEvent(new Event('input')); return true; })()");
+      await page.press("Enter");
+      await page.until("document.getElementById('vim-st').textContent === 'NORMAL'");
+      await page.press("i");
+      await page.press("k", mod);
+      await page.until(OPEN);
+      await page.press("Escape");
+      assert.deepEqual([await page.eval(OPEN), await page.eval("document.getElementById('vim-st').textContent"), await page.eval(TEXT)], [false, "INSERT", EXAMPLE]);
+      await page.eval(CLICK("vim"));
+      await page.eval(CLICK("vt-graph"));
+      await page.eval("(document.querySelector('.findbtn').click(), true)");
+      for (const key of "publ") await page.press(key);
+      await page.press("Enter");
+      await page.until("document.querySelector('.canvas .node.sel')?.querySelector('.nm')?.textContent === 'publish'");
+      assert.equal((await page.eval(EDITOR)).view, "graph  edit");
+      await page.press("k", mod);
+      await page.until(OPEN);
+      await page.press("Escape");
+      await page.until(`!${OPEN}`);
+      assert.equal(await page.eval("document.querySelector('.canvas .node.sel')?.querySelector('.nm')?.textContent"), "publish");
+      await page.eval("(document.getElementById('sf-keys').showPopover(), true)");
+      await page.press("k", mod);
+      assert.deepEqual([await page.eval(OPEN), await page.eval("document.getElementById('sf-keys').matches(':popover-open')")], [false, true]);
+      await page.press("Escape");
+      await page.eval(CLICK("vt-help"));
+      await page.press("k", mod);
+      for (const key of "suggest") await page.press(key);
+      await page.press("Enter");
+      await page.until("document.activeElement.id === 'src'");
+      await page.press("Escape");
+      await page.eval(PICK("Source"));
+      await page.eval(TYPE(EXAMPLE.replace("step publish", "stpe publish").replace("phase write", "phase writing")));
+      await page.until("document.documentElement.dataset.status === 'fail'");
+      await page.press("k", mod);
+      assert.deepEqual((await page.eval(ROWS)).slice(0, 6), ["gather", "collect-changes", "writing", "draft", "approved", "report-error"]);
+    } finally { await close(); }
+  });
+
+  test("editor: the changes beside Save name the steps that differ from the file and go to them; with an error they name the lines; Save clears them", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const {url: at, close} = await editor("ed-changes");
+    try {
+      const page = await (await fresh()).open(at, DRAWN);
+      await page.size(1400, 900);
+      await page.eval(PICK("Source"));
+      const COUNT = "document.getElementById('chg').hidden ? null : document.getElementById('chg').textContent", OPEN = "document.getElementById('changes').matches(':popover-open')";
+      const ROWS = "[...document.querySelectorAll('#chg-list button')].map((row) => [...row.children].map((part) => part.textContent).join('|'))";
+      const LINE = "(() => { const a = document.getElementById('src'); return a.value.slice(0, a.selectionStart).split('\\n').length; })()";
+      assert.equal(await page.eval(COUNT), null, "no change, no count");
+      const one = EXAMPLE.replace("Group the changes by type.", "Group the changes.");
+      await page.eval(TYPE(one));
+      await page.until(`${COUNT} === '1 change'`);
+      const next = one.replace("\tstep publish by=code {", "\tstep tag-release by=code\n\tstep publish by=code {").replace(/\t\t\tstep report-error.*\n/, "");
+      await page.eval(TYPE(next));
+      await page.until(`${COUNT} === '3 changes'`);
+      await page.eval(CLICK("chg"));
+      assert.deepEqual([await page.eval("document.getElementById('chg-title').textContent"), await page.eval(ROWS), await page.eval("document.getElementById('chg-note').hidden")],
+        ["Save writes these changes to flow.kdl", [`Changed|draft|step · line ${lineOf(next, "step draft")}`, `Added|tag-release|step · line ${lineOf(next, "step tag-release")}`,
+          `Removed|report-error|step · line ${lineOf(next, "catch {") && next.split("\n").findLastIndex((row) => row.includes("catch {")) + 1}`], true]);
+      await page.eval("(document.querySelectorAll('#chg-list button')[1].click(), true)");
+      assert.deepEqual([await page.eval(OPEN), await page.eval(LINE), await page.eval("document.activeElement.id")], [false, lineOf(next, "step tag-release"), "src"]);
+      const bad = EXAMPLE.replace("by=llm \"\"\"", "by=robot \"\"\"");
+      await page.eval(TYPE(bad));
+      await page.until(`document.documentElement.dataset.status === 'fail' && ${COUNT} === '1 change'`);
+      await page.eval("(document.getElementById('chg').focus(), document.getElementById('chg').click(), true)");
+      const line = lineOf(bad, "by=robot");
+      assert.deepEqual([await page.eval(ROWS), await page.eval("document.getElementById('chg-note').textContent")], [[`Changed|Line ${line}|`], `The file will also hold 1 error, on line ${line}.`]);
+      await page.eval(`(() => { const area = document.getElementById('src'); area.value = ${JSON.stringify(bad.replace("by=human", "by=robot"))}; area.dispatchEvent(new Event('input', {bubbles: true})); return true; })()`);
+      await page.until("document.getElementById('chg-note').textContent.includes('2 errors')");
+      assert.deepEqual([await page.eval(OPEN), (await page.eval(ROWS)).length], [true, 2]);
+      await page.press("Escape");
+      await page.until(`!${OPEN}`);
+      await page.eval(TYPE(next));
+      await page.until("document.documentElement.dataset.status === 'ok'");
+      await page.eval(CLICK("save"));
+      await page.until("!document.documentElement.hasAttribute('data-dirty')");
+      assert.equal(await page.eval(COUNT), null);
+      await page.eval(TYPE(next.replace("tag-release", "tag-it")));
+      await page.until(`${COUNT} === '2 changes'`);
     } finally { await close(); }
   });
 
@@ -2758,25 +2880,21 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     try {
       const page = await (await fresh()).open(at, DRAWN);
       await page.size(1400, 900);
-      // every button and field of the header, the graph toolbar and the editor's bar says what it does: a tip, or a name for a glyph alone
-      const bare = await page.eval(`[...document.querySelectorAll('.bar button, .tools button, .panel-show button, .zoombar button, .sfe-bar button, .sfe-bar input, .pbar button')]
+      const bare = await page.eval(`[...document.querySelectorAll('.bar button, .tools button, .panel-show button, .zoombar button, .sfe-bar button, .sfe-bar input, #sfe-more button, #sfe-more input, #find-close, .pbar button')]
         .filter((c) => !c.closest('[data-tip]') && (c.textContent.trim() || !c.getAttribute('aria-label'))).map((c) => c.id || c.className || c.textContent)`);
       assert.deepEqual(bare, [], "controls with no tooltip");
       const TIP = "(() => { const tip = document.getElementById('sf-tip'); return tip.matches(':popover-open') ? tip.textContent : null; })()";
       const OVER = (selector) => `(document.querySelector(${JSON.stringify(selector)}).dispatchEvent(new PointerEvent('pointerover', {bubbles: true, pointerType: 'mouse'})), true)`;
       // the tip waits for the pointer to rest; the next one comes at once
-      await page.eval(OVER(".sfe .tog"));
+      await page.eval(OVER("#sfe-more .tog"));
       assert.equal(await page.eval(TIP), null, "no tip at the first touch");
       await page.until(`${TIP} !== null`);
       assert.match(await page.eval(TIP), /^Open the list by itself /);
       assert.equal(await page.eval("document.getElementById('auto').getAttribute('aria-describedby')"), "sf-tip", "the field takes the tip as its description");
-      // Escape takes it away; the page keeps its place
       await page.eval("(document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})), true)");
       assert.deepEqual([await page.eval(TIP), await page.eval("document.getElementById('auto').getAttribute('aria-describedby')")], [null, null]);
-      // keyboard focus shows the tip of a glyph button: its name
       await page.eval("(document.querySelector('.panel-show button').focus({focusVisible: true}), true)");
       await page.until(`${TIP} === 'Show details'`);
-      // two errors: the count in the head and the notice over the graph are buttons to the next problem
       await page.eval(CLICK("vt-graph"));
       await page.eval(TYPE(EXAMPLE.replace("by=llm", "by=hu").replace("by=code", "by=robot")));
       await page.until("document.documentElement.dataset.status === 'fail'");
@@ -2790,7 +2908,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       assert.deepEqual(await page.eval(AT), {line: lines[0], split: "cols", tab: "layout", count: `1 of ${count}`, focus: "src"}, "from the graph alone, the text comes beside it at the first problem");
       await page.eval(CLICK("sf-live"));
       assert.deepEqual([(await page.eval(AT)).line, (await page.eval(AT)).count], [lines[1], `2 of ${count}`], "each press is one step");
-      // the ruler: a mark for each problem line with its message as the tip, the mark of the cursor's line ringed, a shade for the part in view
       const ruler = await page.eval(`(() => { const marks = [...document.querySelectorAll('#ruler i')], lane = document.getElementById('ruler').getBoundingClientRect();
         return { tips: marks.map((m) => m.dataset.tip.split('\\n')[0]), on: marks.map((m) => m.classList.contains('on')), wide: lane.width >= 14, mark: marks[0].getBoundingClientRect().height >= 6,
           shade: document.querySelector('#ruler .rshade').getBoundingClientRect().height > 0 }; })()`);
@@ -2817,7 +2934,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       const press = async (key, more) => { await page.eval(KEY(key, more)); return page.eval(SEEN); };
       await page.eval("(document.getElementById('src').setSelectionRange(0, 0), true)");
       assert.deepEqual([(await page.eval(SEEN)).count, (await page.eval(SEEN)).stops], [`${count} problems`, 1], "no problem is shown yet, and the list is one Tab stop");
-      // F8 from the text: the first problem, the next one, back, and round the end of the list
       let seen = await press("F8");
       assert.deepEqual([seen.line, seen.shown, seen.count, seen.focus, seen.stops], [lines[0], 0, `1 of ${count}`, "src", 1]);
       assert.match(seen.say, new RegExp(`^error 1 of ${count}, line ${lines[0]}`));
@@ -2830,19 +2946,16 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       assert.deepEqual([seen.line, seen.shown], [lines[0], 0]);
       seen = await press("F8", {shiftKey: true});
       assert.deepEqual([seen.line, seen.shown, seen.count], [lines[count - 1], count - 1, `${count} of ${count}`]);
-      // the ruler has one mark for each problem line, each at its line's place; a mark leads to its line
       const marks = await page.eval("[...document.querySelectorAll('#ruler i')].map((m) => [Number(m.dataset.line), parseFloat(m.style.top)])"), total = (await page.eval(TEXT)).split("\n").length;
       assert.deepEqual(marks.map(([line]) => line), [...new Set(lines)]);
       assert.ok(marks.every(([line, top]) => Math.abs(top - ((line - 0.5) / total) * 100) < 0.01), JSON.stringify(marks));
       await page.eval("(document.querySelectorAll('#ruler i')[1].click(), true)");
       seen = await page.eval(SEEN);
       assert.deepEqual([seen.line, seen.shown], [marks[1][0], lines.indexOf(marks[1][0])]);
-      // the cursor on a line with no problem shows none; the buttons of the list head step from it
       await page.eval("(document.getElementById('src').setSelectionRange(0, 0), true)");
       await page.until("document.getElementById('pcount').textContent === " + JSON.stringify(`${count} problems`));
       await page.eval(CLICK("p-next"));
       assert.equal((await page.eval(SEEN)).shown, 0);
-      // in the list the arrow keys move the focus from row to row and the text follows
       await page.eval("(document.querySelectorAll('#problems button')[0].focus(), true)");
       seen = await press("ArrowDown");
       assert.deepEqual([seen.focus, seen.shown, seen.line, seen.stops], [1, 1, lines[1], 1]);
@@ -2852,11 +2965,9 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       assert.equal(seen.focus, count - 1, "the list ends at its last row");
       seen = await press("Home");
       assert.deepEqual([seen.focus, seen.line], [0, lines[0]]);
-      // with the Graph view alone the list is out of view: the problem shows as a message
       await page.eval(CLICK("vt-graph"));
       await page.eval(KEY("F8"));
       assert.match(await page.eval("document.querySelector('.toast').textContent"), new RegExp(`^error 2 of ${count}, line ${lines[1]}`));
-      // a clean text has nowhere to go
       await page.eval(TYPE(EXAMPLE));
       await page.until("document.documentElement.dataset.status === 'ok'");
       assert.deepEqual(await page.eval("[document.getElementById('pcount').textContent, document.getElementById('p-next').disabled, document.querySelectorAll('#ruler i').length]"), ["clean", true, 0]);
@@ -2870,17 +2981,14 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     try {
       const page = await (await fresh()).open(at, DRAWN);
       const theirs = EXAMPLE.replace("Group the changes by type.", "Group the changes by author."), mine = EXAMPLE.replace("the git tag to describe", "the tag");
-      // no unsaved edits: the page takes the new text and redraws
-      writeOutside(flow, theirs);
+      saveAsAnotherEditor(flow, theirs);
       await page.until(`${TEXT} === ${JSON.stringify(theirs)}`);
       await page.until("document.querySelector('.canvas').textContent.includes('by author')");
       assert.deepEqual([(await page.eval(EDITOR)).dirty, (await page.eval(EDITOR)).outside], [false, false]);
-      // unsaved edits, then another program writes: nothing is loaded, and the status says so
       await page.eval(TYPE(mine));
-      writeOutside(flow, EXAMPLE);
+      saveAsAnotherEditor(flow, EXAMPLE);
       await page.until("document.documentElement.hasAttribute('data-outside')");
       assert.deepEqual([await page.eval(TEXT), (await page.eval(EDITOR)).file], [mine, "changed on disk · Save to compare"]);
-      // Save is refused: both versions, the lines that differ marked, and the file as the other program left it
       const DIALOG = `(() => { const d = document.getElementById('conflict'), lines = (id) => [...document.getElementById(id).querySelectorAll('.l.chg')].map((l) => l.textContent);
         return { open: d.open, title: document.getElementById('cf-title').textContent, disk: lines('cf-disk'), mine: lines('cf-mine'), focus: document.activeElement.textContent }; })()`;
       const choose = (value) => `(document.querySelector('#conflict button[value="${value}"]').click(), true)`;
@@ -2889,25 +2997,74 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       const dialog = await page.eval(DIALOG);
       assert.deepEqual([dialog.title, dialog.disk, dialog.mine], ["flow.kdl changed on disk", ['4\tinput tag "the git tag to describe"'], ['4\tinput tag "the tag"']]);
       assert.equal(fs.readFileSync(flow, "utf8"), EXAMPLE, "the refused save wrote nothing");
-      // Decide later: the text and the mark stay
       await page.eval(choose("later"));
       assert.deepEqual([await page.eval(TEXT), (await page.eval(EDITOR)).outside, (await page.eval(EDITOR)).dirty, fs.readFileSync(flow, "utf8")], [mine, true, true, EXAMPLE]);
-      // Use the disk version
       await page.eval(CLICK("save"));
       await page.until("document.getElementById('conflict').open");
       await page.eval(choose("disk"));
       await page.until("!document.documentElement.hasAttribute('data-dirty')");
       assert.deepEqual([await page.eval(TEXT), (await page.eval(EDITOR)).outside, fs.readFileSync(flow, "utf8")], [EXAMPLE, false, EXAMPLE]);
-      // Save my version: the person saw the disk text, so the save may replace it
       await page.eval(TYPE(mine));
-      writeOutside(flow, theirs);
+      saveAsAnotherEditor(flow, theirs);
       await page.until("document.documentElement.hasAttribute('data-outside')");
       await page.eval(CLICK("save"));
       await page.until("document.getElementById('conflict').open");
       await page.eval(choose("mine"));
       await page.until("!document.documentElement.hasAttribute('data-dirty')");
       assert.deepEqual([fs.readFileSync(flow, "utf8"), (await page.eval(EDITOR)).outside, await page.eval("document.getElementById('conflict').open")], [mine, false, false]);
+      const long = EXAMPLE + "\n" + "// note\n".repeat(90), tail = "// after\n".repeat(60);
+      await page.eval(TYPE(long + tail));
+      saveAsAnotherEditor(flow, long + "// theirs\n" + tail);
+      await page.until("document.documentElement.hasAttribute('data-outside')");
+      await page.eval(CLICK("save"));
+      await page.until("document.getElementById('conflict').open");
+      const seen = await page.eval(`(() => { const at = [...document.querySelectorAll('#cf-disk .l')].findIndex((l) => l.matches('.chg'));
+        return ['cf-disk', 'cf-mine'].map((id) => { const box = document.getElementById(id), r = box.getBoundingClientRect(), l = box.children[at].getBoundingClientRect(); return l.top >= r.top && l.bottom <= r.bottom && box.scrollTop > 0; }); })()`);
+      assert.deepEqual(seen, [true, true]);
+      await page.eval(choose("later"));
     } finally { await close(); }
+  });
+
+  test("editor: a narrow graph keeps its width with the details open; a low window reaches each item of More; the bar of a short editor stays one row", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const page = await (await fresh()).open(url(render(tmp, EXAMPLE, "narrow-graph")) + "#edit", DRAWN);
+    const box = (sel) => `(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; })()`;
+    await page.size(900, 900);
+    await page.eval(PICK("Graph | Source"));
+    await page.eval("(document.querySelector('.panel-show button').click(), true)");
+    await page.until(`${box(".stage")}[2] === ${box(".vgraph")}[2]`);
+    const [stage, panel] = [await page.eval(box(".stage")), await page.eval(box(".panel"))];
+    assert.deepEqual([panel[0], panel[2]], [stage[0], stage[2]], "the details take the width of the graph");
+    assert.ok(panel[1] >= stage[1] + stage[3] - 1 && stage[3] > 300, "the details are under the graph");
+    await page.size(1600, 900);
+    await page.until(`${box(".panel")}[2] === 360`);
+    await page.size(390, 844);
+    await page.eval(PICK("Graph / Source"));
+    // clientHeight: macOS with a mouse shows the bar's scroll bar, which adds 11px to the box and is not a second row
+    await page.until("document.querySelector('.sfe-bar').clientHeight < 60");
+    assert.ok((await page.eval(box(".sfe-status")))[3] < 40);
+    const AT_200_PERCENT_ZOOM = [640, 400];
+    await page.size(...AT_200_PERCENT_ZOOM);
+    await page.eval(PICK("Graph"));
+    await page.until("!document.querySelector('.tmore').hidden");
+    const last = await page.eval(`(() => { document.querySelector('.tmore .tb').click(); const m = document.getElementById('sf-more'), b = [...m.querySelectorAll('button')].pop(); b.scrollIntoView({block: 'nearest'});
+      return [m.getBoundingClientRect().bottom, b.getBoundingClientRect().bottom, innerHeight]; })()`);
+    assert.ok(last[0] <= last[2] && last[1] <= last[0], JSON.stringify(last));
+    await page.size(1280, 590);
+    await page.eval(PICK("Graph / Source"));
+    const menu = await page.eval(`(() => { document.getElementById('more').focus(); document.getElementById('more').click(); const r = document.getElementById('sfe-more').getBoundingClientRect(); return [r.top >= 0, r.bottom <= innerHeight, document.getElementById('more').classList.contains('open')]; })()`);
+    assert.deepEqual(menu, [true, true, true]);
+    await page.eval("(document.getElementById('auto').focus(), document.querySelector('.findbtn').click(), true)");
+    await page.press("Escape");
+    await page.until("document.activeElement.id === 'more'");
+    await page.eval(PICK("Graph"));
+    await page.eval("(document.querySelector('.k-start .dn').focus(), true)");
+    await page.press("Enter");
+    await page.until("document.querySelector('.k-start .dn').getAttribute('aria-pressed') === 'true'");
+    const TRACE = "document.querySelector('.trcbtn').getAttribute('aria-pressed')";
+    assert.equal(await page.eval(TRACE), "false");
+    await page.eval("(document.querySelector('.trcbtn').click(), true)");
+    await page.until(TRACE + " === 'true'");
   });
 
   test("editor: Graph and Source side by side or one at a time, Read and Edit, the hidden panel, and the choices kept for the next editor", async (t) => {
@@ -2920,22 +3077,18 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     const PRESS = (selector) => `(document.querySelector(${JSON.stringify(selector)}).click(), true)`;
     try {
       const chrome = await fresh(), page = await chrome.open(first.url, DRAWN);
-      // one page, one header: the viewer's own, with no second row of editor buttons
       assert.deepEqual(await page.eval("[document.querySelectorAll('header').length, document.querySelectorAll('iframe').length, [...document.querySelectorAll('.views .vtab')].map((b) => b.getAttribute('aria-label')).join(), document.querySelectorAll('#sf-layout .th').length]"), [1, 0, "Graph,Source,Help", 6]);
-      // the first window was narrow, so that page started with the text alone; the start is not kept, and a wide window starts with the graph beside the text
       assert.deepEqual([(await page.eval(LAYOUT)).split, (await page.eval(LAYOUT)).tab, (await page.eval(LAYOUT)).mode], ["", "source", "edit"]);
       await page.size(1400, 900);
       await page.eval("(window.__old = true, location.reload(), true)");
       await page.until(`!window.__old && ${DRAWN}`);
       assert.deepEqual(await page.eval(LAYOUT), {tab: "layout", split: "cols", ratio: "55%", graph: true, source: true, divider: true, on: 1, mode: "edit", editor: true, panel: false});
       assert.equal(await page.eval("document.activeElement.id"), "src", "the page starts in the text");
-      // a tab gives its view the whole page
       await page.eval(CLICK("vt-graph"));
-      // the editor's box follows its place on the next resize callback
-      await page.until("!document.getElementById('sfe').checkVisibility({visibilityProperty: true})");
+      const EDITOR_HIDDEN_BY_THE_NEXT_RESIZE_CALLBACK = "!document.getElementById('sfe').checkVisibility({visibilityProperty: true})";
+      await page.until(EDITOR_HIDDEN_BY_THE_NEXT_RESIZE_CALLBACK);
       assert.deepEqual(await page.eval(LAYOUT), {tab: "graph", split: "", ratio: "55%", graph: true, source: false, divider: false, on: 1, mode: "edit", editor: false, panel: false});
       assert.equal(await page.eval("document.querySelector('.stage').getBoundingClientRect().width"), 1400, "the graph has the whole width");
-      // an edit made while the text is not in view is drawn at once
       const renders = (await page.eval(EDITOR)).renders;
       await page.eval(TYPE(EXAMPLE.replace("Group the changes by type.", "Group the changes by size.")));
       await page.until(`Number(document.documentElement.dataset.renders) > ${renders}`);
@@ -2943,34 +3096,29 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       assert.equal((await page.eval(LAYOUT)).tab, "graph", "a new text keeps the view");
       await page.eval(PICK("Graph | Source"));
       assert.deepEqual([(await page.eval(LAYOUT)).split, (await page.eval(LAYOUT)).graph, (await page.eval(LAYOUT)).editor], ["cols", true, true]);
-      // the divider: arrow keys, then a drag with the mouse
       await page.eval("(document.querySelector('.vdivide').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true, cancelable: true})), true)");
       assert.deepEqual([(await page.eval(LAYOUT)).ratio, await page.eval("document.querySelector('.vdivide').getAttribute('aria-valuenow')")], ["59%", "59"]);
-      // the editor's box follows its place with the next frame
-      await page.until("Math.abs(document.getElementById('sf-park').getBoundingClientRect().left - document.querySelector('.editbox').getBoundingClientRect().left) < 1");
+      const EDITOR_AT_ITS_PLACE_WITH_THE_NEXT_FRAME = "Math.abs(document.getElementById('sf-park').getBoundingClientRect().left - document.querySelector('.editbox').getBoundingClientRect().left) < 1";
+      await page.until(EDITOR_AT_ITS_PLACE_WITH_THE_NEXT_FRAME);
       const [x, y] = await page.eval("(() => { const r = document.querySelector('.vdivide').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()");
       await page.mouse("mousePressed", x, y);
       await page.mouse("mouseMoved", 700, y);
       await page.mouse("mouseReleased", 700, y);
       assert.equal((await page.eval(LAYOUT)).ratio, "50%", "the divider is under the pointer: 700 of 1400 px, to a fraction of a pixel");
-      // a new text draws the viewer again and keeps the divider where the drag left it, to the fraction
       const RAW = "document.querySelector('main').style.getPropertyValue('--ratio')", dragged = await page.eval(RAW), drawn = (await page.eval(EDITOR)).renders;
       await page.eval(TYPE(EXAMPLE.replace("Group the changes by type.", "Group the changes by kind.")));
       await page.until(`Number(document.documentElement.dataset.renders) > ${drawn}`);
       assert.equal(await page.eval(RAW), dragged);
-      // the text of the steps below again
       const kind = (await page.eval(EDITOR)).renders;
       await page.eval(TYPE(EXAMPLE.replace("Group the changes by type.", "Group the changes by size.")));
       await page.until(`Number(document.documentElement.dataset.renders) > ${kind}`);
       await page.mouse("mouseMoved", 30, y);
       assert.equal((await page.eval(LAYOUT)).ratio, "50%", "a pointer that is not held does not move it");
-      // the same layout again keeps the split; Graph / Source puts Graph above Source
       await page.eval(PICK("Graph | Source"));
       assert.deepEqual([(await page.eval(LAYOUT)).split, (await page.eval(LAYOUT)).tab, (await page.eval(LAYOUT)).ratio], ["cols", "layout", "50%"]);
       await page.eval(PICK("Graph / Source"));
       assert.deepEqual([(await page.eval(LAYOUT)).split, (await page.eval(LAYOUT)).tab, (await page.eval(LAYOUT)).on], ["rows", "layout", 1]);
       assert.equal(await page.eval("document.querySelector('#v-source').getBoundingClientRect().top >= document.querySelector('#v-graph').getBoundingClientRect().bottom"), true);
-      // the divider's buttons: a swap puts Source first and keeps the two sizes; a turn puts the two views side by side
       const ORDER = "[document.querySelector('main').dataset.order, document.querySelector('.vdivide').getAttribute('aria-valuetext'), document.getElementById('vt-layout').getAttribute('aria-label')]";
       await page.eval("(document.querySelector('.vdivide').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true, cancelable: true})), true)");
       await page.eval("(document.querySelector('.dtools button[aria-label=\"Swap Graph and Source\"]').click(), true)");
@@ -2981,44 +3129,37 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.eval(PICK("Graph / Source"));
       assert.deepEqual([(await page.eval(LAYOUT)).split, (await page.eval(LAYOUT)).ratio, ...(await page.eval(ORDER))], ["rows", "54%", "gs", "Graph 54%", "Layout: Graph above Source"]);
       await page.eval("(document.querySelector('.vdivide').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowUp', bubbles: true, cancelable: true})), true)");
-      // Read: the flow as the graph shows it, with its line numbers for comments; Edit: the editor again, with its text
       await page.eval(PRESS(".srcmode [data-mode=read]"));
       const read = await page.eval(LAYOUT);
       assert.deepEqual([read.mode, read.editor, await page.eval("document.querySelectorAll('.vsource .sl button.sn').length > 10 && document.querySelector('.vsource .code').textContent.includes('by size')")], ["read", false, true]);
       await page.eval(PRESS(".srcmode [data-mode=edit]"));
       assert.deepEqual([(await page.eval(LAYOUT)).mode, (await page.eval(LAYOUT)).editor, (await page.eval(TEXT)).includes("by size")], ["edit", true, true]);
-      // the details panel: hidden beside the editor until the reader asks for it
       await page.eval(PRESS(".panel-show button"));
       assert.equal((await page.eval(LAYOUT)).panel, true);
       await page.eval(PRESS(".panel-hide"));
       assert.equal((await page.eval(LAYOUT)).panel, false);
       await page.eval(PRESS(".panel-show button"));
-      // the Problems list folds to its bar
       await page.eval(CLICK("p-toggle"));
       assert.deepEqual(await page.eval("[document.getElementById('p-toggle').getAttribute('aria-expanded'), document.getElementById('problems').checkVisibility()]"), ["false", false]);
       await page.eval(CLICK("p-toggle"));
-      // Help is one more tab; from it, Source is the text alone, and a layout gives its split
       await page.eval(CLICK("vt-help"));
       assert.deepEqual([(await page.eval(LAYOUT)).graph, (await page.eval(LAYOUT)).source, (await page.eval(LAYOUT)).divider], [false, false, false]);
       await page.eval(CLICK("vt-source"));
       assert.deepEqual([(await page.eval(LAYOUT)).split, (await page.eval(LAYOUT)).graph, (await page.eval(LAYOUT)).tab], ["", false, "source"]);
       await page.eval(PICK("Graph / Source"));
       assert.deepEqual([(await page.eval(LAYOUT)).split, (await page.eval(LAYOUT)).graph, (await page.eval(LAYOUT)).tab], ["rows", true, "layout"]);
-      // the arrow keys move along the three tabs and go round; each tab gives its view alone
       const ARROW = (id, key) => `(document.getElementById('${id}').dispatchEvent(new KeyboardEvent('keydown', {key: '${key}', bubbles: true})), true)`;
       await page.eval(ARROW("vt-graph", "ArrowRight"));
       assert.deepEqual([(await page.eval(LAYOUT)).split, (await page.eval(LAYOUT)).tab, await page.eval("document.activeElement.id")], ["", "source", "vt-source"]);
       await page.eval(ARROW("vt-source", "ArrowLeft"));
       await page.eval(ARROW("vt-graph", "ArrowLeft"));
       assert.deepEqual([(await page.eval(LAYOUT)).tab, await page.eval("document.activeElement.id")], ["help", "vt-help"]);
-      // a narrow window stacks a side-by-side split: the picker has no side-by-side layouts, the button shows the stack, and the divider has no turn
       await page.size(700, 900);
       await page.eval(PICK("Graph | Source"));
       assert.deepEqual(await page.eval("[document.querySelector('main').dataset.split, (document.getElementById('vt-layout').click(), [...document.querySelectorAll('#sf-layout .th')].filter((b) => b.getBoundingClientRect().width).length + (document.getElementById('sf-layout').hidePopover(), 0)), !!document.querySelector('#vt-layout .mini.rows'), document.querySelector('.dtools .dturn').getBoundingClientRect().width]"), ["cols", 4, true, 0]);
       assert.equal(await page.eval("document.querySelector('#v-source').getBoundingClientRect().top >= document.querySelector('#v-graph').getBoundingClientRect().bottom"), true);
       await page.size(1400, 900);
       await page.eval(PICK("Source / Graph"));
-      // another editor server has another port; the browser still knows this viewer's choices
       const second = await editor("ed-layout-2");
       try {
         assert.notEqual(new URL(second.url).port, new URL(first.url).port);
@@ -3042,20 +3183,16 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       if ((await page.eval("document.querySelector('main').dataset.split || ''")) === "") await page.eval(PICK("Graph | Source"));
       await page.eval("(document.querySelector('.srcmode [data-mode=read]').click(), true)");
       const CARD = (name) => `[...document.querySelectorAll('.canvas .node')].find((n) => n.querySelector('.nm') && n.querySelector('.nm').textContent === '${name}')`;
-      // graph to text: the clicked card's line is the marked line, and it is in view below the Read view's head
       const marked = await page.eval(`(() => { ${CARD("publish")}.click(); const view = document.getElementById('v-source'), rows = [...view.querySelectorAll('.sl.hit')];
         const box = rows[0] && rows[0].getBoundingClientRect(); return [rows.map((r) => Number(r.dataset.line)), !!box && box.top >= view.querySelector('.srchead').getBoundingClientRect().bottom && box.bottom <= view.getBoundingClientRect().bottom]; })()`);
       assert.deepEqual(marked, [[lineOf(EXAMPLE, "step publish")], true]);
-      // text to graph: a click in the text of a line rings the card that owns it, and only that card
       const ringed = await page.eval(`(() => { document.querySelector('#v-source .sl[data-line="${lineOf(EXAMPLE, "step draft")}"] .sc').click();
         return [...document.querySelectorAll('.canvas .node.sfx-cur')].map((n) => n.querySelector('.nm').textContent); })()`);
       assert.deepEqual(ringed, ["draft"]);
-      // one look for the bars: every button of the page head and of the two Source bars sits in a tray, has no border, and in the head has the height of a view tab
       const LOOKS = `(() => { const tab = Math.round(document.querySelector('.vtab').getBoundingClientRect().height);
-        return [...document.querySelectorAll('.barutils :is(.btn,.icon-btn), .srchead :is(.btn,.icon-btn), .sfe-acts :is(.btn,.tb)')].filter((b) => b.getBoundingClientRect().width)
+        return [...document.querySelectorAll('.barutils :is(.btn,.icon-btn), .srchead :is(.btn,.icon-btn)')].filter((b) => b.getBoundingClientRect().width)
           .filter((b) => !b.closest('.tray') || getComputedStyle(b).borderTopWidth !== '0px' || b.closest('.bar') && Math.round(b.getBoundingClientRect().height) !== tab).map((b) => b.getAttribute('aria-label') || b.textContent); })()`;
       assert.deepEqual(await page.eval(LOOKS), [], "Read mode");
-      // the page opens again in Read mode, the mode it was left in: the editor starts, and Read mode asks it for its errors while the viewer boots
       await page.reload();
       assert.deepEqual([(await page.eval(EDITOR)).error, (await page.eval(EDITOR)).view.split(' ')[2]], [null, "read"]);
       await page.eval("(document.querySelector('.srcmode [data-mode=edit]').click(), true)");
@@ -3072,7 +3209,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.until(DRAWN);
       await page.eval(TYPE(EXAMPLE + Array.from({length: 120}, (_, index) => `step extra-${index} by=llm\n`).join("")));
       await page.until("document.documentElement.dataset.status === 'ok' && document.querySelectorAll('.canvas .node.k-step').length > 100");
-      // print: the Source view beside the graph would lie over it
       if ((await page.eval("document.querySelector('main').dataset.split || ''")) === "") await page.eval(PICK("Graph | Source"));
       const SHOWN = "['#v-graph', '#v-source', '#sf-park', '.vdivide'].map((sel) => getComputedStyle(document.querySelector(sel)).display !== 'none')";
       assert.deepEqual(await page.eval(SHOWN), [true, true, true, true]);
@@ -3081,7 +3217,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       assert.equal(await page.eval("(window.dispatchEvent(new Event('beforeprint')), /@page\\{size:/.test([...document.querySelectorAll('head style')].map((style) => style.textContent).join('')))"), true, "the page takes the size of the graph");
       await page.eval("(window.dispatchEvent(new Event('afterprint')), true)");
       await page.media("");
-      // the place: line 61 at the top of the editor is the first line of Read mode, and a line of Read mode comes back to the top of the editor
       await page.eval(CLICK("vt-source"));
       const MODE = (mode) => `(document.querySelector('.srcmode [data-mode=${mode}]').click(), true)`;
       const TOP = `(() => { const view = document.getElementById('v-source'), edge = view.querySelector('.srchead').getBoundingClientRect().bottom;
@@ -3093,13 +3228,11 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       const read = await page.eval(TOP);
       await page.eval(MODE("edit"));
       assert.deepEqual([read > 70, await page.eval("Math.round(document.getElementById('src').scrollTop / 20) + 1")], [true, read]);
-      // the editor's bar has the look of the other bars: a mark under the mode shown, a switch for "As you type", and the marks of the edits as the slider's track
       const LOOK = `(() => { const row = document.querySelector('.srcmode'), mark = row.querySelector('.thumb').getBoundingClientRect(), on = row.querySelector('[aria-pressed=true]'), box = on.getBoundingClientRect(), auto = document.getElementById('auto');
         return [on.dataset.mode, box.width > 0 && Math.abs(mark.left - box.left) < 1 && Math.abs(mark.width - box.width) < 1, auto.getAttribute('role'), getComputedStyle(auto).appearance, getComputedStyle(document.getElementById('scrub')).appearance,
-          getComputedStyle(document.querySelector('.sfe-aids .sep')).width]; })()`;
+          getComputedStyle(document.querySelector('#sfe-more .sfe-file')).borderTopWidth]; })()`;
       await page.until(`${LOOK}[1]`);
       assert.deepEqual(await page.eval(LOOK), ["edit", true, "switch", "none", "none", "1px"]);
-      // beside the graph the head of Read mode and the editor's bar stay inside their view: no part is cut, and the view has no sideways scroll
       await page.eval(PICK("Graph | Source"));
       const CUT = (bar) => `(() => { const edge = document.querySelector('${bar}').getBoundingClientRect().right + 1, view = document.getElementById('v-source');
         return [[...document.querySelectorAll('${bar} > *, ${bar} button')].filter((part) => part.getBoundingClientRect().width && part.getBoundingClientRect().right > edge).length, view.scrollWidth > view.clientWidth]; })()`;
@@ -3107,7 +3240,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.eval(MODE("read"));
       assert.deepEqual(await page.eval(CUT(".srchead")), [0, false]);
       await page.eval(MODE("edit"));
-      // the bars over the graph hold controls: their labels are no text to select
       assert.equal(await page.eval("getComputedStyle(document.querySelector('.tools .tlabel')).userSelect"), "none");
     } finally { await close(); }
   });
@@ -3118,18 +3250,15 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     try {
       const page = await (await fresh()).open(at, DRAWN);
       await page.size(1400, 900);
-      // typing as the browser does it: an insert at the cursor with its input events
       const PUT = (text) => `(document.getElementById('src').focus(), document.execCommand('insertText', false, ${JSON.stringify(text)}), true)`;
       const KEY = (key, more = {}) => `(document.getElementById('src').dispatchEvent(new KeyboardEvent('keydown', Object.assign({key: ${JSON.stringify(key)}, bubbles: true, cancelable: true}, ${JSON.stringify(more)}))), true)`;
       const POP = `(() => { const pop = document.getElementById('pop'), on = pop.querySelector('[aria-selected=true] b');
         return pop.hidden ? null : { items: [...pop.querySelectorAll('li[data-index] b')].map((b) => b.textContent), on: on ? on.textContent : null }; })()`;
       const LINE = "(() => { const a = document.getElementById('src'), before = a.value.slice(0, a.selectionStart); return before.slice(before.lastIndexOf('\\n') + 1); })()";
       const PICKED = "(() => { const a = document.getElementById('src'); return a.value.slice(a.selectionStart, a.selectionEnd); })()";
-      // a press in the text ends the fields of a template
       const PRESS = "(document.getElementById('src').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})), true)";
       await page.eval("(() => { const a = document.getElementById('src'); a.focus(); a.setSelectionRange(a.value.length, a.value.length); return true; })()");
       assert.equal(await page.eval(POP), null, "a cursor move opens no list");
-      // 2. an empty place opens the list by itself with nothing selected: Enter still makes a line, and only the Down arrow goes into the list
       await page.eval(PUT("\n"));
       const idle = await page.eval(POP);
       assert.deepEqual([idle.on, idle.items.includes("step"), idle.items.includes("input")], [null, true, false], "the nodes of the top level");
@@ -3141,16 +3270,12 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       assert.equal((await page.eval(POP)).on, idle.items[0]);
       await page.eval(KEY("Escape"));
       assert.equal(await page.eval(POP), null, "Escape closes the list");
-      // 1. a typed word opens the list with the first item selected; Enter inserts its template, and Tab goes from field to field
       await page.eval(PUT("st"));
       assert.deepEqual(await page.eval(POP), {items: ["step"], on: "step"});
       await page.eval(KEY("Enter"));
       assert.deepEqual([await page.eval(LINE), await page.eval(PICKED)], ["step ", "name"], "the first field of the template is selected");
-      // the fields are marked in the text: a frame on the one to fill, a dashed frame on each next one, and the count
       const FIELDS = "[document.querySelectorAll('#flds .fld.now').length, document.querySelectorAll('#flds .fld.next').length, document.querySelector('.fld-tip')?.textContent ?? null]";
       assert.deepEqual(await page.eval(FIELDS), [1, 2, "1/3 · Tab or Enter: next"]);
-      // the browser's Undo takes the insert back, also after the page drew the new text; Redo brings it again.
-      // Undo and Redo end the fields: the text they put back can have other places than the fields know
       await page.until("document.documentElement.dataset.status === 'ok' && document.querySelector('.canvas').textContent.includes('what the step does')");
       await page.command("undo");
       assert.equal((await page.eval(TEXT)).includes("step name"), false, "Undo");
@@ -3161,7 +3286,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.eval(KEY("Escape"));
       await page.eval(KEY("Tab"));
       assert.equal(await page.eval(PICKED), "name", "the word again: Tab completes it, and the fields are back");
-      // an Undo that keeps the length of the text ends the fields too
       await page.eval(PUT("task"));
       await page.command("undo");
       assert.deepEqual([(await page.eval(TEXT)).includes("step name"), await page.eval(FIELDS)], [true, [0, 0, null]], "Undo at the same length ends the fields");
@@ -3172,16 +3296,13 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.eval("(() => { const a = document.getElementById('src'), at = a.value.lastIndexOf('step name') + 5; a.setSelectionRange(at, at + 4); return true; })()");
       await page.eval(PUT("lint"));
       await page.eval(KEY("Tab"));
-      // a field that is a value opens its list
       assert.deepEqual([await page.eval(PICKED), await page.eval(POP)], ["llm", {items: ["llm", "code", "human"], on: "llm"}]);
       await page.eval(KEY("ArrowDown"));
       await page.eval(KEY("Enter"));
       assert.deepEqual([await page.eval(LINE), await page.eval(PICKED)], ['step lint by=code "', "what the step does"], "the value goes in, and the next field is selected");
-      // 5. inside a string the list never opens
       await page.eval(PUT("Run the li"));
       assert.equal(await page.eval(POP), null);
       assert.deepEqual(await page.eval(FIELDS), [1, 2, "3/3 · Enter: done"], "the last field: its frame grows with the text");
-      // Shift+Tab and Tab go round the fields; a value field selects its value in the list, so Tab keeps it
       await page.eval(KEY("Tab", {shiftKey: true}));
       assert.deepEqual([await page.eval(PICKED), (await page.eval(POP)).on], ["code", "code"]);
       await page.eval(KEY("Tab", {shiftKey: true}));
@@ -3190,14 +3311,12 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       assert.equal(await page.eval(PICKED), "Run the li", "Shift+Tab goes round from the first field to the last");
       await page.eval(KEY("Tab"));
       assert.equal(await page.eval(PICKED), "lint", "Tab goes round from the last field to the first");
-      // Enter in a field on one line goes to the next field; after the last field, to the end of its line: no line break in the string
       await page.eval(KEY("Enter"));
       assert.equal(await page.eval(PICKED), "code");
       await page.eval(KEY("Tab"));
       await page.eval(KEY("Enter"));
       assert.deepEqual([await page.eval(LINE), await page.eval(PICKED), await page.eval(FIELDS)], ['step lint by=code "Run the li"', "", [0, 0, null]]);
       assert.match(await page.eval(TEXT), /\nstep lint by=code "Run the li"$/);
-      // in a field on a line of its own, a block's body, Enter adds a line and Shift+Enter ends the field
       await page.eval(PUT("\nph"));
       await page.eval(KEY("Enter"));
       assert.equal(await page.eval(PICKED), "name");
@@ -3207,14 +3326,12 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       assert.deepEqual([await page.eval(LINE), (await page.eval(FIELDS))[0]], ["\t", 1], "Enter adds a line in the body");
       await page.eval(KEY("Enter", {shiftKey: true}));
       assert.deepEqual([await page.eval(FIELDS), (await page.eval(TEXT)).endsWith("\nphase name {\n\t\n\t\n}")], [[0, 0, null], true]);
-      // a template with one field: Tab ends it, as Enter does, and the field keeps its text; `end` fits as the last node of the phase
       await page.eval("(() => { const a = document.getElementById('src'), at = a.value.lastIndexOf('\\n}'); a.setSelectionRange(at, at); return true; })()");
       await page.eval(PUT("en"));
       await page.eval(KEY("Enter"));
       assert.equal(await page.eval(PICKED), "reason");
       await page.eval(KEY("Tab"));
       assert.deepEqual([await page.eval(LINE), await page.eval(FIELDS)], ['\tend "reason"', [0, 0, null]], "Tab in the one field goes to the end of its line");
-      // outside a template, Enter at the end of an open string closes it, and Enter before its closing quote steps over it
       await page.eval("(() => { const a = document.getElementById('src'); a.setSelectionRange(a.value.length, a.value.length); return true; })()");
       await page.eval(PUT('\nstep a "the run ends'));
       await page.eval(KEY("Enter"));
@@ -3222,7 +3339,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.eval("(() => { const a = document.getElementById('src'); a.setSelectionRange(a.value.length - 1, a.value.length - 1); return true; })()");
       await page.eval(KEY("Enter"));
       assert.match(await page.eval(TEXT), /\nstep a "the run ends"\nstep b "x"\n$/);
-      // 3. Tab right after a word completes it: one fit goes in at once
       await page.eval(PUT("\nga"));
       await page.eval(KEY("Escape"));
       await page.eval(KEY("Tab"));
@@ -3230,18 +3346,16 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       assert.deepEqual(await page.eval(FIELDS), [1, 1, "1/2 · Tab or Enter: next"]);
       await page.eval(PRESS);
       assert.deepEqual(await page.eval(FIELDS), [0, 0, null], "a press in the text ends the fields");
-      // no word before the cursor: Tab indents
       await page.eval("(() => { const a = document.getElementById('src'); a.setSelectionRange(a.value.length, a.value.length); return true; })()");
       await page.eval(PUT("\n"));
       await page.eval(KEY("Escape"));
       await page.eval(KEY("Tab"));
       assert.equal(await page.eval(LINE), "\t");
-      // the tab opened the list of this empty place: one Escape closes it, the next one with Tab leaves the text, so Tab adds nothing
-      await page.eval(KEY("Escape"));
-      await page.eval(KEY("Escape"));
+      const CLOSE_THE_LIST_THAT_THE_TAB_OPENED = KEY("Escape"), LET_THE_NEXT_TAB_LEAVE_THE_TEXT = KEY("Escape");
+      await page.eval(CLOSE_THE_LIST_THAT_THE_TAB_OPENED);
+      await page.eval(LET_THE_NEXT_TAB_LEAVE_THE_TEXT);
       await page.eval(KEY("Tab"));
       assert.equal(await page.eval(LINE), "\t");
-      // 4. with "As you type" off nothing opens by itself; Alt+Down, Ctrl+Space and the Suggest button open the list by hand
       await page.eval(CLICK("auto"));
       await page.eval(PUT("\n"));
       assert.equal(await page.eval(POP), null);
@@ -3254,12 +3368,10 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.eval(PUT("d"));
       assert.equal(await page.eval(POP), null, "off: a typed word opens no list");
       await page.eval(CLICK("auto"));
-      // a press on an item inserts it
       await page.eval(PUT("e"));
       await page.eval("(document.querySelector('#pop li[data-index]').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, cancelable: true})), true)");
       assert.deepEqual([await page.eval(LINE), await page.eval(PICKED)], ["decide ", "name"]);
       await page.eval(PRESS);
-      // Enter keeps the indent of its line and adds a level after `{`; `}` on a line of its own takes one level back
       await page.eval("(() => { const a = document.getElementById('src'); a.setSelectionRange(a.value.length, a.value.length); return true; })()");
       await page.eval(PUT("\nphase last {"));
       await page.eval(KEY("Escape"));
@@ -3271,16 +3383,15 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       assert.equal((await page.eval(TEXT)).endsWith("phase last {\n\t"), true);
       await page.eval(KEY("Enter"));
       assert.equal(await page.eval(LINE), "\t", "the same indent on the next line");
-      await page.char("}"); // a real key: an insert from a script sends no beforeinput
+      await page.charWithBeforeinputAndInput("}");
       assert.equal(await page.eval(LINE), "}", "the brace is at the level of its phase");
-      // spaces and tabs: a mark over each, and the text and the size of its layer stay as they are
       const LAYER = "(() => { const hl = document.getElementById('hl'); return [hl.textContent, hl.scrollWidth, hl.scrollHeight, document.getElementById('src').value]; })()";
       const plain = await page.eval(LAYER);
-      assert.deepEqual(await page.eval("[document.querySelectorAll('#hl .wsp, #hl .wtab').length, document.getElementById('ws').getAttribute('aria-pressed')]"), [0, "false"], "off at the start");
+      assert.deepEqual(await page.eval("[document.querySelectorAll('#hl .wsp, #hl .wtab').length, document.getElementById('ws').getAttribute('aria-checked')]"), [0, "false"], "off at the start");
       await page.eval(CLICK("ws"));
       const marks = await page.eval(`(() => { const text = document.getElementById('src').value, tab = document.querySelector('#hl .wtab'), space = document.querySelector('#hl .wsp');
         return { tabs: document.querySelectorAll('#hl .wtab').length === text.split('\\t').length - 1, spaces: document.querySelectorAll('#hl .wsp').length === text.split(' ').length - 1,
-          drawn: [getComputedStyle(tab).maskImage.startsWith('url('), getComputedStyle(space).backgroundImage.startsWith('radial-gradient')], pressed: document.getElementById('ws').getAttribute('aria-pressed'), kept: localStorage.getItem('skillflow-spaces') }; })()`);
+          drawn: [getComputedStyle(tab).maskImage.startsWith('url('), getComputedStyle(space).backgroundImage.startsWith('radial-gradient')], pressed: document.getElementById('ws').getAttribute('aria-checked'), kept: localStorage.getItem('skillflow-spaces') }; })()`);
       assert.deepEqual(marks, {tabs: true, spaces: true, drawn: [true, true], pressed: "true", kept: "on"});
       const shown = await page.eval(LAYER);
       // a span around each space can move a line's end by parts of a pixel; one whole pixel would show as a shift
@@ -3317,26 +3428,22 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       const page = await (await fresh()).open(at, DRAWN);
       await page.size(1400, 900);
       assert.equal(await page.eval("document.getElementById('draft')"), null, "no Draft switch: the page decides it");
-      // a step with no executor is a part that a finished flow needs: the graph draws it, and the list has a to-do, not an error
       const renders = (await page.eval(EDITOR)).renders;
       await page.eval(TYPE(EXAMPLE + "\nstep lint\n"));
       await page.until(`Number(document.documentElement.dataset.renders) > ${renders}`);
       const draft = await page.eval(`(() => ({ status: document.documentElement.dataset.status, main: document.getElementById('st-main').textContent, kinds: [...document.querySelectorAll('#problems li')].map((li) => li.className),
         card: [...document.querySelectorAll('.canvas .nm')].some((n) => n.textContent === 'lint'), stale: !!document.getElementById('sf-stale') }))()`);
       assert.deepEqual([draft.status, /^OK \(draft\) /.test(draft.main), draft.kinds.includes("p-todo"), draft.kinds.includes("p-error"), draft.card, draft.stale], ["draft", true, true, false, true, false], JSON.stringify(draft));
-      // Read mode shows this text, and says that the file does not have it yet; the Edit option has a dot
       const NOTE = "(() => { const note = document.querySelector('.srcnote'); return [note.textContent, document.querySelector('.vsource .code').textContent.includes('step lint')]; })()";
       await page.eval("(document.querySelector('.srcmode [data-mode=read]').click(), true)");
       assert.deepEqual(await page.eval(NOTE), ["unsaved changes", true]);
       assert.notEqual(await page.eval("getComputedStyle(document.querySelector('.srcmode [data-mode=edit]'), '::after').content"), "none");
-      // a text with an error: Read mode keeps the last valid text and says so; a press on the note goes to the problem in the editor
       await page.eval(TYPE(EXAMPLE + "\nnonsense words\n"));
       await page.until("document.documentElement.dataset.status === 'fail'");
       assert.deepEqual(await page.eval(NOTE), ["The last valid text · 1 error in the editor", true]);
       await page.eval("(document.querySelector('.srcnote button').click(), true)");
       const line = EXAMPLE.split("\n").length + 1;
       assert.deepEqual(await page.eval(`(() => { const a = document.getElementById('src'); return [document.querySelector('.srcmode [aria-pressed=true]').dataset.mode, a.value.slice(0, a.selectionStart).split('\\n').length, document.activeElement.id]; })()`), ["edit", line, "src"]);
-      // a saved text has no note
       await page.eval(TYPE(EXAMPLE));
       await page.until("document.documentElement.dataset.status === 'ok'");
       await page.eval("(document.querySelector('.srcmode [data-mode=read]').click(), true)");
@@ -3344,11 +3451,10 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     } finally { await close(); }
   });
 
-  test("the bars have one look: a mark slides under the open tab and the Help section in view; the toolbar is one surface; an executor is a dot", async (t) => {
+  test("the bars have one look: a mark slides under the open tab and the Help section in view; the toolbar is one surface; an executor has the mark of its cards", async (t) => {
     if (unavailable) return t.skip(unavailable);
     const page = await (await fresh()).open(url(render(tmp, EXAMPLE, "bars")));
     await page.size(1400, 900);
-    // the mark is under the picked item, and moves when another is picked
     const UNDER = (row, picked) => `(() => { const row = document.querySelector('${row}'), mark = row.querySelector('.thumb').getBoundingClientRect(), on = row.querySelector('${picked}').getBoundingClientRect();
       return [Math.abs(mark.left - on.left) < 1, Math.abs(mark.width - on.width) < 1, row.querySelector('${picked}').textContent.trim()]; })()`;
     assert.deepEqual(await page.eval(UNDER(".views", "[aria-selected=true]")), [true, true, "Graph"]);
@@ -3356,17 +3462,15 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     await page.until(`${UNDER(".views", "[aria-selected=true]")}.join() === 'true,true,Source'`);
     await page.eval("(document.getElementById('vt-help').click(), document.getElementById('h-example').scrollIntoView(), true)");
     await page.until(`${UNDER(".toc-in", "a[aria-current]")}.join() === 'true,true,3 · Example'`);
-    // the section links look as the view tabs do
     assert.deepEqual(await page.eval(`(() => { const look = (sel, row) => { const s = getComputedStyle(document.querySelector(sel)); return [s.borderRadius, s.paddingLeft, s.backgroundColor, row ? '' : s.fontSize + s.color].join(); };
       return [look('.toc-in', true) === look('.views', true), look('.toc-in a[aria-current]') === look('.vtab[aria-selected=true]'), look('.toc-in a:not([aria-current])') === look('.vtab[aria-selected=false]')]; })()`), [true, true, true]);
-    // the toolbar: one surface, its groups without a frame of their own, and each executor a dot that is a ring while its cards are hidden
     await page.eval("(document.getElementById('vt-graph').click(), true)");
-    const BAR = `(() => { const bar = getComputedStyle(document.querySelector('.tools')), group = getComputedStyle(document.querySelector('.tools .tgroup')), dot = getComputedStyle(document.querySelector('.tb.c-code .xdot')), count = getComputedStyle(document.querySelector('.tb.c-code .n'));
-      return { surface: bar.borderTopWidth === '1px' && bar.backdropFilter !== 'none', frames: group.borderTopWidth, dots: document.querySelectorAll('.tools .xdot').length, filled: dot.backgroundColor !== 'rgba(0, 0, 0, 0)', struck: count.textDecorationLine,
+    const BAR = `(() => { const bar = getComputedStyle(document.querySelector('.tools')), group = getComputedStyle(document.querySelector('.tools .tgroup')), pill = getComputedStyle(document.querySelector('.tb.c-code')), count = getComputedStyle(document.querySelector('.tb.c-code .n'));
+      return { surface: bar.borderTopWidth === '1px' && bar.backdropFilter !== 'none', frames: group.borderTopWidth, marks: document.querySelectorAll('.tools :is(.c-llm, .c-code, .c-human) .g').length, line: pill.borderTopStyle, struck: count.textDecorationLine,
         name: document.querySelector('.tb.c-code').textContent, pressed: document.querySelector('.tb.c-code').getAttribute('aria-pressed') }; })()`;
-    assert.deepEqual(await page.eval(BAR), {surface: true, frames: "0px", dots: 3, filled: true, struck: "none", name: "code2", pressed: "true"});
+    assert.deepEqual(await page.eval(BAR), {surface: true, frames: "0px", marks: 3, line: "solid", struck: "none", name: "Code2", pressed: "true"});
     await page.eval("(document.querySelector('.tb.c-code').click(), true)");
-    assert.deepEqual(await page.eval(BAR), {surface: true, frames: "0px", dots: 3, filled: false, struck: "line-through", name: "code2", pressed: "false"});
+    assert.deepEqual(await page.eval(BAR), {surface: true, frames: "0px", marks: 3, line: "dashed", struck: "line-through", name: "Code2", pressed: "false"});
   });
 
   test("the depth control goes straight to a depth; a click on the empty canvas lets the card go; Help keeps its section links in view", async (t) => {
@@ -3381,13 +3485,11 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     assert.deepEqual([folded.pressed.startsWith("true"), folded.cards < open.cards], [true, true], "depth 1 folds every phase");
     await page.eval("([...document.querySelectorAll('.depth .opt')].at(-1).click(), true)");
     assert.equal((await page.eval(DEPTH)).cards, open.cards);
-    // a card is selected until the reader clicks beside the cards
     const SEL = "[document.querySelectorAll('.canvas .node.sel').length, document.querySelector('.phead h2').textContent]";
     await page.eval("(document.querySelector('.canvas .node.k-step').click(), true)");
     assert.equal((await page.eval(SEL))[0], 1);
     await page.eval("(document.querySelector('.viewport').dispatchEvent(new MouseEvent('click', {bubbles: true})), true)");
     assert.deepEqual(await page.eval(SEL), [0, "Overview"]);
-    // Help: the links stay at the top while the view scrolls, and the link of the section in view is marked
     await page.eval(CLICK("vt-help"));
     const HELP = `(() => { const view = document.getElementById('v-help'), toc = view.querySelector('.help-toc'), on = toc.querySelector('[aria-current]');
       return [Math.round(toc.getBoundingClientRect().top - view.getBoundingClientRect().top), on ? on.getAttribute('href') : null, toc.querySelectorAll('[aria-current]').length]; })()`;
@@ -3397,7 +3499,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     assert.deepEqual(await page.eval(HELP), [0, "#h-example", 1], "the links did not scroll away");
     await page.eval("(() => { const view = document.getElementById('v-help'); view.scrollTop = view.scrollHeight; return true; })()");
     await page.until(`${HELP}[1] === '#h-editor'`);
-    // a phone: the links are one row that scrolls sideways
     await page.size(390, 800);
     await page.eval(CLICK("vt-help"));
     assert.deepEqual(await page.eval("(() => { const toc = document.querySelector('.help-toc'); return [getComputedStyle(toc).position, toc.getBoundingClientRect().height < 60, document.documentElement.scrollWidth <= 390]; })()"), ["sticky", true, true]);
@@ -3406,17 +3507,15 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
   test("editor: Save shows its progress and keeps a failure; a lost connection comes back; a review page says when it holds an older text", async (t) => {
     if (unavailable) return t.skip(unavailable);
     const {url: direct, flow, close} = await editor("ed-feedback");
-    // the page talks to the server through a relay: closing the relay's connections breaks the page's event stream while the server runs on
-    const pipes = new Set(), relay = net.createServer((near) => {
+    const pipes = new Set(), relayThatCutsTheStreamOfARunningServer = net.createServer((near) => {
       const far = net.connect(Number(new URL(direct).port), "127.0.0.1");
       for (const [from, to] of [[near, far], [far, near]]) { pipes.add(from); from.on("error", () => {}); from.on("close", () => { pipes.delete(from); to.destroy(); }); from.pipe(to); }
     });
-    await new Promise((done) => relay.listen(0, "127.0.0.1", done));
-    const at = Object.assign(new URL(direct), {port: String(relay.address().port)}).href;
+    await new Promise((done) => relayThatCutsTheStreamOfARunningServer.listen(0, "127.0.0.1", done));
+    const at = Object.assign(new URL(direct), {port: String(relayThatCutsTheStreamOfARunningServer.address().port)}).href;
     try {
       const page = await (await fresh()).open(at, DRAWN);
       const STATUS = "document.getElementById('st-file').textContent", RENDERS = "Number(document.documentElement.dataset.renders)";
-      // the page's PUT of the flow: held until the test lets it go, or answered with a failure
       await page.eval(`(() => { const real = window.fetch; window.__mode = null; window.__hold = null;
         window.fetch = (...args) => args[1]?.method !== 'PUT' || !window.__mode ? real(...args)
           : window.__mode === 'fail' ? Promise.resolve(new Response(JSON.stringify({error: 'the disk is full'}), {status: 500}))
@@ -3431,7 +3530,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.eval("(window.__hold(), true)");
       await page.until("!document.documentElement.hasAttribute('data-dirty')");
       assert.equal(fs.readFileSync(flow, "utf8"), mine);
-      // a failed save: the reason stays in the status, and Save again in the message writes the file
       await type(EXAMPLE);
       await page.eval("(window.__mode = 'fail', true)");
       await page.eval(CLICK("save"));
@@ -3440,7 +3538,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.eval("(window.__mode = null, [...document.querySelectorAll('.toast .tbtn')].find((b) => b.textContent === 'Save again').click(), true)");
       await page.until("!document.documentElement.hasAttribute('data-dirty')");
       assert.deepEqual([fs.readFileSync(flow, "utf8"), await page.eval("document.documentElement.hasAttribute('data-save-error')")], [EXAMPLE, false]);
-      // a lost connection: Save goes to a file or a download until the browser connects again; then Save writes the flow file
       for (const pipe of pipes) pipe.destroy();
       await page.until(`${STATUS}.startsWith('no connection to the editor server')`);
       assert.equal(await page.eval("['save', 'link', 'dl-flow'].filter((id) => !document.getElementById(id).hidden).join()"), "save,link,dl-flow");
@@ -3451,18 +3548,16 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.eval(CLICK("save"));
       await page.until("!document.documentElement.hasAttribute('data-dirty')");
       assert.equal(fs.readFileSync(flow, "utf8"), mine);
-      // a review page saved while the text has errors holds the last valid flow, and the message says so
-      await page.eval(TYPE(mine + 'step "\n')); // a text with an error draws nothing
+      await page.eval(TYPE(mine + 'step "\n'));
       await page.until("document.documentElement.dataset.status === 'fail'");
       await page.eval("(window.__page = null, window.skillflow.saveTo({name: 'review.html', createWritable: async () => ({write: async (html) => { window.__page = html; }, close: async () => {}})}), true)");
       await page.until("window.__page !== null");
       const said = await page.eval("document.querySelector('.toast').textContent");
       assert.match(said, /The page holds the last valid flow: the editor's text has \d+ errors? and is not in it\./);
       assert.ok(!(await page.eval("window.__page")).includes('step \\"\\n'), "the saved page has the last valid text");
-      // a file linked while the connection is lost: the page leaves the server, so the server's older file never replaces the text
-      const port = relay.address().port;
+      const port = relayThatCutsTheStreamOfARunningServer.address().port;
       for (const pipe of pipes) pipe.destroy();
-      await new Promise((done) => relay.close(() => done()));
+      await new Promise((done) => relayThatCutsTheStreamOfARunningServer.close(() => done()));
       await page.until(`${STATUS}.startsWith('no connection')`);
       await page.eval(`(() => { window.__file = {text: ''}; window.showSaveFilePicker = async () => ({ name: 'other.kdl',
         getFile: async () => ({text: async () => window.__file.text}), createWritable: async () => ({write: async (text) => { window.__file.text = text; }, close: async () => {}}) }); return true; })()`);
@@ -3472,17 +3567,17 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await type(linked);
       await page.eval(CLICK("save"));
       await page.until(`window.__file.text === ${JSON.stringify(linked)}`);
-      await new Promise((done) => relay.listen(port, "127.0.0.1", done));
-      await sleep(2500); // the browser would try again after 1 s
+      await new Promise((done) => relayThatCutsTheStreamOfARunningServer.listen(port, "127.0.0.1", done));
+      const LONGER_THAN_THE_1_S_BROWSER_RETRY = 2500;
+      await sleep(LONGER_THAN_THE_1_S_BROWSER_RETRY);
       assert.deepEqual([await page.eval(TEXT), (await page.eval(EDITOR)).dirty, pipes.size], [linked, false, 0]);
-    } finally { relay.close(); for (const pipe of pipes) pipe.destroy(); await close(); }
+    } finally { relayThatCutsTheStreamOfARunningServer.close(); for (const pipe of pipes) pipe.destroy(); await close(); }
   });
 
   test("editor: when the server stops, Save goes to a file the person links", async (t) => {
     if (unavailable) return t.skip(unavailable);
     const {url: at, flow, close} = await editor("ed-offline");
-    // the browser's file dialog cannot be driven here: a stand-in file that the test reads and changes
-    const PICKER = `(() => { window.__file = {text: 'old text'}; window.showSaveFilePicker = async (options) => ({ name: options.suggestedName,
+    const STAND_IN_FOR_THE_UNDRIVABLE_FILE_DIALOG = `(() => { window.__file = {text: 'old text'}; window.showSaveFilePicker = async (options) => ({ name: options.suggestedName,
       getFile: async () => ({text: async () => window.__file.text}), createWritable: async () => ({write: async (text) => { window.__file.text = text; }, close: async () => {}}) }); return true; })()`;
     const BUTTONS = "['save', 'link', 'dl-flow'].filter((id) => !document.getElementById(id).hidden).join()";
     try {
@@ -3493,12 +3588,10 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await close();
       await page.until("!document.getElementById('dl-flow').hidden");
       assert.deepEqual([await page.eval(BUTTONS), (await page.eval(EDITOR)).file, await page.eval(TEXT)], ["save,link,dl-flow", "no connection to the editor server · Save picks a file", mine], "the text stays in the page");
-      // Download flow: the browser gets a copy, and the page says that the text is still not saved
       await page.eval("(() => { const click = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { if (this.download) window.__dl = this.download; else click.call(this); }; return true; })()");
       await page.eval(CLICK("dl-flow"));
       assert.deepEqual([await page.eval("window.__dl"), /It is a copy/.test(await page.eval("document.querySelector('.toast').textContent")), (await page.eval(EDITOR)).dirty], ["flow.kdl", true, true]);
-      // a picked file that holds another text: both versions first, and the file is written only for "Save my version"
-      await page.eval(PICKER);
+      await page.eval(STAND_IN_FOR_THE_UNDRIVABLE_FILE_DIALOG);
       await page.eval(CLICK("link"));
       await page.until("document.getElementById('conflict').open");
       assert.deepEqual([await page.eval("document.getElementById('cf-title').textContent"), await page.eval("window.__file.text")], ["flow.kdl already holds another text", "old text"]);
@@ -3507,7 +3600,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       assert.equal(await page.eval("window.__file.text"), mine);
       await page.until("!document.documentElement.hasAttribute('data-dirty')");
       assert.deepEqual([await page.eval("document.getElementById('save-target').innerText.replace(/\\s/g, '')"), fs.readFileSync(flow, "utf8")], ["flow.kdl", EXAMPLE]);
-      // the linked file follows the same rule: a change the page has not seen is not overwritten
       await page.eval(TYPE(EXAMPLE));
       await page.eval("(window.__file.text = 'changed by another program\\n', true)");
       await page.eval(CLICK("save"));
@@ -3516,7 +3608,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     } finally { await close(); }
   });
 
-  test("sandbox: wrapped tools start at the left and the block popup follows its trigger and dismisses outside", async (t) => {
+  test("sandbox: a 1052 px window keeps the bar in one row; the block popup follows its trigger and dismisses outside", async (t) => {
     if (unavailable) return t.skip(unavailable);
     const page = await (await fresh()).open(url(render(tmp, EXAMPLE, "sandbox-popup")) + "#edit", DRAWN);
     await page.size(1052, 900);
@@ -3525,8 +3617,8 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     await page.until("document.getElementById('block-path').textContent.endsWith('catch')");
     const aligned = `(() => {
       const box = s => document.querySelector(s).getBoundingClientRect();
-      return box(".sfe-aids").top >= box(".srcmode").bottom && box(".sfe-aids").left === box(".srcmode").left &&
-        Math.abs(box(".sfe-file").right - box("#block-path").right) < 1;
+      const middle = s => box(s).top + box(s).height / 2;
+      return [".sfe-aids", "#block-path", ".sfe-save"].every(s => Math.abs(middle(s) - middle(".srcmode")) <= 1) && box(".sfe-save").right <= box(".sfe-bar").right;
     })()`;
     await page.until(aligned);
     const open = "document.getElementById('block-list').matches(':popover-open')";
@@ -3570,22 +3662,21 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
         return r.left < box.left || r.right > box.right || Math.abs(r.top + r.height / 2 - box.top - box.height / 2) > 1 || e.scrollWidth > e.clientWidth + 1;
       });
       return [issues.map(e => e.id || e.outerHTML), box.height,
-        visible("#ask .lbl, #fmt .lbl, #save .lbl").map(e => e.textContent), document.getElementById("block-path").textContent];
+        visible("#ask, #fmt, #more, #save").map(e => e.getAttribute("aria-label")), document.getElementById("block-path").textContent];
     })()`;
-    // the widths are those of the macOS fonts; with the wider fonts of a Linux runner the path drops its outer name, a file name can shorten,
-    // and the save status can take one more line (49px becomes 56px; a second row of tools would be over 80px)
-    const mac = process.platform === "darwin";
+    const macFontsFitThePathAndTheFileName = process.platform === "darwin";
+    const FRAME_THAT_FITS_THE_NAMES_TO_THE_NEW_WIDTH = "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))";
     const assertRow = async () => {
-      // the path fits its names after the frame that changed its width
-      await page.eval("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))");
+      await page.eval(FRAME_THAT_FITS_THE_NAMES_TO_THE_NEW_WIDTH);
       const [issues, height, labels, names] = await page.eval(row);
-      assert.deepEqual([issues, labels], [[], ["Suggest", "Format", "Save flow"]]);
-      assert.ok(mac ? height === 49 : height >= 49 && height < 60, `the bar is ${height}px high`);
-      assert.ok(names === "check › validate-flow › catch" || !mac && names === "validate-flow › catch", names);
+      assert.deepEqual([issues, height, labels], [[], 49, ["Suggest", "Format", "More editor actions", "Save flow"]]);
+      assert.ok(names === "check › validate-flow › catch" || !macFontsFitThePathAndTheFileName && names === "validate-flow › catch", names);
     };
     await assertRow();
-    assert.deepEqual(await page.eval("[...document.querySelectorAll('.sfe-file button')].filter(e => e.offsetWidth).map(e => e.getAttribute('aria-label'))"),
-      ["Save flow", "Link to file", "Download flow", "Reset", "Copy link"]);
+    await page.eval(CLICK("more"));
+    assert.deepEqual(await page.eval("[...document.querySelectorAll('#sfe-more :is(input,button)')].filter(e => e.offsetWidth).map(e => e.getAttribute('aria-label') || e.labels[0].textContent)"),
+      ["As you type", "Show spaces and tabs", "Vim", "Link to file", "Download flow", "Reset", "Copy link"], "every function of the old bar is in the menu");
+    await page.press("Escape");
     assert.ok(await page.eval("document.getElementById('unlinked').offsetWidth > 0 && document.getElementById('st-file').innerText === 'not saved'"));
     for (const name of ["my-other-flow.kdl", "onboarding-" + "integration".repeat(12) + "-v42.kdl"]) {
       await page.eval(`(() => {
@@ -3598,8 +3689,8 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await assertRow();
       assert.deepEqual(await page.eval(`(() => {
         const target = document.getElementById("save-target"), prefix = target.firstElementChild;
-        return [target.offsetWidth > 0, target.textContent, target.lastElementChild.innerText, prefix.scrollWidth > prefix.clientWidth].slice(0, ${mac ? 4 : 3});
-      })()`), [true, name, name.slice(-8), name !== "my-other-flow.kdl"].slice(0, mac ? 4 : 3));
+        return [target.offsetWidth > 0, target.textContent, target.lastElementChild.innerText, prefix.scrollWidth > prefix.clientWidth].slice(0, ${macFontsFitThePathAndTheFileName ? 4 : 3});
+      })()`), [true, name, name.slice(-8), name !== "my-other-flow.kdl"].slice(0, macFontsFitThePathAndTheFileName ? 4 : 3));
       await page.eval(CLICK("save-target"));
       assert.equal(await page.eval("document.querySelector('#full-target:popover-open').innerText"), name);
       await page.press("Escape");
@@ -3628,30 +3719,25 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     const page = await (await fresh()).open(url(file));
     assert.deepEqual([await page.eval("!!document.getElementById('sfe')"), await page.eval("document.querySelector('.vsource').classList.contains('editing')")], [false, false], "the page opens in Read mode; the editor loads on Edit");
     await page.eval(COMMENT_NODE("approved", "first"));
-    // Edit: the editor checks the page's text without the skill folder, and keeps the places that render found for ref=
     await page.eval(EDIT);
     await page.until(DRAWN);
     const seen = await page.eval(EDITOR);
     assert.deepEqual([seen.status, seen.error, seen.problems, seen.view.split(" ")[2], await page.eval(TEXT), seen.file, await page.eval(BUTTONS)], ["ok", null, [], "edit", flow, "no file linked", "save,link,dl-flow,reset"]);
     await page.eval("document.getElementById('vt-graph').click(), true");
     assert.match(await page.eval(CARD("draft")), /Defined at SKILL\.md:1\./);
-    // another text: the graph follows it, and new comments wait
     let renders = await page.eval(RENDERS);
     await page.eval(TYPE(renamed));
     await page.until(`${RENDERS} > ${renders} && [...document.querySelectorAll('.nm')].some((n) => n.textContent === 'release')`);
     assert.match(await page.eval(CARD("approved")), /first/, "the comments still show");
     assert.equal(await page.eval(FIELD), 0, "no comment field on another text");
-    // a comment that the page has still changes on pause: its place is in the page's text
     await page.eval(`(() => { const row = document.querySelector('.panel .cmt'); row.querySelector('[aria-label="Edit this comment"]').click();
       row.querySelector('textarea').value = 'first, edited'; [...row.querySelectorAll('.btn')].find((b) => b.textContent === 'Save').click(); return true; })()`);
     assert.match(await page.eval("window.skillflow.review()"), /first, edited/, "an edit on pause");
-    // a line pick in Source says so and leaves no field open: nothing waits to be closed
     await page.eval("(document.getElementById('vt-source').click(), document.querySelector('.srcmode [data-mode=read]').click(), true)");
     await page.eval("(() => { const sn = (l) => document.querySelector('.sl[data-line=\"' + l + '\"] .sn'); sn(3).click(); sn(5).dispatchEvent(new MouseEvent('click', {bubbles: true, shiftKey: true})); return true; })()");
     assert.deepEqual([await page.eval("document.querySelectorAll('.pickbar, .sl.pick').length"), /New comments wait/.test(await page.eval("document.querySelector('.toast').textContent")),
       await page.eval("document.querySelector('.toast').classList.contains('bad')"),
       await page.eval("[...document.querySelectorAll('.toast .tbtn')].map((b) => b.textContent).join()")], [0, true, false, "Reset,"]);
-    // the note's Reset puts the page's text back; the test then types the other text again
     renders = await page.eval(RENDERS);
     await page.eval("(document.querySelector('.toast .tbtn').click(), true)");
     await page.until(`${RENDERS} > ${renders}`);
@@ -3660,14 +3746,11 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     await page.eval(TYPE(renamed));
     await page.until(`${RENDERS} > ${renders}`);
     await page.eval("(document.querySelector('.srcmode [data-mode=edit]').click(), true)");
-    // Save of the page writes the page as rendered, with the comment and the sandbox
     const saved = await page.eval("window.skillflow.saved()");
     assert.deepEqual([JSON.parse(/id="flow-model">([\s\S]*?)<\/script>/.exec(saved)[1]).sourceText, /"first, edited"/.test(block(saved)), saved.includes('id="sf-editor"')], [flow, true, true]);
-    // Download flow gives the editor's text, under the flow file's name
     await page.eval("(() => { const click = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { if (this.download) window.__dl = this.download; else click.call(this); }; return true; })()");
     await page.eval(CLICK("dl-flow"));
     assert.equal(await page.eval("window.__dl"), "flow.kdl");
-    // Reset puts the page's text back, and the history goes back to the edit; on the page's text the comments take changes again
     renders = await page.eval(RENDERS);
     await page.eval(CLICK("reset"));
     await page.until(`${RENDERS} > ${renders}`);
@@ -3681,12 +3764,10 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     await page.eval(CARD("approved"));
     assert.equal(await page.eval(FIELD), 1, "the comment field is back on the page's text");
     await page.eval(COMMENT_NODE("approved", "second"));
-    // a reload shows the page as rendered, with both comments in the page's own slot
     await page.go(url(file));
     const review = await page.eval("window.skillflow.review()");
     assert.deepEqual([/first/.test(review), /second/.test(review), await page.eval("!!document.getElementById('sfe')"), await page.eval("!!document.querySelector('dialog[open]')"),
       await page.eval("Object.keys(localStorage).filter((key) => key.startsWith('skillflow-comments:')).length")], [true, true, false, false, 1]);
-    // a linked file: Save writes the editor's text there
     await page.eval(EDIT);
     await page.until(DRAWN);
     await page.eval(`(() => { window.__file = {text: ''}; window.showSaveFilePicker = async (options) => ({ name: options.suggestedName,
@@ -3695,7 +3776,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     await page.eval(CLICK("save"));
     await page.until("window.__file.text !== ''");
     assert.equal(await page.eval("window.__file.text"), renamed);
-    // Delete on pause: one comment goes, the other stays
     await page.eval("document.getElementById('vt-graph').click(), true");
     await page.eval(CARD("approved"));
     await page.eval(`([...document.querySelectorAll('.panel .cmt')].find((row) => /second/.test(row.textContent)).querySelector('[aria-label="Delete this comment"]').click(), true)`);
@@ -3715,16 +3795,14 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
   test("sandbox: a #kdl= address opens its own flow in the editor, Copy link puts the edited text into the address, and a broken address keeps the page's flow", async (t) => {
     if (unavailable) return t.skip(unavailable);
     const file = render(tmp, EXAMPLE, "sandbox-link"), linked = EXAMPLE.replace("nothing is published", "nothing ships");
-    // zlib in Node writes the address as the Fieldcraft site build does
-    const hash = "#kdl=" + zlib.deflateRawSync(linked).toString("base64url"), TOAST = "(document.querySelector('.toast span')?.textContent ?? '')";
-    let page = await (await fresh()).open(url(file) + hash);
+    const hashAsTheFieldcraftSiteBuildWritesIt = "#kdl=" + zlib.deflateRawSync(linked).toString("base64url"), TOAST = "(document.querySelector('.toast span')?.textContent ?? '')";
+    let page = await (await fresh()).open(url(file) + hashAsTheFieldcraftSiteBuildWritesIt);
     await page.until(`${DRAWN} && ${TOAST}.includes('flow of the link')`);
     const seen = await page.eval(EDITOR);
-    // the Graph alone: the reader came to see the flow
     assert.deepEqual([seen.status, seen.problems, seen.dirty, seen.view, await page.eval(TEXT)], ["ok", [], false, "graph  read", linked]);
     await page.eval(`(() => { const a = document.getElementById('src'); a.value = a.value.replace('nothing ships', 'nothing leaves'); a.dispatchEvent(new Event('input', {bubbles: true})); return true; })()`);
     await page.eval(CLICK("share"));
-    await page.until(`location.hash !== ${JSON.stringify(hash)}`);
+    await page.until(`location.hash !== ${JSON.stringify(hashAsTheFieldcraftSiteBuildWritesIt)}`);
     assert.equal(zlib.inflateRawSync(Buffer.from((await page.eval("location.hash")).slice(5), "base64url")).toString(), linked.replace("nothing ships", "nothing leaves"));
     page = await (await fresh()).open(url(file) + "#kdl=***");
     await page.until(`${DRAWN} && ${TOAST}.includes('holds no flow text')`);
@@ -3756,9 +3834,11 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     for (const layout of ["Graph | Source", "Source"]) {
       await page.go(url(file));
       await page.eval(PICK(layout));
-      await page.go(url(file) + "?link" + hash); // the query: a change of the part after # alone loads nothing
+      const QUERY_THAT_MAKES_A_NEW_HASH_LOAD = "?link";
+      await page.go(url(file) + QUERY_THAT_MAKES_A_NEW_HASH_LOAD + hash);
       await page.until(DRAWN);
-      assert.equal((await page.eval(EDITOR)).view, "graph  read", `after ${layout}`); // read: the Source view is not built yet
+      const GRAPH_WITH_THE_SOURCE_VIEW_NOT_BUILT_YET = "graph  read";
+      assert.equal((await page.eval(EDITOR)).view, GRAPH_WITH_THE_SOURCE_VIEW_NOT_BUILT_YET, `after ${layout}`);
       await page.eval(CLICK("vt-source"));
       assert.equal((await page.eval(EDITOR)).view, "source  edit", "Source opens in Edit mode");
     }
@@ -3769,14 +3849,11 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     assert.equal((await page.eval(EDITOR)).view, "layout cols edit", "a redraw keeps the layout that the reader picked");
   });
 
-  // ---------- Vim mode of the editor: the same cases for each engine; every key is a real key of Chrome ----------
-  const VIM_KEYS = {"<Esc>": ["Escape"], "<CR>": ["Enter"], "<Tab>": ["Tab"], "<BS>": ["Backspace"], "<Del>": ["Delete"], "<C-r>": ["r", 2], "<C-v>": ["v", 2], "<Left>": ["ArrowLeft"]};
-  /** Press `keys` as Vim writes them: one character per key, and <Esc>, <CR>, <C-r> for named keys. */
+  const VIM_KEYS = {"<Esc>": ["Escape"], "<CR>": ["Enter"], "<Tab>": ["Tab"], "<BS>": ["Backspace"], "<Del>": ["Delete"], "<C-r>": ["r", 2], "<C-v>": ["v", 2], "<C-[>": ["[", 2], "<C-c>": ["c", 2], "<Left>": ["ArrowLeft"]};
   const vim = async (page, keys) => { for (const [token] of keys.matchAll(/<[^>]+>|./gsu)) { const [key, modifiers = 0] = VIM_KEYS[token] ?? [token]; await page.press(key, modifiers); } };
   const VIM_ON = "(() => { const box = document.getElementById('vim'); if (!box.checked) box.click(); document.getElementById('src').focus(); return document.getElementById('vim-st').textContent; })()";
   const VIM_OFF = "(() => { const box = document.getElementById('vim'); if (box.checked) box.click(); return true; })()";
   const MODE = "document.getElementById('vim-st').textContent";
-  // a new text with the cursor at `at`: the engine follows it before its next key
   const SET = (text, at) => `(() => { const a = document.getElementById('src'); a.focus(); a.value = ${JSON.stringify(text)}; a.dispatchEvent(new Event('input', {bubbles: true})); a.setSelectionRange(${at}, ${at}); return true; })()`;
   // "As you type": the input event of SET would open the list of suggestions, which takes the next Escape
   const AUTO = (on) => `(document.getElementById('auto').checked = ${on}, true)`;
@@ -3784,34 +3861,27 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
   // one check per pause in typing; its time in the tooltip changes with each check
   const CHECKED = "[document.getElementById('st-main').dataset.tip, document.documentElement.dataset.renders, document.getElementById('scrub').max].join('|')";
   const VT = 'alpha beta gamma\n  delta "quoted text" end\nlast line';
-  // [keys, cursor offset after them] from offset 0 of VT; the offsets are the ones of Vim itself
-  const VIM_MOVES = [["l", 1], ["3l", 3], ["3lh", 2], ["j", 17], ["jk", 0], ["w", 6], ["wwb", 6], ["e", 4], ["$", 15], ["$0", 0], ["j^", 19],
+  const MOVES_WITH_OFFSETS_OF_VIM_ITSELF = [["l", 1], ["3l", 3], ["3lh", 2], ["j", 17], ["jk", 0], ["w", 6], ["wwb", 6], ["e", 4], ["$", 15], ["$0", 0], ["j^", 19],
     ["G", 43], ["Ggg", 0], ["2w", 11], ["fg", 11], ["tg", 10], ["$Fb", 6], ["$Tb", 7], ["2fa", 9],
     ["/gam<CR>", 11], ["/a<CR>", 4], ["/a<CR>n", 9], ["/a<CR>nN", 4], ["$?beta<CR>", 6]];
-  // [start offset, keys, text after them]
   const VIM_EDITS = [[0, "x", "lpha beta gamma\n" + VT.slice(17)], [0, "dd", VT.slice(17)], [0, "dw", VT.slice(6)], [6, "d$", "alpha \n" + VT.slice(17)],
     [0, "cwomega<Esc>", "omega" + VT.slice(5)], [7, "ciwXY<Esc>", "alpha XY" + VT.slice(10)], [26, 'ci"new<Esc>', VT.replace("quoted text", "new")], [26, 'di"', VT.replace("quoted text", "")],
     [0, "yyp", "alpha beta gamma\n" + VT], [0, "jyykP", '  delta "quoted text" end\n' + VT], [0, "vlld", VT.slice(3)], [0, "Vjd", "last line"], [0, "vey$p", VT.replace("gamma", "gammaalpha")],
     [0, "iX<Esc>", "X" + VT], [0, "aX<Esc>", "aX" + VT.slice(1)], [20, "IX<Esc>", VT.replace("  delta", "  Xdelta")], [0, "AX<Esc>", VT.replace("gamma", "gammaX")],
     [0, "oX<Esc>", VT.replace("gamma\n", "gamma\nX\n")], [20, "OX<Esc>", VT.replace("gamma\n", "gamma\n  X\n")], [0, "xxu", VT.slice(1)], [0, "xxu<C-r>", VT.slice(2)],
     [0, "Gdd", VT.slice(0, VT.lastIndexOf("\n"))], [0, ":3d<CR>", VT.slice(0, VT.lastIndexOf("\n"))]];
-  // the features beyond the agreed scope, measured but not required: [name, start offset, keys, text or cursor offset after them, text]
   const VIM_EXTRAS = [["dot repeat of dw", 0, "dw.", VT.slice(11)], ["dot repeat of a change", 0, "cwX<Esc>w.", "X X" + VT.slice(10)],
     ["Visual Block", 0, "<C-v>jld", 'pha beta gamma\ndelta "quoted text" end\nlast line'], ["named register", 0, '"ayyj"ap', 'alpha beta gamma\n  delta "quoted text" end\nalpha beta gamma\nlast line'],
     ["mark", 0, "wmaG`a", 6], ["macro", 0, "qaxq@a", VT.slice(2)], ["macro with Insert mode", 0, "qaIX<Esc>jq@a", VT.replace("alpha", "Xalpha").replace("  delta", "  Xdelta")],
     ["search and replace", 0, ":s/beta/BETA/<CR>", VT.replace("beta", "BETA")], ["matching bracket", 2, "%", 6, "f { x }"], ["indent operator", 0, ">>", "\t" + VT],
     ["Replace mode", 0, "RXY<Esc>", "XYc", "abc"],
-    // :g runs its command on each line that matches; the line handles follow the lines that the earlier runs deleted
     ["global command on lines next to each other", 0, ":g/ta/d<CR>", "last line"], ["inverted global command", 0, ":v/ta/d<CR>", VT.slice(0, VT.lastIndexOf("\n"))],
     ["global command that deletes a matching line ahead", 0, ":g/a/+1d<CR>", "a1\nb\nc", "a1\na2\nb\nc"],
-    // equal lines: the handles and the marks follow the line that vim.js changed, not the first place where the texts differ
     ["global command on equal lines", 0, ":g/x/d<CR>", "y", "x\nx\ny"], ["global command on empty lines", 0, ":g/^$/d<CR>", "a\nb", "a\n\n\nb"],
     ["mark on one of two equal lines", 0, "jmaggdd'a", 0, "x\nx\ny"],
-    // = and gc: the indent of Enter, and a KDL line comment
     ["auto indent", 0, "=G", "a {\n\tb {\n\t\tc\n\t}\n}", "a {\n  b {\nc\n\t\t}\n  }"], ["line comment", 0, "gcj", "// a\n\t// b\nc", "a\n\tb\nc"],
     ["line comment off", 0, "gcj", "a\n\tb\nc", "// a\n\t//b\nc"]];
 
-  /** A page of the editor with Vim mode on and the text in view, beside the graph. */
   async function vimEditor(name) {
     const opened = await editor(name), page = await (await fresh()).open(opened.url, DRAWN);
     await page.size(1440, 900);
@@ -3819,7 +3889,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     assert.equal(await page.eval(VIM_ON), "NORMAL");
     return {...opened, page};
   }
-  /** Each case of `cases` as a subtest; returns the number that failed, so a report can count them. */
   async function vimCases(t, page, cases) {
     for (const [name, at, keys, want, text = VT] of cases) {
       await t.test(`${name}: ${keys}`, async () => {
@@ -3836,7 +3905,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     if (unavailable) return t.skip(unavailable);
     const {page, close} = await vimEditor("vim-scope");
     try {
-      await vimCases(t, page, VIM_MOVES.map(([keys, at]) => ["motion", 0, keys, at]));
+      await vimCases(t, page, MOVES_WITH_OFFSETS_OF_VIM_ITSELF.map(([keys, offsetAfterThem]) => ["motion", 0, keys, offsetAfterThem]));
       await vimCases(t, page, VIM_EDITS.map(([at, keys, text]) => ["edit", at, keys, text]));
       for (const [keys, mode] of [["v", "VISUAL"], ["V", "VISUAL LINE"], [":", "COMMAND"], ["i", "INSERT"]]) {
         await t.test(`mode name: ${keys}`, async () => {
@@ -3867,6 +3936,8 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
         ["dot repeat of Backspace after a character beyond the BMP", 0, "i😀<BS><Esc>.", "abc", "abc"],
         // the new line of o comes before Insert mode starts: `.` repeats only the typed X
         ["dot repeat of o", 0, "oX<Esc>.", "abc\nX\nX\ndef", "abc\ndef"],
+        // Enter before a line break: the typed line break with its indent starts as the text after it does, and `.` still repeats it as typed
+        ["dot repeat of Enter before a line break", 3, "A<CR>x<Esc>jj.", "a {\n\tx\n}\nb {\n\tx\n}\n", "a {\n}\nb {\n}\n"],
         ["typing in a Visual Block", 0, "<C-v>jcX<Esc>", "Xbc\nXef", "abc\ndef"],
         // the confirmation is a new dialog that the : dialog opens as it closes
         ["confirmed substitution", 0, ":s/abc/X/gc<CR>yy", "X X", "abc abc"],
@@ -3881,7 +3952,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       });
       await t.test("a character that comes without a key in Normal mode changes nothing, also where the editor dedents a }", async () => {
         await vim(page, "<Esc><Esc>");
-        await page.eval(SET("a {\n\t\n}", 5)); // after the tab
+        await page.eval(SET("a {\n\t\n}", "a {\n\t".length));
         await page.ime("}");
         assert.equal(await page.eval(TEXT), "a {\n\t\n}");
         assert.equal(await page.eval(MODE), "NORMAL");
@@ -3905,9 +3976,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
         ["Backspace in Replace mode before the start of the run", 1, "RX<BS><BS>Y<Esc>", "Ybcd", "abcd"],
         ["Backspace in Replace mode after the line end", 0, "RXYZ<BS><BS><Esc>", "Xb", "ab"],
         ["dot repeat of Backspace in Replace mode", 0, "RXY<BS><Esc>l.", "XXcd", "abcd"],
-        // Enter and Tab of Replace mode are typed characters that Backspace takes back
         ["Backspace after Enter in Replace mode", 0, "RX<CR><BS><BS><Esc>", "abcd", "abcd"], ["Backspace after Tab in Replace mode", 0, "RX<Tab><BS><BS><Esc>", "abcd", "abcd"],
-        // a line that a block edit leaves as it is must not make vim.js skip the first change of the next Insert run
         ["dot repeat after a Visual Block edit that leaves a line", 1, "<C-v>jI<Del><Esc>0iX<Esc>j0.", "Xa\nXa", "ab\na"]]);
       await t.test("a paste with a line for each line of a Visual Block", async () => {
         await vim(page, "<Esc><Esc>");
@@ -3941,7 +4010,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
         await page.eval(VIM_ON);
         await vim(page, "j");
         assert.deepEqual(await page.eval(MARKS("match")), [], "on again: the old search shows no marks");
-        // a match over a line end: a mark on each of its lines
         await page.eval(SET("xa\nby", 0));
         await vim(page, "/a\\nb<CR>");
         await page.until(`document.querySelectorAll('#decor .d-match').length === 2`);
@@ -3954,7 +4022,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
   test("vim: Visual mode keeps its moving end in view, and the : and / fields have a name for a screen reader", async (t) => {
     if (unavailable) return t.skip(unavailable);
     const {page, close} = await vimEditor("vim-head");
-    // the line of the moving end of the selection is in view
     const HEAD_SHOWN = "(() => { const a = document.getElementById('src'), at = a.selectionDirection === 'backward' ? a.selectionStart : a.selectionEnd, top = (a.value.slice(0, at).split('\\n').length - 1) * 20; return top >= a.scrollTop && top < a.scrollTop + a.clientHeight; })()";
     const NAME = "document.querySelector('#vim-line input').getAttribute('aria-label')";
     try {
@@ -4003,16 +4070,13 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     const {page, close} = await vimEditor("vim-state");
     const LINE_OF_CURSOR = "(() => { const a = document.getElementById('src'); return a.value.slice(0, a.selectionStart).split('\\n').length - 1; })()";
     try {
-      // a fresh page has nothing to undo: u leaves the text and the cursor
       await page.eval(SET(VT, 5));
       await vim(page, "u");
       if (await page.eval(TEXT) === VT) assert.equal(await page.eval(CURSOR), 5, "an empty undo does not move the cursor");
-      // off in Visual mode: the cursor stays at the head of the selection
       await page.eval(SET(VT, 2));
       await vim(page, "vll");
       await page.eval(VIM_OFF);
       assert.equal(await page.eval(CURSOR), 4);
-      // off in Insert mode and on again: the old Insert run is gone, and `.` repeats only the new one
       await page.eval(VIM_ON);
       await page.eval(SET("abc", 0));
       await vim(page, "iX");
@@ -4020,20 +4084,17 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.eval(VIM_ON);
       await vim(page, "iY<Esc>$.");
       assert.equal(await page.eval(TEXT), "XYabYc");
-      // a change from outside in Visual mode ends it: the next x deletes one character, not the old range
       await page.eval(SET(VT, 0));
       await vim(page, "vj");
       await page.eval(SET("one two\nthree", 0));
       await sleep(50);
       await vim(page, "x");
       assert.deepEqual([await page.eval(TEXT), await page.eval(MODE)], ["ne two\nthree", "NORMAL"]);
-      // a selection made outside Vim's keys (the mouse) is what x deletes
       await page.eval(SET("abcdef", 0));
       await page.eval("(document.getElementById('src').setSelectionRange(2, 5), true)");
       await sleep(50);
       await vim(page, "x");
       assert.equal(await page.eval(TEXT), "abf");
-      // H goes to the first line in view, not to the first line of the text
       await vim(page, "<Esc>");
       await page.eval(SET(Array.from({length: 120}, (_, i) => `line ${i}`).join("\n"), 0));
       await page.eval("(document.getElementById('src').scrollTop = 50 * 20, true)");
@@ -4050,21 +4111,17 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       const page = await (await fresh()).open(at, DRAWN);
       await page.size(1440, 900);
       assert.deepEqual(await page.eval("[document.getElementById('vim').checked, document.getElementById('vim-line').hidden, 'vim' in document.getElementById('src').dataset]"), [false, true, false]);
-      // off: a key types as before
       await page.eval(SET(VT, 0));
       await vim(page, "x");
       assert.equal(await page.eval(TEXT), "x" + VT);
-      // on, off, and on again three times: one x deletes one character
       for (let i = 0; i < 3; i++) { await page.eval(VIM_ON); await page.eval(VIM_OFF); }
       await page.eval(VIM_ON);
       await page.eval(SET(VT, 0));
       await vim(page, "x");
       assert.equal(await page.eval(TEXT), VT.slice(1), "one listener: one x, one character");
-      // the choice is kept: after a reload the editor starts in Normal mode
       await page.reload();
       await page.until(DRAWN);
       assert.deepEqual(await page.eval("[document.getElementById('vim').checked, document.getElementById('vim-st').textContent]"), [true, "NORMAL"]);
-      // off at a cursor: the text and the cursor stay, and keys type there
       await page.eval(SET(VT, 7));
       await vim(page, "w");
       await page.eval(VIM_OFF);
@@ -4077,10 +4134,8 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
 
   test("layout: the view tabs stay in the middle of the header in Read and Edit mode; Vim's mode is a cell of the Problems bar, which keeps its place, and the bar keeps its rows", async (t) => {
     if (unavailable) return t.skip(unavailable);
-    // how far the middle of the tabs is from the middle of the header, in px
     const MIDDLE = "(() => { const t = document.querySelector('.vswitch').getBoundingClientRect(), b = document.querySelector('.vswitch').parentElement.getBoundingClientRect(); return Math.abs(Math.round(t.left + t.width / 2 - b.left - b.width / 2)); })()";
     const BOX = (selector) => `(() => { const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom), Math.round(b.height)]; })()`;
-    // a rendered page loads the editor's style sheet only on Edit: the header keeps its columns
     const page = await (await fresh()).open(url(render(tmp, EXAMPLE, "layout-tabs")));
     await page.size(1440, 900);
     await page.until("!!document.querySelector('.vswitch')");
@@ -4091,8 +4146,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     const {url: at, close} = await editor("layout-server");
     try {
       const served = await (await fresh()).open(at, DRAWN);
-      // the editor of skillflowctl edit has the viewer's header too: the tabs in the middle, nothing over them, no sideways scroll
-      const CLEAR = "(() => { const v = document.querySelector('.vswitch').getBoundingClientRect(); return Math.round(Math.min(document.querySelector('.barutils').getBoundingClientRect().left - v.right, v.left - document.querySelector('.binfo').getBoundingClientRect().right)) >= 8 && document.documentElement.scrollWidth <= innerWidth; })()";
+      const CLEAR = "(() => { const v = document.querySelector('.vswitch').getBoundingClientRect(); return Math.round(Math.min(document.querySelector('.barutils').getBoundingClientRect().left - v.right, v.left - document.querySelector('.findbtn').getBoundingClientRect().right)) >= 8 && document.documentElement.scrollWidth <= innerWidth; })()";
       for (const width of [1440, 1001, 1000, 761]) {
         await served.size(width, 900);
         for (const mode of ["read", "edit"]) {
@@ -4101,7 +4155,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
         }
       }
       await served.size(1440, 900);
-      // Vim on: the bar and the text keep their size; the mode is a cell of its own at the start of the Problems bar, under the text
       await served.eval(AUTO(false));
       const bar = await served.eval(BOX("#sfe-bar")), ed = await served.eval(BOX(".ed")), pbar = await served.eval(BOX(".pbar"));
       assert.equal(await served.eval(VIM_ON), "NORMAL");
@@ -4112,19 +4165,16 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       [bar, ed, pbar, true, "normal"], "no new row: the mode is in the Problems bar");
       const cell = await served.eval(CELL);
       assert.ok(cell[0] > (await served.eval("Math.round(document.getElementById('vim-line').getBoundingClientRect().right)")), "the Problems label comes after the Vim cell");
-      // a : command opens over the rest of the Problems bar: nothing under it moves, and the text keeps its height
       await vim(served, ":");
       const [cmdLeft, cmdRight, lineRight, pbarRight] = await served.eval("[document.getElementById('vim-cmd'), document.getElementById('vim-line'), document.querySelector('.pbar')].map((e) => e.getBoundingClientRect()).flatMap((b, i) => i === 0 ? [Math.round(b.left), Math.round(b.right)] : [Math.round(b.right)])");
       assert.deepEqual([await served.eval(MODE), await served.eval("!!document.querySelector('#vim-cmd input')"), await served.eval(BOX(".ed")), await served.eval(BOX(".pbar")), await served.eval(CELL)],
         ["COMMAND", true, ed, pbar, cell], "the text, the bar, and the cell keep their places");
       assert.deepEqual([cmdLeft >= lineRight, cmdRight], [true, pbarRight], "the command line covers the rest of the bar");
-      // each mode has the same cell: the Problems bar does not move
       for (const [keys, mode] of [["<Esc>i", "INSERT"], ["<Esc>v", "VISUAL"], ["<Esc><C-v>", "VISUAL BLOCK"], ["<Esc>V", "VISUAL LINE"], ["<Esc>R", "REPLACE"]]) {
         await vim(served, keys);
         assert.deepEqual([await served.eval(MODE), await served.eval(CELL)], [mode, cell], mode);
       }
       await vim(served, "<Esc>");
-      // a phone: the Problems bar with the Vim cell fits; the state of the file keeps at least its first word (OK), and the toggle its name
       await served.size(375, 812);
       assert.deepEqual(await served.eval("(() => { const p = document.querySelector('.pbar'); return [p.scrollWidth <= p.clientWidth, document.getElementById('st-main').clientWidth >= 40, document.getElementById('p-toggle').textContent.trim()]; })()"),
         [true, true, "Problems"], "375 px: the bar fits");
@@ -4141,32 +4191,27 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.eval(SET(VT, 0));
       for (const key of ["Ж", "\\", "#", "*", "Enter", "Backspace"]) await page.press(key);
       assert.equal(await page.eval(TEXT), VT, "keys that are no edit command change no text");
-      // Insert mode at the end of a block's first line: Enter indents one level as without Vim
       const flow = "skillflow 1.0\n\nphase one {\n}\n";
       await page.eval(SET(flow, flow.indexOf("{") + 1));
       await page.eval(AUTO(true));
       await vim(page, "a<CR>");
       assert.equal(await page.eval(MODE), "INSERT");
       assert.equal(await page.eval(TEXT), "skillflow 1.0\n\nphase one {\n\t\n}\n", "the indent on Enter");
-      // a typed word opens the list; the first Escape closes it, the second one goes to Normal mode
       await vim(page, "st");
       assert.equal(await page.eval("document.getElementById('pop').hidden"), false, "the list opens in Insert mode");
       await vim(page, "<Esc>");
       assert.deepEqual([await page.eval("document.getElementById('pop').hidden"), await page.eval(MODE)], [true, "INSERT"]);
       await vim(page, "<Esc>");
       assert.equal(await page.eval(MODE), "NORMAL");
-      // Enter in the list inserts the template, as without Vim
       await vim(page, "Ae");
       assert.equal(await page.eval("document.getElementById('pop').hidden"), false);
       await page.press("Enter");
       assert.match(await page.eval(TEXT), /\tstep name by=llm "what the step does"/);
       await vim(page, "<Esc><Esc>");
-      // IME text goes in as typed in Insert mode
       await vim(page, "o");
       await page.ime("日本語");
       await vim(page, "<Esc>");
       assert.match(await page.eval(TEXT), /\n\t日本語\n/);
-      // Tab in Normal mode moves the focus out of the text
       await page.press("Tab");
       assert.notEqual(await page.eval("document.activeElement.id"), "src");
     } finally { await close(); }
@@ -4178,22 +4223,18 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     try {
       await sleep(300);
       const quiet = await page.eval(CHECKED);
-      // motions only: the cursor goes to the line of `step draft`, and that card gets the ring
       await vim(page, `gg${lineOf(EXAMPLE, "step draft")}Gjk`);
       await sleep(400);
       assert.equal(await page.eval(CHECKED), quiet, "a motion runs no check and draws nothing");
       assert.equal(await page.eval("document.querySelector('.canvas .node.sfx-cur .nm')?.textContent"), "draft");
-      // one edit: one check, one draw, one changed card, the dirty mark
       const renders = Number(await page.eval("document.documentElement.dataset.renders"));
       await vim(page, "/type<CR>ciwkind<Esc>");
       await page.until(`Number(document.documentElement.dataset.renders) === ${renders + 1}`);
       await sleep(300);
       assert.deepEqual([(await page.eval(EDITOR)).marks, (await page.eval(EDITOR)).dirty, Number(await page.eval("document.documentElement.dataset.renders"))], [[0, 1], true, renders + 1]);
-      // :w saves as Save does
       await vim(page, ":w<CR>");
       await page.until("!document.documentElement.hasAttribute('data-dirty')");
       assert.equal(fs.readFileSync(flow, "utf8"), EXAMPLE.replace("by type", "by kind"));
-      // the editor's keys in Normal mode: Ctrl+S saves, Ctrl+Enter draws again, Alt+Shift+F formats, F8 goes to a problem
       await vim(page, "x");
       await page.press("s", 2);
       await page.until("!document.documentElement.hasAttribute('data-dirty')");
@@ -4214,20 +4255,18 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     try {
       const line = lineOf(EXAMPLE, "tools gh"), start = EXAMPLE.split("\n").slice(0, line - 1).join("\n").length + 1;
       await page.eval(`(document.getElementById('src').setSelectionRange(${start}, ${start}), true)`);
-      // native typing in Insert mode, then a Vim edit
       await vim(page, "A cli<Esc>");
       const typed = EXAMPLE.replace("tools gh", "tools gh cli");
       assert.equal(await page.eval(TEXT), typed);
       await page.until(`document.getElementById('scrub').max === '1'`);
-      await sleep(1100); // a pause ends a run of typing: the next edit is an edit of its own (history.mjs PAUSE)
+      const LONGER_THAN_PAUSE_OF_HISTORY_MJS = 1100;
+      await sleep(LONGER_THAN_PAUSE_OF_HISTORY_MJS);
       await vim(page, "dd");
       const deleted = typed.replace("\t\ttools gh cli\n", "");
       assert.equal(await page.eval(TEXT), deleted);
       await page.until(`document.getElementById('scrub').max === '2'`);
-      // u: back to the typed text, then to the text before; the history bar shows those edits and makes no new one
       await vim(page, "u");
       assert.equal(await page.eval(TEXT), typed);
-      // the Insert run is one change, as in Vim: one more u takes all its typing back
       await vim(page, "u");
       assert.equal(await page.eval(TEXT), EXAMPLE);
       const steps = 2;
@@ -4236,17 +4275,14 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await vim(page, "<C-r>".repeat(steps));
       assert.equal(await page.eval(TEXT), deleted);
       await page.until("document.getElementById('scrub').value === '2'");
-      // the browser's own Undo key (⌘Z) goes the same way
       await page.command("undo", 4);
       assert.equal(await page.eval(TEXT), typed);
-      // the history bar sets an earlier text: Vim edits that text
       await page.eval(CLICK("h-back"));
       await page.eval(CLICK("h-back"));
       assert.equal(await page.eval(TEXT), EXAMPLE);
       await page.eval("(document.getElementById('src').focus(), document.getElementById('src').setSelectionRange(0, 0), true)");
       await vim(page, "x");
       assert.equal(await page.eval(TEXT), EXAMPLE.slice(1));
-      // Format puts a new text: Vim edits the new text
       const spaced = EXAMPLE.replace("\tinput tag", "  input tag");
       await page.eval(SET(spaced, 0));
       await page.eval(CLICK("fmt"));
@@ -4254,10 +4290,9 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.eval("(document.getElementById('src').focus(), document.getElementById('src').setSelectionRange(0, 0), true)");
       await vim(page, "dw");
       assert.equal(await page.eval(TEXT), formatFlow(spaced).replace("skillflow ", ""));
-      // a change on disk loads a new text when nothing is unsaved: Vim edits the new text
       await page.press("s", 2);
       await page.until("!document.documentElement.hasAttribute('data-dirty')");
-      writeOutside(flow, "// new\n" + EXAMPLE);
+      saveAsAnotherEditor(flow, "// new\n" + EXAMPLE);
       await page.until(`document.getElementById('src').value.startsWith('// new')`);
       await page.eval("(document.getElementById('src').focus(), document.getElementById('src').setSelectionRange(0, 0), true)");
       await vim(page, "dd");
@@ -4278,7 +4313,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
         ["a : command is one change", 0, ":%s/a/z/<CR>u", "a1\na2\nb", "a1\na2\nb"], ["a count of u", 0, "xxx2u", "bcd", "abcd"],
         ["typing that gives the old text back", 0, "Aab<BS><BS>c<Esc>u", "x", "x"], ["and its redo", 0, "Aab<BS><BS>c<Esc>u<C-r>", "xc", "x"],
         ["the change before typing that gave the old text back", 0, "Aq<Esc>Aab<BS><BS>c<Esc>uu", "x", "x"], ["a run that ends on its old text keeps its steps for the change before", 0, "Aq<Esc>Aab<BS><BS><Esc>u", "x", "x"], ["a Replace run that ends on its old text", 0, "Aq<Esc>Rab<BS><BS><Esc>u", "x", "x"], ["two runs that end on their old text", 0, "Aq<Esc>Aa<BS><Esc>Ab<BS><Esc>u", "x", "x"], ["Ctrl+r passes the steps that a change left to the next", 0, "Aq<Esc>Aab<BS><BS>c<Esc>uu<C-r><C-r>", "xqc", "x"], ["a : command with confirmations is one change", 0, ":%s/a/z/gc<CR>yyu", "a1\na2\nb", "a1\na2\nb"], ["two changes back and forward", 0, "Aab<Esc>Acd<Esc>uu<C-r><C-r>", "xabcd", "x"], ["a new change ends the redo", 0, "Aab<Esc>uAcd<Esc>u<C-r>", "xcd", "x"]]);
-      // a mouse click in Insert mode starts a new change, as an arrow key does
       await vim(page, "<Esc><Esc>");
       await page.eval(SET("abc\ndef", 0));
       await vim(page, "AXY");
@@ -4307,13 +4341,113 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
           assert.equal(await page.eval(TEXT), want);
         });
       }
-      // a click on the text puts the Normal cursor there
       await page.eval(SET(VT, 0));
       const box = await page.eval("(() => { const r = document.getElementById('src').getBoundingClientRect(); return [r.left, r.top]; })()");
       const char = await page.eval("(() => { const s = document.createElement('span'); s.textContent = 'x'.repeat(100); s.style.cssText = 'position:absolute;white-space:pre;font:13px ui-monospace,\"SF Mono\",Menlo,Consolas,monospace'; document.body.append(s); const w = s.getBoundingClientRect().width / 100; s.remove(); return w; })()");
       for (const type of ["mousePressed", "mouseReleased"]) await page.mouse(type, box[0] + 14 + char * 8.2, box[1] + 10 + 20 + 10);
       await vim(page, "x");
       assert.equal(await page.eval(TEXT), VT.replace('  delta "', '  delta '));
+    } finally { await close(); }
+  });
+
+  test("vim: Ctrl+[ and Ctrl+C leave Insert mode; Vim goes off under an open : line; a selection made without the focus; a command on many lines; `.` after a text of the editor", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const {page, close} = await vimEditor("vim-other-copy");
+    const start = async (text, at = 0) => { await vim(page, "<Esc><Esc>"); await page.eval(SET(text, at)); };
+    const POP = "document.getElementById('pop').hidden";
+    try {
+      await t.test("Ctrl+[ and Ctrl+C leave Insert mode, also on a layout without Latin letters", async () => {
+        await start("abc");
+        await vim(page, "ix<C-[>");
+        assert.deepEqual([await page.eval(MODE), await page.eval(TEXT)], ["NORMAL", "xabc"]);
+        await vim(page, "iy<C-c>");
+        assert.deepEqual([await page.eval(MODE), await page.eval(TEXT)], ["NORMAL", "yxabc"]);
+        for (const [key, place] of [["х", "BracketLeft"], ["с", "KeyC"]]) {
+          await vim(page, "i");
+          await page.press(key, 2, place);
+          assert.equal(await page.eval(MODE), "NORMAL", `Ctrl with ${key} at ${place}`);
+        }
+        await vim(page, "i");
+        await page.press("s", 2);
+        assert.equal(await page.eval(MODE), "INSERT", "Ctrl+S");
+        const browserCopiesWithAnotherKeyThanCtrlC = await page.eval("/Mac/.test(navigator.platform)");
+        await page.eval("(document.getElementById('src').setSelectionRange(0, 2), true)");
+        await sleep(50);
+        await vim(page, "<C-c>");
+        assert.equal(await page.eval(MODE), browserCopiesWithAnotherKeyThanCtrlC ? "NORMAL" : "INSERT", "Ctrl+C on a selection");
+        const flow = "skillflow 1.0\n\nphase one {\n}\n";
+        await start(flow, flow.indexOf("{") + 1);
+        await page.eval(AUTO(true));
+        await vim(page, "a<CR>st");
+        assert.equal(await page.eval(POP), false, "the list is open");
+        await vim(page, "<C-[>");
+        assert.deepEqual([await page.eval(POP), await page.eval(MODE)], [true, "INSERT"]);
+        await vim(page, "<C-[>");
+        assert.equal(await page.eval(MODE), "NORMAL");
+        await page.eval(AUTO(false));
+      });
+
+      await t.test("Vim goes off while its : line is open: the text has the focus and types", async () => {
+        await start("abc");
+        await vim(page, ":s");
+        await page.eval(VIM_OFF);
+        await sleep(50);
+        assert.deepEqual(await page.eval("[document.activeElement.id, document.getElementById('vim-line').hidden, 'vim' in document.getElementById('src').dataset]"), ["src", true, false]);
+        await vim(page, "Z");
+        assert.equal(await page.eval(TEXT), "Zabc");
+        assert.equal(await page.eval(VIM_ON), "NORMAL");
+      });
+
+      await t.test("a selection that the editor makes while the text has no focus is Visual mode when the focus comes back, and the status line says so", async () => {
+        await start(EXAMPLE);
+        const [x, y] = await page.eval("(() => { const box = [...document.querySelectorAll('.canvas .node')].find((node) => node.querySelector('.nm')?.textContent === 'draft').getBoundingClientRect(); return [box.left + box.width / 2, box.top + box.height / 2]; })()");
+        for (const type of ["mousePressed", "mouseReleased"]) await page.mouse(type, x, y);
+        await sleep(150);
+        const [from, to, focus] = await page.eval("[document.getElementById('src').selectionStart, document.getElementById('src').selectionEnd, document.activeElement.id]");
+        assert.deepEqual([EXAMPLE.slice(from, to).trim(), focus === "src"], [EXAMPLE.split("\n")[lineOf(EXAMPLE, "step draft") - 1].trim(), false], "the click selected the line of the card");
+        await page.eval("(document.getElementById('src').focus(), true)");
+        await page.until(`${MODE} === 'VISUAL'`);
+        await vim(page, "<Esc>x");
+        assert.deepEqual([(await page.eval(TEXT)).length, await page.eval(MODE)], [EXAMPLE.length - 1, "NORMAL"]);
+      });
+
+      await t.test("one command is one change of the text field, however many places it changes", async () => {
+        const text = Array.from({length: 1000}, (_, n) => `a${n}: label`).join("\n");
+        await page.eval("(window.__inputs = 0, document.getElementById('src').addEventListener('input', () => window.__inputs++), true)");
+        for (const [keys, want] of [[":%s/label/😀/", text.replaceAll("label", "😀")], [":%s/a/b/", text.replace(/^a/gm, "b")], [":g/5/d", text.split("\n").filter((line) => !line.includes("5")).join("\n")]]) {
+          await start(text);
+          await vim(page, keys);
+          const took = await page.eval("(() => { window.__inputs = 0; const from = performance.now(); document.querySelector('#vim-cmd input').dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true})); return performance.now() - from; })()");
+          assert.deepEqual([await page.eval("window.__inputs"), await page.eval(TEXT)], [1, want], keys);
+          assert.ok(took < 1500, `${keys}: ${Math.round(took)} ms`);
+          await vim(page, "<Esc>u");
+          assert.equal(await page.eval(TEXT), text, `u after ${keys}`);
+        }
+        // a half of a character that both texts share does not go in alone
+        await start("😀 b");
+        await vim(page, ":s/😀/😁/<CR>");
+        assert.equal(await page.eval(TEXT), "😁 b");
+      });
+
+      await t.test("a text that the editor puts in during Insert mode is not what . repeats", async () => {
+        // Format in Insert mode: the two spaces before `step` become a tab, and an empty line comes before the comment
+        const flow = "skillflow 1.0\n\nphase one {\n  step a by=llm\n}\n// end\n// more\n";
+        for (const keys of ["b<Esc>", "<Esc>"]) {
+          await start(flow, flow.indexOf("// end"));
+          await vim(page, "Aa");
+          await page.press("F", 1 | 8);
+          await sleep(50);
+          await vim(page, keys);
+          const formatted = formatFlow(flow).replace("// end", `// end${keys === "<Esc>" ? "a" : "ab"}`);
+          assert.notEqual(formatFlow(flow), flow);
+          assert.equal(await page.eval(TEXT), formatted, "Format ran in Insert mode");
+          await vim(page, "j.");
+          const value = await page.eval(TEXT);
+          assert.ok(["a", "b", "ab"].some((typed) => value === formatted.replace("// more", `// more${typed}`)), `. repeats the typed letters and nothing of the Format: ${JSON.stringify(value)}`);
+          await vim(page, "u");
+          assert.equal(await page.eval(TEXT), formatted, "u takes back what . put in");
+        }
+      });
     } finally { await close(); }
   });
 

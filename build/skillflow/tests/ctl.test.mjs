@@ -9,11 +9,11 @@ import {SKILL, skillUrl} from "./skill-path.mjs";
 const {ask, flowNames, menuRows, resolveTarget, suggestCommand} = await import(skillUrl("scripts/ctl.mjs"));
 
 const CTL = path.join(SKILL, "skillflowctl");
-delete process.env.NODE_USE_SYSTEM_CA; // children print keychain errors to stderr in a sandbox
+const PRINTS_KEYCHAIN_ERRORS_TO_STDERR_IN_A_SANDBOX = "NODE_USE_SYSTEM_CA";
+delete process.env[PRINTS_KEYCHAIN_ERRORS_TO_STDERR_IN_A_SANDBOX];
 
 const FLOW = "skillflow 1.0\n\nstep a by=llm\n";
 
-/** A folder with the given files: {relative path: text}. With git, a repository that ignores `ignored/`. */
 function tree(files, git = false) {
   const dir = tmpDir("sf-ctl-");
   for (const [file, text] of Object.entries(files)) {
@@ -43,12 +43,11 @@ test("skillflowctl.cmd runs the same script with the same program name, with CRL
   assert.match(text, /\r\nset "SKILLFLOW_PROG=skillflowctl"\r\nnode "%~dp0scripts\/skillflow\.mjs" %\*\r\nexit \/b %ERRORLEVEL%\r\n$/);
 });
 
-test("a flow file is found by its folder name, its file name, or that name without a version", () => {
+test("a flow file is found by its folder name, its file name, that name without a version, or its folder; a .kdl file that is not a flow does not count", () => {
   assert.deepEqual(flowNames("/r/build/x/flow.kdl"), ["x", "flow"]);
   assert.deepEqual(flowNames("/r/build/y/x-2026.11.20.kdl"), ["y", "x-2026.11.20", "x"]);
   const dir = tree({"build/x/x-2026.11.20.kdl": FLOW, "skills/b/x/SKILL.md": "# x\n", "build/x/notes.kdl": "node 1\n"}, true);
   assert.deepEqual(resolveTarget("x", dir), {flow: "build/x/x-2026.11.20.kdl", skill: "skills/b/x"});
-  // a folder with one flow file: the .kdl file that is not a flow does not count
   assert.deepEqual(resolveTarget("build/x", dir), {flow: "build/x/x-2026.11.20.kdl", skill: "skills/b/x"});
 });
 
@@ -83,7 +82,7 @@ test("page formats, validates, and writes the page outside the skill folder", ()
   assert.ok(fs.existsSync(path.join(dir, "build/x/x.html")));
 });
 
-test("validate resolves a mirrored skill folder automatically without --skill or skill=", () => {
+test("validate resolves a mirrored skill folder automatically without --skill or skill=; a wrong skill= still fails, also after a comment and as a raw string", () => {
   const dir = tree({
     "skills/b/x/SKILL.md": "---\nname: x\nmetadata:\n  version: \"1.0\"\n---\n# x\n## Step 1\n",
     "build/b/x/flow.kdl": 'skillflow 1.0 skill-version="1.0"\n\nstep a ref="Step 1" by=llm\n',
@@ -92,7 +91,6 @@ test("validate resolves a mirrored skill folder automatically without --skill or
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.doesNotMatch(result.stdout, /warning/);
   assert.match(result.stdout, /refs 1\/1/);
-  // an explicit wrong skill= still fails even after a leading comment or with a raw string
   for (const header of ['// note\nskillflow 1.0 skill="../nope"\n', 'skillflow 1.0 skill=#"../nope"#\n']) {
     fs.writeFileSync(path.join(dir, "build/b/x/flow.kdl"), `${header}\nstep a by=llm\n`);
     const bad = spawnSync("node", [path.join(SKILL, "scripts", "skillflow.mjs"), "validate", "build/b/x/flow.kdl"], {cwd: dir, encoding: "utf8"});
@@ -102,8 +100,7 @@ test("validate resolves a mirrored skill folder automatically without --skill or
 });
 
 test("without arguments and without a terminal: the usage, no color, exit 2", () => {
-  // NO_COLOR goes: with FORCE_COLOR, Node warns on stderr that it ignores it
-  const {NO_COLOR, ...env} = process.env;
+  const {NO_COLOR: nodeWarnsOnStderrThatForceColorWins, ...env} = process.env;
   const result = spawnSync(CTL, [], {encoding: "utf8", env: {...env, FORCE_COLOR: "1"}});
   assert.equal(result.status, 2);
   assert.match(result.stderr, /^error: a command is needed: page, lint, /);

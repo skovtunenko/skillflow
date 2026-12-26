@@ -10,7 +10,6 @@
     if (!list || !list.length) return null;
     var box = el('div', 'chips'); list.forEach(function (x) { box.appendChild(make(x)); }); return box;
   }
-  // the labels a flow element links to in the skill text, with their defining places when the page was rendered with the skill
   function skillRefs(refs) {
     if (!refs || !refs.length) return null;
     var box = el('div');
@@ -48,7 +47,6 @@
     if (!line) return null;
     return add(el('div', 'srcref'), document.createTextNode('Source: '), button('lnk', 'line ' + line, function () { openSource(line); }, 'Open the source at line ' + line));
   }
-  // an outcome of the open decision: its row in the panel, its label, and the edge into its branch; paint() clears the marks
   function litOutcome(id, o, on) {
     var key = id + '=' + o;
     labelEls.forEach(function (l) { if (l.el.dataset.k === id && l.el.dataset.o === o && l.el.classList.contains('branch')) l.el.classList.toggle('lit', on); });
@@ -85,7 +83,7 @@
   }
   function nodePanel(n) {
     ptitle.textContent = title(n); ptitle.className = n.name ? 'idt' : '';
-    var KIND = { step: ['step', 'step'], decide: ['decision', 'decide'], gate: ['approval gate', 'gate'], end: ['end', 'end'], phase: ['phase', 'phase'], catch: ['catch', 'fail'] };
+    var KIND = { step: ['step', 'step'], decide: ['decision', 'decide'], gate: ['approval gate', 'gate'], end: ['end', 'end'], phase: ['phase', 'phase'], catch: ['catch', 'loop'] };
     var parts = [kindRow(KIND[n.kind][0], KIND[n.kind][1], n.by), scnRoute(n)];
     if ((n.kind === 'decide' || n.kind === 'gate') && n.question) parts.push(inline(el('p', 'pq'), plain(n.question)));
     parts.push(rich(n.prose || n.text));
@@ -104,7 +102,6 @@
     parts.push(grp('Tools', 'tool', chips(n.tools, toolChip)));
     parts.push(grp('Asks the user for', 'input', chips(n.inputs, dataChip)));
     parts.push(grp('Output', 'output', chips(n.outputs, dataChip)));
-    // back-links: the rules that name this card, and the data its prose names
     var rules = M.context.invariants.map(function (r, j) { return r.nodes[n.id] ? j : -1; }).filter(function (j) { return j >= 0; });
     parts.push(grp('Rules here', 'lock', rules.length ? add.apply(null, [el('div', 'items')].concat(rules.map(function (j) {
       return item('lock', plain(M.context.invariants[j].text), null, function () { go({ kind: 'rule', key: j }); }, 'rule:' + j, true);
@@ -113,7 +110,6 @@
     parts.push(grp('Script', 'script', n.file ? chips([n.file], function (f) { return el('span', 'chip static', f); }) : null));
     parts.push(grp('Calls skill', 'skill', n.skill ? chips([n.skill], function (k) { return el('span', 'chip static', k); }) : null));
     if ((n.whens && n.whens.length) || (n.implied && n.implied.length)) {
-      // one row per outcome: its first line is one button to the first card of the branch, the rest is a second line
       var ul = el('ul', 'ocs');
       (n.implied || []).forEach(function (o) {
         var p = rich(o.prose);
@@ -126,7 +122,6 @@
         var line = [el('span', 'chip static', w.outcome), endCard ? glyph('end', 'oc-stop') : el('span', 'oc-ar', '→'),
           add(el('span', 'oc-to'), endCard ? el('span', 'oc-ew', 'ends:') : null, endCard ? ' ' + endText : first ? title(first) : 'goes straight on', size ? ' ' : null, size ? el('span', 'oc-sz', '· ' + size) : null)];
         line[1].setAttribute('aria-hidden', 'true');
-        // an outcome with no card goes straight on: nothing to go to, so its line is text
         var row = first ? tipped(button('oc-go', line, function () { reveal(first.id); go({ kind: 'node', id: first.id }); },
           w.outcome + (endCard ? ': ends the flow, ' + endText + '. Go to ' + where : ': go to ' + where + (size ? ', ' + size : ''))), 'Go to ' + where) : add.apply(null, [el('div', 'oc-go static')].concat(line));
         var places = w.ref && M.anchors ? M.anchors[w.ref] : null;
@@ -135,7 +130,6 @@
           chips(w.outputs, dataChip), asks(w.unclear));
         var li = add(el('li', 'oc' + (endCard ? ' ends' : '')), row, more.childNodes.length ? more : null);
         li.dataset.o = w.outcome;
-        // the row and its label and edge in the graph mark each other
         li.addEventListener('mouseenter', function () { litOutcome(n.id, w.outcome, true); });
         li.addEventListener('mouseleave', function () { litOutcome(n.id, w.outcome, false); });
         row.addEventListener('focus', function () { litOutcome(n.id, w.outcome, true); });
@@ -173,7 +167,7 @@
     var rows = d.outputOf.map(function (id) { return [id, 'output']; }).concat(d.inputOf.map(function (id) { return [id, 'input']; }),
       (d.mentionOf || []).map(function (id) { return [id, 'mentions']; }));
     if (!rows.length) return el('p', 'desc', 'No card makes it, asks for it, or names it in its prose.');
-    rows.sort(function (a, b) { return a[0].slice(1) - b[0].slice(1) || ROLES.indexOf(a[1]) - ROLES.indexOf(b[1]); });
+    rows.sort(function (a, b) { return a[0].slice(1) - b[0].slice(1) || ROLES_STRONGEST_FIRST.indexOf(a[1]) - ROLES_STRONGEST_FIRST.indexOf(b[1]); });
     var ol = el('ol', 'trace');
     rows.forEach(function (r) {
       var q = r[1] === 'mentions' && d.mentionAt ? d.mentionAt[r[0]] : null;
@@ -193,7 +187,6 @@
     parts.push(srcRef(r.line));
     return parts;
   }
-  // the picked stop and the open comments per stop
   function paintRoute(top) {
     var cm = {};
     comments.forEach(function (c) {
@@ -213,7 +206,6 @@
     ptitle.textContent = st.name; ptitle.className = 'idt';
     parts.push(kindRow('stop ' + (i + 1) + ' of ' + n + (st.phase ? ' · phase' : ''), st.phase ? 'phase' : 'route'));
     if (st.phase && st.phase.prose) parts.push(rich(st.phase.prose));
-    // the stop in numbers: who works, how often you are asked, where it can stop
     var mix = el('div', 'smix big');
     Object.keys(EXEC).forEach(function (k) { if (st.mix[k]) { var bar = el('i', 'x-' + k); bar.style.flexGrow = st.mix[k]; mix.appendChild(bar); } });
     var line = add(el('div', 'sline'), el('span', null, plural(st.cards.length, 'card')));
@@ -248,15 +240,12 @@
     pfoot.hidden = false;
     return parts;
   }
-  // a few card names for a one-line summary: the first two, then "+N"
   function cardNames(ids) { return ids.slice(0, 2).map(function (id) { return title(byId[id]); }).join(', ') + (ids.length > 2 ? ' +' + (ids.length - 2) : ''); }
-  // where a data item acts, in one line: the cards that make it, ask for it, and name it in prose
   function whereText(name) {
     var d = M.data[name]; if (!d) return '';
     return [d.outputOf.length ? 'made by ' + cardNames(d.outputOf) : '', d.inputOf.length ? 'asked at ' + cardNames(d.inputOf) : '', (d.mentionOf || []).length ? 'named in ' + cardNames(d.mentionOf) : ''].filter(Boolean).join(' · ') || 'no card names it';
   }
   function whereLine(name) { return M.data[name] ? el('span', 'w', whereText(name)) : null; }
-  // Trace: one search over the data, the tools and the rules; a row highlights its cards, Enter opens the first row
   function tracePanel() {
     ptitle.textContent = 'Trace';
     var all = Object.keys(M.data).map(function (name) { return { sec: 'Data', g: 'data', t: name, d: whereText(name), hl: 'data:' + name, v: { kind: 'data', key: name } }; })
@@ -321,7 +310,7 @@
       var ids = Object.keys(r.nodes);
       var row = item('lock', plain(r.text), ids.length ? cardNames(ids) : null, function () { go({ kind: 'rule', key: i }); }, 'rule:' + i, true);
       row.replaceChild(el('span', 'rn', String(i + 1)), row.firstChild);  // the number the chip and the rule panel use
-      if (EXEC[r.by]) row.querySelector('.t').appendChild(execChip(r.by));  // who keeps the rule
+      if (EXEC[r.by]) row.querySelector('.t').appendChild(execChip(r.by));
       return row;
     }, true);
     var names = Object.keys(M.data);
@@ -351,7 +340,6 @@
     var n = openComments().length, done = comments.length - n;
     return plural(n, 'open comment') + (done ? ' · ' + done + ' resolved' : '');
   }
-  // every comment in one list, in flow order, with a status and a tag filter; Copy for agent copies every open comment
   function reviewPanel() {
     ptitle.textContent = 'Review';
     var open = openComments().length, done = comments.length - open;
@@ -376,7 +364,6 @@
     var list = shown.filter(function (c) { return !f || c.intents.indexOf(f) >= 0; }).map(function (c) { return { c: c, r: R(c) }; });
     function at(x) { return x.r.status === 'lost' ? Infinity : x.r.line || 0; }
     list.sort(function (a, b) { return at(a) - at(b); });
-    // one group per place: its card or rule heads the group once, line comments name their lines in the row
     var box = el('div', 'rvlist'), groups = {}, order = [];
     list.forEach(function (x) {
       var key = x.r.status === 'lost' ? 'lost:' + x.c.id : x.r.anchor || 'lines:' + x.c.id;
@@ -386,7 +373,7 @@
     order.forEach(function (key) {
       var xs = groups[key], first = xs[0], t = first.r.anchor ? anchors[first.r.anchor] : null, lost = first.r.status === 'lost';
       var label = t ? targetLabel(t) : commentPlace(first.c), kind = t ? t.kind : first.c.kind;
-      var g = { step: 'step', decide: 'decide', gate: 'gate', end: 'end', phase: 'phase', 'catch': 'fail', invariant: 'lock' }[kind] || 'source';
+      var g = { step: 'step', decide: 'decide', gate: 'gate', end: 'end', phase: 'phase', 'catch': 'loop', invariant: 'lock' }[kind] || 'source';
       var head = lost ? add(el('div', 'rvplace lost'), glyph(g), el('span', 'nm', label), el('span', 'go', 'not in this page'))
         : button('rvplace', [glyph(g), el('span', 'nm', label), el('span', 'go', '→')], function () { if (t) { showView('graph'); openTarget(t); } else showComment(first.c); }, 'Go to ' + label);
       var rows = el('div', 'cmts');
@@ -397,7 +384,6 @@
       box.appendChild(add(el('section', 'rvg'), head, rows));
     });
     if (!list.length) box.appendChild(el('p', 'desc', comments.length ? (st === 'open' ? 'Every comment is resolved.' : 'No comments here.') : 'No comments yet. Open a card and write in its comment field.'));
-    // the panel's foot holds the one action that matters here: copy everything for the agent
     if (comments.length) {
       pfoot.replaceChildren(add(el('div', 'rvfoot'),
         open ? button('btn primary wide', [glyph('comment'), 'Copy ' + plural(open, 'open comment') + ' for agent'], copyReview, 'Copy every open comment as one instruction for an agent; resolved comments stay out')

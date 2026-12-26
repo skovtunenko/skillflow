@@ -9,14 +9,11 @@
     var wr = n.whens.map(function (w) { return { o: w.outcome, ends: !!w.ends, w: w }; });
     return n.kind === 'gate' ? imp.concat(wr) : wr.concat(imp);
   }
-  // the default is the first outcome that goes on: a reader starts from the run that reaches the end of the flow
   function chosen(id, opts, scn) {
     var c = (scn || state.scn)[id];
     if (opts.some(function (o) { return o.o === c; })) return c;
     return (opts.filter(function (o) { return !o.ends && !o.revise; })[0] || opts[0]).o;
   }
-  // scn: the picks to walk, state.scn when left out (a preview walks other picks)
-  // rows: {t: 'phase' | 'card' | 'fail' | 'repeat' | 'end', n, num, fork: {id, opts, pick}}; taken and passed drive the graph edges
   function scenarioRun(scn) {
     var r = { rows: [], taken: {}, passed: {}, forks: {}, vis: {}, phases: {}, cards: 0, asks: 0, repeats: 0, by: {}, stop: null }, num = 0;
     function card(n, t) {
@@ -54,7 +51,6 @@
         } else if (n.kind === 'decide' || n.kind === 'gate') {
           var head = card(n), pick = branch(head, n.id, n), key = n.id + '=' + pick.o;
           if (pick.revise) {
-            // revise: the work before the gate is redone and the gate asks again; the second answer is approved
             r.rows.push({ t: 'repeat', n: n }); r.repeats++; r.asks++;
             pick = outcomesOf(n).filter(function (x) { return x.o === 'approved'; })[0] || { o: 'approved' };
             key = n.id + '=approved'; r.taken[key] = true;
@@ -67,7 +63,6 @@
     }
     if (!walk(M.flow, false)) { r.rows.push({ t: 'end', n: null, kind: 'done', text: 'done' }); }
     r.endText = r.stop ? (r.stop.kind === 'stop' ? 'stops: ' : 'ends: ') + r.stop.text : 'reaches the end';
-    // graph: each visible card on the run and the run numbers it stands for (a folded card stands for several)
     r.vis.__start = [];
     if (!r.stop) r.vis.__end = [];
     r.rows.forEach(function (x) {
@@ -76,13 +71,11 @@
     });
     return r;
   }
-  // ---------- scenario address: #scenario=name=outcome,… keeps the picks of one run, so a reader can send it ----------
-  // fork key -> its card: a decide or gate is keyed by its own id, a step with catch by the catch's id
   function scnCards() {
     var out = {};
     Object.keys(byId).forEach(function (id) {
       var n = byId[id];
-      if (id.charAt(0) !== 'n' || !n.name) return;  // x-ids belong to the Help example, whose card names would shadow the flow's
+      if (!inMainFlow(id) || !n.name) return;
       if (n.kind === 'decide' || n.kind === 'gate') out[n.id] = n;
       else if (n.kind === 'step' && n.catch) out[n.catch.id] = n;
     });
@@ -93,9 +86,8 @@
     var pairs = Object.keys(state.scn).filter(function (k) { return cards[k]; }).map(function (k) { return encodeURIComponent(cards[k].name) + '=' + encodeURIComponent(state.scn[k]); });
     return '#scenario' + (pairs.length ? '=' + pairs.join(',') : '');
   }
-  // a #kdl= address holds the flow on screen (editor/flow-link.mjs): Scenario and Help do not write over it, so a reload or a copied address opens that flow
   function flowAddress() { return location.hash.indexOf('#kdl=') === 0; }
-  var scnAddressRead = false; // the first paints run before the address is read and must not clear it
+  var scnAddressRead = false;
   function writeScnAddress() {
     if (!scnAddressRead || flowAddress()) return;
     var want = scenarioOn() ? scnAddress() : '';
@@ -103,7 +95,6 @@
     // replaceState: picking outcomes does not fill the browser history; a page opened where history is blocked keeps working
     try { history.replaceState(null, '', want || location.pathname + location.search); } catch (e) { /* no address in this host */ }
   }
-  // true when the page was opened with #scenario; picks with an unknown name or outcome are skipped
   function readScnAddress() {
     var m = /^#scenario(?:=(.*))?$/.exec(location.hash);
     if (!m) return false;

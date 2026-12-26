@@ -1,4 +1,4 @@
-skillflow 1.0 skill-version="2026.1216.5" skillflow-version="2026.1216.5"
+skillflow 1.0 skill-version="2026.1226.2" skillflow-version="2026.1225.6"
 
 context {
 	input request "what the user asks for, possibly naming a mode, or a review that a flow page exported"
@@ -16,6 +16,7 @@ context {
 	invariant by=llm "flow prose follows ASD-STE100 with given-new flow unless the user names another style; before reverse, author, sync, or review writes prose, the chat says so"
 	invariant by=llm "open questions go to the user in one numbered message, each with its file:line quote, options, and a small visual; no answer means no change"
 	invariant by=llm "when nobody can answer, open questions go into the report and the run stops"
+	invariant by=llm "a finished flow has no ❓; while one is open, the report calls the flow unfinished and lists it, and no answer is invented"
 	invariant by=llm "when scripts/skillflow.mjs exits 2 for a wrong command line, the agent corrects the command and runs it again; for a file that cannot be read or written, it reports the path, then the run ends"
 	invariant by=llm "when validate or render of scripts/skillflow.mjs reports errors in the agent's own edits, the agent fixes the reported lines and runs the command again"
 }
@@ -54,7 +55,12 @@ decide mode ref="Choose the mode" "Which mode does the request need?" by=llm """
 		}
 
 		step validate by=code file="scripts/skillflow.mjs" "Run fmt, then validate."
-		step report-reverse by=llm "Report the path, the inventory, the validator summary, every ❓, unread files, and improvements for the skill, its defects included. Open ❓ lines do not make the run partial."
+
+		step settle-open by=llm "Find the answer to each ❓ in the skill's files, then ask the user about the rest. Write the answers into the flow, then run fmt and validate again." {
+			input answers "what the skill does at each place that its files leave open"
+		}
+
+		step report-reverse by=llm "Report the path, the inventory, the validator summary, every open ❓, unread files, and improvements for the skill, its defects included."
 	}
 
 	when author ref="Author" {
@@ -67,7 +73,7 @@ decide mode ref="Choose the mode" "Which mode does the request need?" by=llm """
 			}
 		}
 
-		step final-validation by=code file="scripts/skillflow.mjs" "Run validate without --draft. Return errors to the draft before asking for acceptance."
+		step final-validation by=code file="scripts/skillflow.mjs" "Run validate without --draft. Return errors and open ❓ to the draft before asking for acceptance."
 
 		gate accepted "Does the user accept the flow?" "Asked after the validated change is shown as a semantic diff." {
 			when rejected {

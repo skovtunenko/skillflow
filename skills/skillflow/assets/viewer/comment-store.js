@@ -6,7 +6,7 @@
   var anchors = Object.create(null), seenAnchor = Object.create(null);
   Object.keys(byId).forEach(function (id) {
     var n = byId[id];
-    if (id.charAt(0) !== 'n' || n.kind === 'when') return;  // x-ids belong to the Help example; a branch is not a card of its own
+    if (!inMainFlow(id) || n.kind === 'when') return;
     var t = { kind: n.kind, name: n.kind === 'catch' ? byId[n.step].name : n.kind === 'end' ? '' : n.name,
       text: n.kind === 'end' ? n.text || '' : '', line: n.line, id: id };
     var k = t.kind + ':' + (t.name || plain(t.text));
@@ -25,7 +25,7 @@
   var starts = [];
   (M.context.inputs.concat(M.context.outputs)).forEach(function (x) { if (x.line) starts.push([x.line, null]); });
   Object.keys(anchors).forEach(function (k) { if (anchors[k].line) starts.push([anchors[k].line, k]); });
-  Object.keys(byId).forEach(function (id) { var w = byId[id]; if (w.kind === 'when' && w.line && id.charAt(0) === 'n') starts.push([w.line, w._decide._anchor]); });
+  Object.keys(byId).forEach(function (id) { var w = byId[id]; if (w.kind === 'when' && w.line && inMainFlow(id)) starts.push([w.line, w._decide._anchor]); });
   starts.sort(function (a, b) { return a[0] - b[0]; });
 
   // A comment is {id, on: 'node' | 'lines', intents, words, created, at, resolved?}: UTC ISO times of its creation, its last
@@ -50,13 +50,10 @@
   function pageKey() { return copyId ? 'file:' + copyId : freshKey; }
   function slot() { return STORE + '#' + pageKey(); }
   function readSlot(key) { try { var s = window.localStorage.getItem(key); return s ? readEnvelope(JSON.parse(s)) : null; } catch (e) { return null; } }
-  // A slot continues one version of the file. When this copy's slot continues another version (the file came back
-  // changed, from a colleague or from another save), the page forks to a slot named by this file's version, and the
-  // old slot counts as another copy: its comments are offered, never overwritten or shown on their own.
   var fileVersion = carry ? carry.fileVersion : inFile ? inFile.ver : null;
   var mainSlot = readSlot(slot());
   if (inFile && mainSlot && mainSlot.from !== fileVersion) copyId = copyId + '-v' + fileVersion;
-  var others = [];  // [key, envelope] of the other copies' slots on this flow
+  var others = [];
   // storage may throw (file:// policy, private mode); the page then keeps comments in memory until they are saved
   function otherSlots() {
     var keys = [], list = [];
@@ -68,8 +65,6 @@
   }
   others = otherSlots();
   var inStore = stored ? readSlot(slot()) : null;
-  // The page shows what its file holds, so a page sent to someone opens the same on every computer; its own slot
-  // continues it, for example after a reload
   var own = !!inStore && (inFile ? inStore.from === fileVersion : true);
   var env = own ? inStore : inFile || readEnvelope([]);
   var comments = env.comments, rev = env.rev, updatedAt = env.updatedAt, savedRev, savedAt;
@@ -79,11 +74,9 @@
     savedAt = inFile ? inFile.savedAt : 0;
     savedRev = inFile && inFile.updatedAt === inStore.updatedAt ? rev : (inFile || comments.length ? -1 : rev);
   } else { savedRev = rev; savedAt = 0; }
-  // the other copies' comments that this page does not have: offered to the reader, never shown silently
   var extra = [], offered = Object.create(null);
   comments.forEach(function (c) { offered[c.id] = true; });
   others.forEach(function (o) { o[1].comments.forEach(function (c) { if (!offered[c.id]) { offered[c.id] = true; extra.push(c); } }); });
-  // the viewer before this one, in this page, hands over its comments as they are in memory, with the state of its saved file
   if (carry) { comments = carry.comments; rev = carry.rev; updatedAt = carry.updatedAt; savedRev = carry.savedRev; savedAt = carry.savedAt; extra = carry.extra; }
   function envelope(r, t, id) { return { v: 2, rev: rev, savedRev: r, savedAt: t, updatedAt: updatedAt, from: fileVersion, copy: id || copyId, base: pageKey(), comments: comments }; }
   function persist() {
@@ -102,12 +95,12 @@
     comments.forEach(function (c) { mine[c.id] = c; });
     theirs.comments.forEach(function (c) {
       there[c.id] = true;
-      if (!mine[c.id]) { if (!(c.id in known)) { comments.push(c); changed = true; } }  // added there
+      if (!mine[c.id]) { if (!(c.id in known)) { comments.push(c); changed = true; } }
       else if ((c.at || '') > (mine[c.id].at || '')) { mine[c.id].words = c.words; mine[c.id].intents = c.intents; mine[c.id].at = c.at; mine[c.id].created = c.created;
         if (c.resolved) mine[c.id].resolved = c.resolved; else delete mine[c.id].resolved;
-        changed = true; }  // edited there later
+        changed = true; }
     });
-    for (var i = comments.length - 1; i >= 0; i--) if (comments[i].id in known && !there[comments[i].id]) { comments.splice(i, 1); changed = true; }  // deleted there
+    for (var i = comments.length - 1; i >= 0; i--) if (comments[i].id in known && !there[comments[i].id]) { comments.splice(i, 1); changed = true; }
     // the merge is a change of this page: its file is behind, and this copy is at least as new as the other tab's
     if (changed) { rev++; updatedAt = Math.max(updatedAt, theirs.updatedAt); }
     return changed;
@@ -115,7 +108,6 @@
   function afterAdopt() { setTimeout(function () { refreshSafely(); renderSaveStatus(); scheduleAutosave(); }, 0); }
   // the update time only grows: a file from a computer whose clock runs ahead must not make this page's own changes look older
   function saveComments() { rev++; updatedAt = Math.max(Date.now(), updatedAt + 1); persist(); renderSaveStatus(); scheduleAutosave(); }
-  // another tab on this page wrote to this browser's copy: take its changes now, so neither tab overwrites the other
   listen(window, 'storage', function (e) {
     if (e.key !== slot()) return;
     var theirs = null;
@@ -132,7 +124,6 @@
   function quoteAt(from, n) { return SRC.slice(from - 1, from - 1 + n).join('\n'); }
   var placed = Object.create(null);
   function R(c) { return placed[c.id] || (placed[c.id] = resolve(c)); }
-  // a node comment whose name or text is gone falls back to the node of the same kind at its old line: a rename is moved, not lost
   function sameKindAt(c) {
     for (var k in anchors) if (anchors[k].kind === c.kind && c.line && anchors[k].line === c.line) return k;
     return null;

@@ -5,10 +5,8 @@
 export const toEditor = (text) => text.replace(/\r\n?/g, "\n");
 export const toDisk = (text, ending) => (ending === "\n" ? text : text.replaceAll("\n", ending));
 
-/** The sync after the page loaded or saved `disk`. */
 export const opened = (disk) => ({base: disk, ending: disk.includes("\r\n") ? "\r\n" : "\n"});
 
-/** True when the editor text differs from the file. */
 export const isDirty = (sync, text) => toDisk(text, sync.ending) !== sync.base;
 
 /**
@@ -19,7 +17,6 @@ export const isDirty = (sync, text) => toDisk(text, sync.ending) !== sync.base;
 export function outside(sync, text, disk) {
   if (disk === null) return {sync: {...sync, base: null}, action: sync.base === null ? "none" : "removed"};
   if (disk === sync.base) return {sync, action: "none"};
-  // the file now holds what the editor holds: this page's own save, or the same edit made twice
   if (toDisk(text, sync.ending) === disk) return {sync: opened(disk), action: "none"};
   return isDirty(sync, text) ? {sync, action: "conflict"} : {sync: opened(disk), action: "load"};
 }
@@ -34,21 +31,19 @@ export function differingLines(before, after) {
   while (start < most && before[start] === after[start]) start++;
   start = before.lastIndexOf("\n", start - 1) + 1;
   while (end < most - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
-  // the kept end starts a line
-  if (end && before[before.length - end - 1] !== "\n") { const cut = before.slice(before.length - end).indexOf("\n"); end = cut < 0 ? 0 : end - cut - 1; }
+  const endCutsALine = end && before[before.length - end - 1] !== "\n";
+  if (endCutsALine) { const cut = before.slice(before.length - end).indexOf("\n"); end = cut < 0 ? 0 : end - cut - 1; }
   return {start, end};
 }
 
-/** [lines only in `left`, lines only in `right`] as sets of 1-based line numbers, by the longest common run of lines. */
 export function changedLines(left, right) {
   const a = left.split("\n"), b = right.split("\n");
-  // common[i][j]: the most lines that a from i and b from j share, in order
-  const common = Array.from({length: a.length + 1}, () => new Uint32Array(b.length + 1));
-  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) common[i][j] = a[i] === b[j] ? common[i + 1][j + 1] + 1 : Math.max(common[i + 1][j], common[i][j + 1]);
+  const sharedLinesFrom = Array.from({length: a.length + 1}, () => new Uint32Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) sharedLinesFrom[i][j] = a[i] === b[j] ? sharedLinesFrom[i + 1][j + 1] + 1 : Math.max(sharedLinesFrom[i + 1][j], sharedLinesFrom[i][j + 1]);
   const only = [new Set(), new Set()];
   for (let i = 0, j = 0; i < a.length || j < b.length;) {
     if (i < a.length && j < b.length && a[i] === b[j]) { i++; j++; }
-    else if (j === b.length || (i < a.length && common[i + 1][j] >= common[i][j + 1])) only[0].add(++i);
+    else if (j === b.length || (i < a.length && sharedLinesFrom[i + 1][j] >= sharedLinesFrom[i][j + 1])) only[0].add(++i);
     else only[1].add(++j);
   }
   return only;

@@ -1,8 +1,9 @@
 name: release
 
 # The squash commit of a release pull request gets the tag and the GitHub Release of its version.
-# Its title is "Release v<YYYY.MDD.N>" or "Fieldcraft v<YYYY.MDD.N> — <what changed>" (or SkillFlow).
-# The release takes its title and notes from the pull request. Other commits do nothing.
+# Its title is "Release v<YYYY.MDD.N>" or "Fieldcraft v<YYYY.MDD.N> — <what changed>" (or SkillFlow, or D2 Workbench).
+# The release takes its title and notes from the pull request. Another commit gets no release, so it fails when it
+# changes a file that users install.
 on:
   push:
     branches: [main]
@@ -21,8 +22,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MESSAGE: ${{ github.event.head_commit.message }}
         run: |
-          version=$(printf '%s\n' "$MESSAGE" | head -n1 | sed -nE 's/^(Release|Fieldcraft|SkillFlow) (v[0-9]{4}\.[1-9][0-9]{2,3}\.[1-9][0-9]*)( — .+)?( \(#[0-9]+\))?$/\2/p')
-          if [ -z "$version" ]; then echo "Not a release commit."; exit 0; fi
+          version=$(printf '%s\n' "$MESSAGE" | head -n1 | sed -nE 's/^(Release|Fieldcraft|SkillFlow|D2 Workbench) (v[0-9]{4}\.[1-9][0-9]{2,3}\.[1-9][0-9]*)( — .+)?( \(#[0-9]+\))?$/\2/p')
+          if [ -z "$version" ]; then
+            files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.files[].filename')
+            if grep -qE '^(skills|\.claude-plugin|\.codex-plugin)/' <<<"$files"; then
+              echo "::error::The commit changes installed files, but its title names no version: no tag and no release."
+              exit 1
+            fi
+            echo "Not a release commit."; exit 0
+          fi
           if gh release view "$version" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "$version already exists."; exit 0; fi
           # Read the pull request, not the commit: a merge can replace the commit title and body.
           pull=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0] // {}')

@@ -17,7 +17,6 @@ export function memoryFs(initial) {
     statSync: stat,
     lstatSync: stat,
     realpathSync(given) { stat(given); return normalize(given); },
-    /** The text with an encoding, else the bytes, as Node does. */
     readFileSync(given, encoding) {
       const path = normalize(given);
       if (!files.has(path)) throw fail(isDir(path) ? "EISDIR" : "ENOENT", path);

@@ -13,8 +13,7 @@ const FIXTURES = path.join(import.meta.dirname, "fixtures");
 const CLI = path.join(SKILL, "scripts/skillflow.mjs");
 const TARGET = "skills/expense-report", FLOW = `${TARGET}/expense-report.kdl`;
 
-/** One seeded difference: [file below the workspace, text to find exactly once, its replacement]. */
-const DRIFT = {
+const SEEDED_DIFFERENCES = {
   missing: [`${TARGET}/SKILL.md`, "\nThen tell the user the path of the report and the grand total in one line.\n", ""],
   extra: [`${TARGET}/SKILL.md`, "It writes `report.md` in the receipts folder.\n",
     "It writes `report.md` in the receipts folder.\n\nThen email `report.md` to the address in `FINANCE_EMAIL` with the `mail` CLI.\n"],
@@ -29,7 +28,6 @@ const DRIFT = {
   "broken-flow": [FLOW, "step summarize by=llm ", "step summarize "],
 };
 
-/** Per case: whether the workspace has the skill and its flow file, and the seeded differences. */
 const CASES = {
   "check-clean": {flow: true},
   "check-drift": {flow: true, drift: ["missing", "extra", "order", "executor", "guard", "label"]},
@@ -47,8 +45,7 @@ const CASES = {
   "trigger-no-flow": {},
 };
 
-/** Every file below `dir` with its SHA-256, as {path: hash}. */
-function manifest(dir) {
+function sha256ByPath(dir) {
   const files = {};
   for (const entry of fs.readdirSync(dir, {recursive: true, withFileTypes: true})) {
     if (!entry.isFile()) continue;
@@ -69,16 +66,16 @@ function setup(name, runDir) {
   }
   if (spec.flow) fs.copyFileSync(path.join(FIXTURES, "expense-report.kdl.fixture"), path.join(ws, FLOW));
   for (const key of spec.drift ?? []) {
-    const [file, from, to] = DRIFT[key], text = fs.readFileSync(path.join(ws, file), "utf8");
+    const [file, from, to] = SEEDED_DIFFERENCES[key], text = fs.readFileSync(path.join(ws, file), "utf8");
     if (text.split(from).length !== 2) throw new Error(`drift ${key}: its text must be in ${file} exactly once`);
     fs.writeFileSync(path.join(ws, file), text.replace(from, () => to));
   }
-  fs.writeFileSync(path.join(runDir, "before.json"), JSON.stringify(manifest(ws), null, 2));
+  fs.writeFileSync(path.join(runDir, "before.json"), JSON.stringify(sha256ByPath(ws), null, 2));
   return ws;
 }
 
 function grade(name, runDir) {
-  const ws = path.join(runDir, "ws"), before = JSON.parse(fs.readFileSync(path.join(runDir, "before.json"), "utf8")), after = manifest(ws);
+  const ws = path.join(runDir, "ws"), before = JSON.parse(fs.readFileSync(path.join(runDir, "before.json"), "utf8")), after = sha256ByPath(ws);
   const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((file) => before[file] !== after[file]).sort();
   const inSkill = (file) => file.startsWith(`${TARGET}/`);
   const validate = (flow, ...flags) => spawnSync("node", [CLI, "validate", path.join(ws, flow), ...flags], {encoding: "utf8"});
