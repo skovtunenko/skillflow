@@ -14,7 +14,7 @@ import {load, LARGEST_SCANNED_FILE_BYTES, reason} from "./validate.mjs";
 const TEXTS_IN_A_SAVE = 2, BYTES_OF_AN_ESCAPED_CHAR_IN_JSON = 2;
 const BODY_LIMIT = TEXTS_IN_A_SAVE * BYTES_OF_AN_ESCAPED_CHAR_IN_JSON * LARGEST_SCANNED_FILE_BYTES;
 
-const MS_UNTIL_AN_EDITOR_ENDS_ITS_WRITE = 60, MS_UNTIL_NEW_WATCHERS_REPORT_CHANGES = 1000;
+const MS_UNTIL_AN_EDITOR_ENDS_ITS_WRITE = 60, MS_BETWEEN_LOOKS_FOR_CHANGES_THAT_WATCHERS_MISS = 1000;
 
 async function bodyOf(request) {
   const chunks = [];
@@ -49,8 +49,8 @@ export function startEditor(flow, skill) {
   const watchers = folders.map(([folder, recursive]) => watch(folder, {recursive}, () => {
     clearTimeout(sent.timer);
     sent.timer = setTimeout(rereadFlowAndSkillFolder, MS_UNTIL_AN_EDITOR_ENDS_ITS_WRITE);
-  }).on("error", () => { sent.poll ??= setInterval(rereadFlowAndSkillFolder, 1000); }));
-  sent.timer = setTimeout(rereadFlowAndSkillFolder, MS_UNTIL_NEW_WATCHERS_REPORT_CHANGES);
+  }).on("error", () => {}));
+  sent.poll = setInterval(rereadFlowAndSkillFolder, MS_BETWEEN_LOOKS_FOR_CHANGES_THAT_WATCHERS_MISS);
 
   async function handle(request, response) {
     const path = new URL(request.url, "http://127.0.0.1").pathname;

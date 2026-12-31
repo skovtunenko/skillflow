@@ -10,7 +10,7 @@ const CLI = path.join(SKILL, "scripts/skillflow.mjs");
 const PRINTS_KEYCHAIN_ERRORS_TO_STDERR_IN_A_SANDBOX = "NODE_USE_SYSTEM_CA";
 delete process.env[PRINTS_KEYCHAIN_ERRORS_TO_STDERR_IN_A_SANDBOX];
 
-const run = (...args) => spawnSync("node", [CLI, ...args], {encoding: "utf8"});
+const run = (...args) => spawnSync(process.execPath, [CLI, ...args], {encoding: "utf8"});
 const tmp = () => tmpDir("sf-edge-");
 const flow = (dir, body) => { const file = path.join(dir, "flow.kdl"); fs.writeFileSync(file, `skillflow 1.0\n${body}`); return file; };
 

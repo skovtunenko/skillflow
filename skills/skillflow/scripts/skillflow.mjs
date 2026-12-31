@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SkillFlow helper. Needs Node.js 22 or later; uses only its built-in modules.
+// SkillFlow helper. Needs Bun, or Node.js 22 or later; uses only its built-in modules.
 import {realpathSync, writeFileSync} from "node:fs";
 import {basename, dirname, join, relative, resolve, sep} from "node:path";
 import {parseArgs} from "node:util";
@@ -121,7 +121,7 @@ const FLAG = {
   check: ["--check", "write nothing; exit 1 when the file is not formatted, with the\nfirst line that differs"],
   draft: ["--draft", "accept a sketch: missing executors, questions, prose, and\ndata paths become todo lines, not errors; a run without --draft\nmust pass before check or sync"],
 };
-const PROGRAM = process.env.SKILLFLOW_PROG || "node skillflow.mjs";
+const PROGRAM = process.env.SKILLFLOW_PROG || `${process.versions.bun ? "bun" : "node"} skillflow.mjs`;
 const synopsis = (name) => [name, ...COMMANDS[name].args.map((arg) => ARG[arg]), ...COMMANDS[name].flags.map((flag) => `[${FLAG[flag][0]}]`)].join(" ");
 const flagList = (name) => COMMANDS[name].flags.map((key) => (key === "output" ? "-o/--output" : `--${key}`)).join(", ") || "none";
 

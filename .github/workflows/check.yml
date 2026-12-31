@@ -1,21 +1,36 @@
 name: check
 
+# Runs on pull requests only: the ruleset of main lets nothing else in, and a squash merge of an up-to-date branch keeps its files.
+# The ruleset requires the job "check". A repository with long browser tests runs them in parts, each on a machine of its own.
 on:
   pull_request:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
-  check:
+  part:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      matrix:
+        part: ${{ fromJSON(contains(fromJSON('["skillflow", "d2-workbench"]'), github.event.repository.name) && '["1/6", "2/6", "3/6", "4/6", "5/6", "6/6"]' || '["1/1"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
+      - uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
       - run: mise run check
+        env:
+          CHECK_PART: ${{ matrix.part }}
       - run: mise run site
+        if: startsWith(matrix.part, '1/')
+
+  check:
+    needs: part
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.part.result }}

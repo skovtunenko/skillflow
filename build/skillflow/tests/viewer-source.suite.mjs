@@ -324,13 +324,13 @@ inChrome("Source, Help, the panel and the review of the viewer", () => {
 
   test("comment times show in the reader's time zone, with the year only when it is another one; the tooltip keeps UTC", async (t) => {
     if (unavailable) return t.skip(unavailable);
-    const zone = process.env.TZ, year = new Date().getUTCFullYear(), awayFromToday = new Date().getUTCMonth() === 2 ? "09" : "03", month = awayFromToday === "03" ? "Mar" : "Sep", now = new Date().toISOString();
+    const zone = process.env.TZ, now = new Date().toISOString(), tokyo = new Date(Date.parse(now) + 9 * 3600000), year = tokyo.getUTCFullYear(), awayFromToday = tokyo.getUTCMonth() === 2 ? "09" : "03", month = awayFromToday === "03" ? "Mar" : "Sep";
     process.env.TZ = "Asia/Tokyo";
     try {
       const file = render(tmp, EXAMPLE, "vs-times"), created = [now, `${year}-${awayFromToday}-05T21:31:00.000Z`, `${year - 2}-${awayFromToday}-05T21:31:00.000Z`];
       const comments = created.map((at, i) => ({id: `c${i}`, on: "node", anchor: "step:draft", kind: "step", name: "draft", words: "w", intents: [], created: at, at}));
       fs.writeFileSync(file, withBlock(fs.readFileSync(file, "utf8"), JSON.stringify({v: 2, rev: 1, savedRev: 1, savedAt: 1, updatedAt: 1, copy: "times", comments})));
-      const page = await (await fresh()).open(url(file)), inTokyo = new Date(Date.parse(now) + 9 * 3600000).toISOString().slice(11, 16);
+      const page = await (await fresh()).open(url(file)), inTokyo = tokyo.toISOString().slice(11, 16);
       assert.equal(await page.eval("new Date().getTimezoneOffset()"), -540, "Chrome takes the time zone of the test");
       assert.deepEqual(await page.eval(`(${CARD("draft")}.click(), [...document.querySelectorAll('.panel .cwhen')].map((time) => [time.textContent, time.title]))`), [
         [`added today ${inTokyo}`, `Added ${now.slice(0, 16).replace("T", " ")} UTC`],

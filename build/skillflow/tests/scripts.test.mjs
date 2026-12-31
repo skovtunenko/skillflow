@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
 import {EventEmitter} from "node:events";
 import fs from "node:fs";
+import http from "node:http";
 import {syncBuiltinESMExports} from "node:module";
-import net from "node:net";
 import path from "node:path";
-import {test} from "node:test";
+import {mock, test} from "node:test";
 import vm from "node:vm";
 import {SKILL, skillUrl} from "./skill-path.mjs";
 import {tmpDir} from "./tmp.mjs";
@@ -67,7 +67,7 @@ test("replaceFile: a process that stops in the middle of the write leaves the wh
     fs.writeFileSync = (file, text) => { write(file, text.slice(0, text.length / 2)); process.exit(7); };
     syncBuiltinESMExports();
     (await import(${JSON.stringify(skillUrl("scripts/flow-file.mjs"))})).replaceFile(${JSON.stringify(flow)}, "new text of the flow\\n");`;
-  assert.equal(spawnSync("node", ["--input-type=module", "-e", crash]).status, 7);
+  assert.equal(spawnSync(process.execPath, ["--input-type=module", "-e", crash]).status, 7);
   assert.equal(fs.readFileSync(flow, "utf8"), FLOW);
 });
 
@@ -250,12 +250,14 @@ test("a save takes two texts of the largest size, also when half of their charac
   } finally { await close(); }
 });
 
-test("a save that the file watchers miss while they start still reaches the page", async () => {
+test("every save that the file watchers miss still reaches the page, not only one while they start", async () => {
   await withFsWatch(() => () => Object.assign(new EventEmitter(), {close() {}}), async () => {
     const flow = path.join(folder({"flow.kdl": FLOW}), "flow.kdl"), {url, close} = await startEditor(flow, null), page = await pageOf(url);
     try {
-      fs.writeFileSync(flow, FLOW + "// missed\n");
-      await page.gets("missed");
+      for (const word of ["first", "second"]) {
+        saveAsEditorsDo(flow, `${FLOW}// ${word}\n`);
+        await page.gets(word);
+      }
     } finally { await page.leave(); await close(); }
   });
 });
@@ -308,14 +310,13 @@ test("close ends the streams of the open pages; a page is told to connect again 
 });
 
 test("a server that cannot listen gives its error and closes its watchers, so the process can end", async () => {
-  const watchers = [], listen = net.Server.prototype.listen;
-  net.Server.prototype.listen = function () { process.nextTick(() => this.emit("error", Object.assign(new Error("no address"), {code: "EADDRNOTAVAIL"}))); return this; };
+  const watchers = [], listen = mock.method(http.Server.prototype, "listen", function () { process.nextTick(() => this.emit("error", Object.assign(new Error("no address"), {code: "EADDRNOTAVAIL"}))); return this; });
   try {
     await withFsWatch(() => () => { const watcher = Object.assign(new EventEmitter(), {open: true, close() { watcher.open = false; }}); watchers.push(watcher); return watcher; }, async () => {
       const dir = folder({"sk/SKILL.md": "# sk\n", "sk/flow.kdl": FLOW});
       await assert.rejects(startEditor(path.join(dir, "sk/flow.kdl"), path.join(dir, "sk")), {code: "EADDRNOTAVAIL"});
     });
-  } finally { net.Server.prototype.listen = listen; }
+  } finally { listen.mock.restore(); }
   assert.deepEqual(watchers.map(({open}) => open), [false, false]);
 });
 

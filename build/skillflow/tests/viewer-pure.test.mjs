@@ -12,10 +12,10 @@ const HOSTILE = "</script><img src=x onerror=\"window.pwned=1\"> & <b>bold</b>";
 const J = (x) => JSON.parse(JSON.stringify(x));
 
 function lib(file, name) {
-  const context = {};
+  const context = vm.createContext({});
   const fixedClockAndRandom = "Date.now = function () { return 1700000000000; }; Math.random = function () { return 0.123456789; };";
-  vm.runInNewContext(fixedClockAndRandom, context);
-  vm.runInNewContext(fs.readFileSync(path.join(SKILL, "assets", "viewer-lib", file), "utf8"), context);
+  vm.runInContext(fixedClockAndRandom, context);
+  vm.runInContext(fs.readFileSync(path.join(SKILL, "assets", "viewer-lib", file), "utf8"), context);
   assert.deepEqual(Object.keys(context), [name], `${file} declares only ${name}`);
   return context[name];
 }

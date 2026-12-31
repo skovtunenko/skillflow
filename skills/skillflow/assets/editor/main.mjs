@@ -17,7 +17,7 @@ import {atLast, goTo, noEdits, record} from "./history.mjs";
 import {prefsPair, readPrefs} from "./layout.mjs";
 import {outline} from "./outline.mjs";
 import {byLine, problemAt, problemList, stepProblem} from "./problems.mjs";
-import {flowHash, LINK_LIMIT, readFlowHash} from "./flow-link.mjs";
+import {flowHash, LINK_LIMIT, readFlowHash, skillOfLink} from "./flow-link.mjs";
 import {canWriteToAPickedFile, download, linkFile, serverStore} from "./store.mjs";
 import {changedLines, isDirty, opened, outside, toDisk, toEditor} from "./sync.mjs";
 import {vimMode} from "./vim-adapter.mjs";
@@ -42,6 +42,8 @@ const sandbox = !boot.server, pageText = toEditor(boot.files[boot.flow]);
 let fromLink = null, linkError = null;
 if (sandbox) try { fromLink = await readFlowHash(location.hash); } catch (error) { linkError = error; }
 if (fromLink !== null) { fromLink = toEditor(fromLink); state.sync = opened(fromLink); }
+const linkedSkill = fromLink === null ? null : skillOfLink(location.search);
+const titleOf = (text) => linkedSkill && text !== pageText ? linkedSkill : boot.title;
 const helpViewFlows = helpFlows();
 
 const storeIfAllowed = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
@@ -148,7 +150,7 @@ function checkText(text) {
   if (result.report.errors.length && result.report.gaps === result.report.errors.length) result = check(boot.flow, boot.skill, true, options);
   if (result.report.errors.length) return {report: result.report, doc: null, model: null};
   const doc = parseFlow(text);
-  return {report: result.report, doc, model: pageModel(doc, text, boot.title, boot.name, helpViewFlows, result.anchors ?? modelOfThePage.anchors, draftGaps(result.report))};
+  return {report: result.report, doc, model: pageModel(doc, text, titleOf(text), boot.name, helpViewFlows, result.anchors ?? modelOfThePage.anchors, draftGaps(result.report))};
 }
 function run(how = "set") {
   clearTimeout(state.timer);
@@ -316,7 +318,7 @@ function showSync() {
   const dirty = isDirty(state.sync, code.area.value);
   root.toggleAttribute("data-dirty", dirty);
   root.toggleAttribute("data-outside", state.changedOutside);
-  document.title = `${dirty ? "● " : ""}${state.store?.name ?? boot.name} · ${boot.title} · SkillFlow`;
+  document.title = `${dirty ? "● " : ""}${state.store?.name ?? boot.name} · ${titleOf(code.area.value)} · SkillFlow`;
   root.toggleAttribute("data-save-error", Boolean(state.saveError));
   root.toggleAttribute("data-stopped", state.serverStopped);
   showChanges(dirty);

@@ -35,11 +35,30 @@ test("skillflowctl is executable and names itself in the usage", () => {
   assert.match(result.stdout, /\nexamples:\n {2}skillflowctl page \S+/);
 });
 
+test("skillflowctl takes Bun, and Node.js when Bun does not start", () => {
+  const bin = tmpDir("sf-runtimes-"), called = () => spawnSync(CTL, ["help"], {encoding: "utf8", env: {PATH: `${bin}:/usr/bin:/bin`}}).stdout;
+  const fake = (name, text) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${text}\n`, {mode: 0o755});
+  fake("node", "echo node");
+  assert.equal(called(), "node\n");
+  fake("bun", "echo bun");
+  assert.equal(called(), "bun\n");
+  fs.rmSync(path.join(bin, "bun"));
+  fake("bun", "exit 1");
+  assert.equal(called(), "node\n");
+});
+
+test("skillflowctl runs no code that the current folder names in its Bun settings, and reads no .env there", () => {
+  const dir = tree({"bunfig.toml": 'preload = ["./pre.mjs"]\n', "pre.mjs": 'console.log("ran");\n', ".env": "SKILLFLOW_PROG=other\nNODE_OPTIONS=--none\n"});
+  const result = ctl(dir, "map", "--help");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^usage: skillflowctl map SKILL_DIR/);
+});
+
 test("skillflowctl.cmd runs the same script with the same program name, with CRLF line ends", () => {
   const text = fs.readFileSync(path.join(SKILL, "skillflowctl.cmd"), "utf8");
   assert.match(text, /^@echo off\r\n/);
   assert.doesNotMatch(text.replaceAll("\r\n", ""), /\n/);
-  assert.match(text, /\r\nset "SKILLFLOW_PROG=skillflowctl"\r\nnode "%~dp0scripts\/skillflow\.mjs" %\*\r\nexit \/b %ERRORLEVEL%\r\n$/);
+  assert.match(text, /\r\nset "SKILLFLOW_PROG=skillflowctl"\r\nset "SKILLFLOW_RUNTIME=node"\r\ncall bun --version >nul 2>nul && set SKILLFLOW_RUNTIME=bun --config="%~dp0scripts\/bunfig\.toml" --no-env-file\r\n%SKILLFLOW_RUNTIME% "%~dp0scripts\/skillflow\.mjs" %\*\r\nexit \/b %ERRORLEVEL%\r\n$/);
 });
 
 test("a flow file is found by its folder name, its file name, that name without a version, or its folder; a .kdl file that is not a flow does not count", () => {
@@ -86,13 +105,13 @@ test("validate resolves a mirrored skill folder automatically without --skill or
     "skills/b/x/SKILL.md": "---\nname: x\nmetadata:\n  version: \"1.0\"\n---\n# x\n## Step 1\n",
     "build/b/x/flow.kdl": 'skillflow 1.0 skill-version="1.0"\n\nstep a ref="Step 1" by=llm\n',
   }, true);
-  const result = spawnSync("node", [path.join(SKILL, "scripts", "skillflow.mjs"), "validate", "build/b/x/flow.kdl"], {cwd: dir, encoding: "utf8"});
+  const result = spawnSync(process.execPath, [path.join(SKILL, "scripts", "skillflow.mjs"), "validate", "build/b/x/flow.kdl"], {cwd: dir, encoding: "utf8"});
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.doesNotMatch(result.stdout, /warning/);
   assert.match(result.stdout, /refs 1\/1/);
   for (const header of ['// note\nskillflow 1.0 skill="../nope"\n', 'skillflow 1.0 skill=#"../nope"#\n']) {
     fs.writeFileSync(path.join(dir, "build/b/x/flow.kdl"), `${header}\nstep a by=llm\n`);
-    const bad = spawnSync("node", [path.join(SKILL, "scripts", "skillflow.mjs"), "validate", "build/b/x/flow.kdl"], {cwd: dir, encoding: "utf8"});
+    const bad = spawnSync(process.execPath, [path.join(SKILL, "scripts", "skillflow.mjs"), "validate", "build/b/x/flow.kdl"], {cwd: dir, encoding: "utf8"});
     assert.equal(bad.status, 1, header + bad.stdout);
     assert.match(bad.stdout, /names no folder with SKILL\.md/);
   }

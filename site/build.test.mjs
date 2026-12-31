@@ -8,13 +8,15 @@ import {pathToFileURL} from "node:url";
 
 const inTheLayoutOfThisRepository = (...paths) => paths.map((path) => join(import.meta.dirname, path)).find((path) => existsSync(path));
 const TESTS = inTheLayoutOfThisRepository("../build/skillflow/tests", "../../../build/productivity/skillflow/tests");
-const TASK = inTheLayoutOfThisRepository("../.mise/tasks/site.sh", "../public/tasks/site.sh");
+const TASK = inTheLayoutOfThisRepository("../.mise/tasks/site.sh", "../public/tasks/site.sh"), RUNTIME = inTheLayoutOfThisRepository("../.mise/js.sh", "../../../shared/js.sh");
 const chromeTests = await import(pathToFileURL(join(TESTS, "browser.mjs")).href);
 const {ROOT, SKILL} = await import(pathToFileURL(join(TESTS, "skill-path.mjs")).href);
 
 const work = join(chromeTests.tmp, "site"), out = join(work, "_site"), stalePage = join(out, "stale.html");
 mkdirSync(join(work, "skills"), {recursive: true});
 mkdirSync(out);
+mkdirSync(join(work, ".mise"));
+symlinkSync(RUNTIME, join(work, ".mise", "js.sh"));
 writeFileSync(stalePage, "an older build");
 symlinkSync(import.meta.dirname, join(work, "site"));
 symlinkSync(SKILL, join(work, "skills", "skillflow"));
@@ -47,9 +49,10 @@ chromeTests.inChrome("the website", () => {
     assert.deepEqual(await page.eval(`[...document.querySelectorAll(".works a")].map((it) => [it.querySelector("span").textContent, it.href, it.ariaCurrent])`), [
       ["Fieldcraft", "https://skovtunenko.github.io/fieldcraft/", null], ["SkillFlow", "https://skovtunenko.github.io/skillflow/", "page"], ["D2 Workbench", "https://skovtunenko.github.io/d2-workbench/", null],
       ["Unbox Concepts", "https://skovtunenko.github.io/unbox-concepts/", null]]);
-    for (const width of [320, 360, 390, 481, 721, 961, 1280]) {
+    for (const font of ["", "Verdana, DejaVu Sans"]) for (const width of [320, 360, 390, 481, 721, 961, 1081, 1280]) {
+      await page.eval(`document.querySelector(".works").style.fontFamily = ${JSON.stringify(font)}`);
       await page.resizeAndKeepWhatThePageBuilt(width, 800);
-      assert.ok(await page.eval(`(() => { const strip = document.querySelector(".works"), box = strip.getBoundingClientRect(); return box.top === 0 && box.bottom <= document.querySelector(".top").getBoundingClientRect().top && strip.scrollWidth <= strip.clientWidth && [...strip.children].every((it) => it.scrollWidth <= it.clientWidth); })()`), `${width} px`);
+      assert.ok(await page.eval(`(() => { const strip = document.querySelector(".works"), box = strip.getBoundingClientRect(); return box.top === 0 && box.bottom <= document.querySelector(".top").getBoundingClientRect().top && strip.scrollWidth <= strip.clientWidth && [...strip.children].every((it) => it.scrollWidth <= it.clientWidth); })()`), `${width} px ${font}`);
     }
   });
 

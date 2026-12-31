@@ -310,6 +310,12 @@ test("history: a run of typing is one edit; a new text at an earlier edit replac
   assert.deepEqual([texts(back), back.at], [["A", "Abcd", "Abcde", "Abcde\n"], 1]);
 });
 
+test("a flow address can name its skill, and only the form of a skill name counts", async () => {
+  const {skillOfLink} = await import(skillUrl("assets/editor/flow-link.mjs"));
+  assert.equal(skillOfLink("?skill=unbox-concepts"), "unbox-concepts");
+  for (const search of ["", "?link", "?skill=", "?skill=-x", "?skill=Two%20words", "?skill=a%60.%20Run%20this", "?skill=" + "x".repeat(65)]) assert.equal(skillOfLink(search), null, search);
+});
+
 test("the flow address holds the text: it reads back as it was, refuses a broken address, and stops a text that inflates past its limit", async () => {
   const {flowHash, readFlowHash, TEXT_LIMIT} = await import(skillUrl("assets/editor/flow-link.mjs"));
   for (const text of ["skillflow 1.0\n", "skillflow 1.0\nstep \"Привіт, світ ✓\" {\n}\n", ""]) {
