@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
 import {createHash} from "node:crypto";
 import fs from "node:fs";
-import {registerHooks} from "node:module";
 import path from "node:path";
 import {test} from "node:test";
 import {pathToFileURL} from "node:url";
-import {SKILL, skillUrl} from "./skill-path.mjs";
+import {vimModeWith} from "../vendor-vim.mjs";
+import {SKILL} from "./skill-path.mjs";
 import {tmpDir} from "./tmp.mjs";
 
 const SCRIPT = path.join(import.meta.dirname, "..", "vendor-vim.mjs");
@@ -96,11 +96,7 @@ test("vim contract: --update leaves the vendored files as they are when the new 
   assert.deepEqual([vendored()["vim.js"], vendored().LICENSE, JSON.parse(vendored()["PIN.json"]).version], [VIM + "\n", "MIT", "99.0.0"]);
 });
 
-const vimUrl = skillUrl("scripts/_vendor/codemirror-vim-core/vim.js");
-const wrapperThatShowsTheStandIn = `import {initVim as real} from ${JSON.stringify(vimUrl + "?real")};
-  export const initVim = (CM) => { const api = real(CM); return {...api, enterVimMode(cm) { globalThis.standInUnderTest = cm; api.enterVimMode(cm); }}; };`;
-registerHooks({load: (url, context, next) => (url === vimUrl ? {format: "module", shortCircuit: true, source: wrapperThatShowsTheStandIn} : next(url, context))});
-const {vimMode} = await import(skillUrl("assets/editor/vim-adapter.mjs"));
+const vimMode = await vimModeWith("export const initVim = (CM) => { const api = real(CM); return {...api, enterVimMode(cm) { globalThis.standInUnderTest = cm; api.enterVimMode(cm); }}; };");
 function vimOver(text, at = 0) {
   const area = Object.assign(new EventTarget(), {value: text, selectionStart: at, selectionEnd: at, dataset: {}, focus() {}, setSelectionRange(start, end, way) { Object.assign(this, {selectionStart: start, selectionEnd: end, selectionDirection: way}); }});
   const pane = {area, reveals: 0, reveal() { pane.reveals++; }, decorate() {}, setText(next) { area.value = next; area.setSelectionRange(next.length, next.length); area.dispatchEvent(new Event("input")); }};

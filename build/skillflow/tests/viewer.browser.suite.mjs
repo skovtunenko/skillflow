@@ -3567,6 +3567,24 @@ inChrome("viewer in Chrome", () => {
     assert.equal(await page.eval(TEXT), EXAMPLE);
   });
 
+  test("sandbox: ?skill= before #kdl= names the page after the skill of the flow, Copy link keeps the name, and Reset gives the page its own name back", async (t) => {
+    if (unavailable) return t.skip(unavailable);
+    const file = render(tmp, EXAMPLE, "sandbox-link-named"), linked = EXAMPLE.replace("nothing is published", "nothing ships");
+    const hash = "#kdl=" + zlib.deflateRawSync(linked).toString("base64url"), NAMES = "[document.querySelector('.bhead h1').textContent, document.title.split(' · ')[1]]";
+    const page = await (await fresh()).open(url(file));
+    await page.until("document.querySelector('.bhead h1')");
+    const [own] = await page.eval(NAMES);
+    await page.go(url(file) + "?skill=other-skill" + hash);
+    await page.until(DRAWN);
+    assert.deepEqual(await page.eval(NAMES), ["other-skill", "other-skill"]);
+    await page.eval(CLICK("share"));
+    assert.equal(await page.eval("location.search"), "?skill=other-skill");
+    await page.eval(CLICK("vt-source"));
+    await page.eval(CLICK("reset"));
+    await page.until(`document.querySelector('.bhead h1').textContent !== 'other-skill'`);
+    assert.deepEqual(await page.eval(NAMES), [own, own]);
+  });
+
   test("sandbox: Scenario and the section links of Help keep the flow of a #kdl= address, so a reload opens it again", async (t) => {
     if (unavailable) return t.skip(unavailable);
     const file = render(tmp, EXAMPLE, "sandbox-link-kept"), linked = EXAMPLE.replace("nothing is published", "nothing ships");

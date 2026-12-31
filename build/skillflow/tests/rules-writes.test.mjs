@@ -25,7 +25,7 @@ test("rules marks file writes, not shutil lookups", () => {
   fs.writeFileSync(path.join(dir, "SKILL.md"), "# T\n\nRun scripts/w.py.\n");
   fs.mkdirSync(path.join(dir, "scripts"));
   fs.writeFileSync(path.join(dir, "scripts", "w.py"), SCRIPT);
-  const out = execFileSync("node", [CLI, "rules", dir], {encoding: "utf8"});
+  const out = execFileSync(process.execPath, [CLI, "rules", dir], {encoding: "utf8"});
   const writes = out.split("\n").filter((l) => l.includes("[write]")).map((l) => Number(/^scripts\/w\.py:(\d+):/.exec(l)?.[1]));
   assert.deepEqual(writes, [5, 7, 8, 9, 10]);
 });
@@ -49,7 +49,7 @@ test("rules marks shell file commands and redirects, not stderr or /dev/null", (
   fs.writeFileSync(path.join(dir, "SKILL.md"), "# T\n\nRun scripts/w.sh.\n");
   fs.mkdirSync(path.join(dir, "scripts"));
   fs.writeFileSync(path.join(dir, "scripts", "w.sh"), SHELL);
-  const out = execFileSync("node", [CLI, "rules", dir], {encoding: "utf8"});
+  const out = execFileSync(process.execPath, [CLI, "rules", dir], {encoding: "utf8"});
   const writes = out.split("\n").filter((l) => l.includes("[write]")).map((l) => Number(/^scripts\/w\.sh:(\d+):/.exec(l)?.[1]));
   assert.deepEqual(writes, [3, 5, 9, 10, 11, 12]);
 });

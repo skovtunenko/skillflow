@@ -10,7 +10,8 @@ const CLI = path.join(SKILL, "scripts/skillflow.mjs");
 const PRINTS_KEYCHAIN_ERRORS_TO_STDERR_IN_A_SANDBOX = "NODE_USE_SYSTEM_CA";
 delete process.env[PRINTS_KEYCHAIN_ERRORS_TO_STDERR_IN_A_SANDBOX];
 
-const run = (...args) => spawnSync("node", [CLI, ...args], {encoding: "utf8"});
+const RUNTIME = process.versions.bun ? "bun" : "node";
+const run = (...args) => spawnSync(process.execPath, [CLI, ...args], {encoding: "utf8"});
 const fails = (...args) => {
   const result = run(...args);
   assert.equal(result.status, 2, result.stderr);
@@ -31,15 +32,15 @@ test("a flag the command does not take lists the ones it does", () => {
 test("an error names the usage placeholders and ends with the command's usage and a help pointer", () => {
   assert.deepEqual(fails("validate", "a.kdl", "b.kdl"), [
     "error: validate takes one FLOW; extra: b.kdl",
-    "usage: node skillflow.mjs validate FLOW [--skill DIR] [--draft]",
-    "more: node skillflow.mjs validate --help",
+    `usage: ${RUNTIME} skillflow.mjs validate FLOW [--skill DIR] [--draft]`,
+    `more: ${RUNTIME} skillflow.mjs validate --help`,
   ]);
   assert.equal(error("map"), "error: map needs SKILL_DIR");
   assert.equal(error("validate", "f.kdl", "--skill"), "error: --skill needs a value: --skill DIR");
   assert.equal(error("render", "f.kdl", "-o"), "error: -o needs a value: -o PAGE");
   assert.equal(error("validate", "f.kdl", "--draft=yes"), "error: --draft takes no value");
   assert.equal(error("validate", "f.kdl", "--skill", "--draft"), "error: --skill needs a value: --skill DIR");
-  assert.deepEqual(fails("validat", "x"), ["error: unknown command validat; did you mean validate? commands: page, lint, edit, validate, render, fmt, map, rules", "more: node skillflow.mjs --help"]);
+  assert.deepEqual(fails("validat", "x"), ["error: unknown command validat; did you mean validate? commands: page, lint, edit, validate, render, fmt, map, rules", "more: " + RUNTIME + " skillflow.mjs --help"]);
 });
 
 test("no arguments and no terminal: the state of the flows, exit 0; flags without a command are an error", () => {
@@ -47,7 +48,7 @@ test("no arguments and no terminal: the state of the flows, exit 0; flags withou
   assert.equal(status, 0, stderr);
   assert.match(stdout, /^(\d+ flows? · \d+ with errors|no flow files here)/);
   assert.equal(stderr, "");
-  assert.deepEqual(fails("--draft"), ["error: a command is needed: page, lint, edit, validate, render, fmt, map, rules", "more: node skillflow.mjs --help"]);
+  assert.deepEqual(fails("--draft"), ["error: a command is needed: page, lint, edit, validate, render, fmt, map, rules", "more: " + RUNTIME + " skillflow.mjs --help"]);
 });
 
 test("--help, help, and <command> --help exit 0; one command shows only its flags", () => {
@@ -57,7 +58,7 @@ test("--help, help, and <command> --help exit 0; one command shows only its flag
   assert.equal(run("help").stdout, all.stdout);
   const one = run("validate", "--help");
   assert.equal(one.status, 0);
-  assert.match(one.stdout, /^usage: node skillflow\.mjs validate FLOW \[--skill DIR\] \[--draft\]\n/);
+  assert.ok(one.stdout.startsWith(`usage: ${RUNTIME} skillflow.mjs validate FLOW [--skill DIR] [--draft]\n`));
   assert.doesNotMatch(one.stdout, /-o PAGE|map SKILL_DIR/);
   assert.equal(run("help", "map").stdout, run("map", "-h").stdout);
   assert.match(run("map", "--help").stdout, /\nexit: 0 ok · 2 the command line is wrong or the folder cannot be read\n$/);

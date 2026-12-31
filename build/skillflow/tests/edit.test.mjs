@@ -50,7 +50,7 @@ test("replaceFile writes in one step, keeps the mode, writes through a symlink, 
   const {skill, flow} = skillWith();
   fs.chmodSync(flow, 0o640);
   replaceFile(flow, "new text\n");
-  assert.deepEqual([fs.readFileSync(flow, "utf8"), fs.statSync(flow).mode & 0o777, fs.readdirSync(skill)], ["new text\n", 0o640, ["SKILL.md", "flow.kdl"]]);
+  assert.deepEqual([fs.readFileSync(flow, "utf8"), fs.statSync(flow).mode & 0o777, fs.readdirSync(skill).sort()], ["new text\n", 0o640, ["SKILL.md", "flow.kdl"]]);
   const link = path.join(skill, "link.kdl");
   fs.symlinkSync(flow, link);
   replaceFile(link, "by link\n");
@@ -190,7 +190,7 @@ test("the event stream starts with the files as they are now, then tells of a ch
 
 test("edit has no --offline flag and writes no page", () => {
   const {dir, flow} = skillWith(), page = path.join(dir, "editor.html");
-  const run = (...args) => spawnSync("node", [CLI, "edit", ...args], {encoding: "utf8", cwd: dir});
+  const run = (...args) => spawnSync(process.execPath, [CLI, "edit", ...args], {encoding: "utf8", cwd: dir});
   const offline = run(flow, "--offline", page);
   assert.deepEqual([offline.status, offline.stderr.split("\n")[0], fs.existsSync(page)], [2, "error: unknown flag --offline for edit; valid flags: none", false]);
   assert.deepEqual([run("none").status, run("none").stderr.split("\n")[0]], [2, "error: no flow named none; flows here: demo"]);
@@ -198,7 +198,7 @@ test("edit has no --offline flag and writes no page", () => {
 
 test("edit prints the url, serves until it is stopped, and exits 0", async () => {
   const {dir, flow} = skillWith();
-  const child = spawn("node", [CLI, "edit", "demo"], {cwd: dir, stdio: ["ignore", "pipe", "inherit"]});
+  const child = spawn(process.execPath, [CLI, "edit", "demo"], {cwd: dir, stdio: ["ignore", "pipe", "inherit"]});
   try {
     let out = "";
     for await (const chunk of child.stdout) { out += chunk; if (out.includes("Ctrl+C")) break; }

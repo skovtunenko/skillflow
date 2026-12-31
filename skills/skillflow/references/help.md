@@ -80,21 +80,23 @@ The page is the same page that `page` writes, with one more part: the Source vie
 
 When the server stops, the text stays in the page. Then Save writes to a file that the person links in the browser's file dialog (Chrome and Edge), or downloads the flow (other browsers).
 
-A page that `render` writes holds the same editor as a sandbox, for a reader with no Node.js. Edit in its Source view starts the editor on the page's text; the address `#edit` starts it at once. Copy link gives an address that holds the text (`#kdl=` and the text compressed); that address opens its text in the Graph view, with the editor ready in the Source view, and nothing goes to a server. A link longer than 32,000 characters is refused, as some browsers and chats cut it.
+A page that `render` writes holds the same editor as a sandbox, for a reader with no Bun and no Node.js. Edit in its Source view starts the editor on the page's text; the address `#edit` starts it at once. Copy link gives an address that holds the text (`#kdl=` and the text compressed); that address opens its text in the Graph view, with the editor ready in the Source view, and the text never goes to a server. `?skill=<name>` before `#kdl=` names the skill of the flow, and the page shows that name as its title. A link longer than 32,000 characters is refused, as some browsers and chats cut it.
 
 The page holds no file of the skill folder, so the sandbox does not check `file=` targets, `ref=` labels, `skill-version`, or `skill=`. Save flow writes to a file that the reader links, or downloads the flow; Reset puts the page's text back. The page itself never changes: a reload shows its text again, and Save of the page writes it as `render` wrote it, with its comments. While the drawn text differs from the page's text, the comments wait: the page takes no new comment, but its comments can still be edited, resolved, or deleted.
 
 ## Script commands
 
+On Windows, start `skillflowctl.cmd` without `sh`.
+
 ```bash
-node <skillflow-dir>/scripts/skillflow.mjs validate <flow.kdl> [--skill <target-skill-dir>] [--draft]
-node <skillflow-dir>/scripts/skillflow.mjs render <flow.kdl> [-o <page.html>] [--skill <target-skill-dir>] [--draft]
-node <skillflow-dir>/scripts/skillflow.mjs fmt <flow.kdl> [--check]
-node <skillflow-dir>/scripts/skillflow.mjs map <target-skill-dir>
-node <skillflow-dir>/scripts/skillflow.mjs rules <target-skill-dir>
+sh <skillflow-dir>/skillflowctl validate <flow.kdl> [--skill <target-skill-dir>] [--draft]
+sh <skillflow-dir>/skillflowctl render <flow.kdl> [-o <page.html>] [--skill <target-skill-dir>] [--draft]
+sh <skillflow-dir>/skillflowctl fmt <flow.kdl> [--check]
+sh <skillflow-dir>/skillflowctl map <target-skill-dir>
+sh <skillflow-dir>/skillflowctl rules <target-skill-dir>
 ```
 
-`node <skillflow-dir>/scripts/skillflow.mjs --help` lists the commands, flags, and exit codes; `<command> --help` shows one command.
+`sh <skillflow-dir>/skillflowctl --help` lists the commands, flags, and exit codes; `<command> --help` shows one command.
 
 `validate` checks the file and prints each problem with its line and a hint. Its first line is `OK` or `FAIL`, the flow file, and the counts of errors, `todo` items, and warnings; its summary line ends with `refs <found>/<total>` when the flow has `ref=` labels. Its `invariants:` line counts the invariants by who keeps them; `unstated` ones have no `by`.
 

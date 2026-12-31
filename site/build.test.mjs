@@ -8,13 +8,15 @@ import {pathToFileURL} from "node:url";
 
 const inTheLayoutOfThisRepository = (...paths) => paths.map((path) => join(import.meta.dirname, path)).find((path) => existsSync(path));
 const TESTS = inTheLayoutOfThisRepository("../build/skillflow/tests", "../../../build/productivity/skillflow/tests");
-const TASK = inTheLayoutOfThisRepository("../.mise/tasks/site.sh", "../public/tasks/site.sh");
+const TASK = inTheLayoutOfThisRepository("../.mise/tasks/site.sh", "../public/tasks/site.sh"), RUNTIME = inTheLayoutOfThisRepository("../.mise/js.sh", "../../../shared/js.sh");
 const chromeTests = await import(pathToFileURL(join(TESTS, "browser.mjs")).href);
 const {ROOT, SKILL} = await import(pathToFileURL(join(TESTS, "skill-path.mjs")).href);
 
 const work = join(chromeTests.tmp, "site"), out = join(work, "_site"), stalePage = join(out, "stale.html");
 mkdirSync(join(work, "skills"), {recursive: true});
 mkdirSync(out);
+mkdirSync(join(work, ".mise"));
+symlinkSync(RUNTIME, join(work, ".mise", "js.sh"));
 writeFileSync(stalePage, "an older build");
 symlinkSync(import.meta.dirname, join(work, "site"));
 symlinkSync(SKILL, join(work, "skills", "skillflow"));

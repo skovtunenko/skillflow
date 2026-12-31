@@ -12,10 +12,10 @@
 // --check and --update need the network (registry.npmjs.org, api.github.com, raw.githubusercontent.com). Behind an HTTP proxy, set
 // NODE_USE_ENV_PROXY=1.
 import {createHash} from "node:crypto";
-import {existsSync, mkdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {dirname, join, relative} from "node:path";
 import {parseArgs} from "node:util";
-import {registerHooks} from "node:module";
 import {pathToFileURL} from "node:url";
 import {gunzipSync} from "node:zlib";
 import {ROOT, SKILL} from "./tests/skill-path.mjs";
@@ -84,15 +84,20 @@ export function reads(source) {
   return {used: new Set(at.keys()), readAfterATest, commands: new Set([...code.matchAll(/\bexecCommand\(\s*["']([\w$]+)["']/g)].map((found) => found[1]))};
 }
 
+export async function vimModeWith(wrapper) {
+  const copy = mkdtempSync(join(tmpdir(), "vim-stand-in-")), engine = join(copy, "scripts/_vendor/codemirror-vim-core");
+  try {
+    cpSync(join(SKILL, "assets/editor"), join(copy, "assets/editor"), {recursive: true});
+    cpSync(VENDOR, engine, {recursive: true});
+    renameSync(join(engine, "vim.js"), join(engine, "real.js"));
+    writeFileSync(join(engine, "vim.js"), `import {initVim as real} from "./real.js";\n${wrapper}`);
+    return (await import(pathToFileURL(join(copy, "assets/editor/vim-adapter.mjs")).href)).vimMode;
+  } finally { rmSync(copy, {recursive: true, force: true}); }
+}
+
 async function standIn() {
-  const vimUrl = pathToFileURL(join(VENDOR, "vim.js")).href, seen = {};
-  const wrapperThatKeepsBothObjects = `import {initVim as real} from ${JSON.stringify(vimUrl + "?real")};
-      export function initVim(CM) { globalThis.__vimStandIn = {CM}; const api = real(CM); return {...api, enterVimMode(cm) { globalThis.__vimStandIn.cm = cm; }}; }`;
-  registerHooks({load(url, context, next) {
-    if (url !== vimUrl) return next(url, context);
-    return {format: "module", shortCircuit: true, source: wrapperThatKeepsBothObjects};
-  }});
-  const {vimMode} = await import(pathToFileURL(join(SKILL, "assets/editor/vim-adapter.mjs")).href);
+  const seen = {};
+  const vimMode = await vimModeWith("export function initVim(CM) { globalThis.__vimStandIn = {CM}; const api = real(CM); return {...api, enterVimMode(cm) { globalThis.__vimStandIn.cm = cm; }}; }");
   const area = {value: "", selectionStart: 0, selectionEnd: 0, dataset: {}, setSelectionRange() {}, addEventListener() {}};
   globalThis.document ??= {addEventListener() {}};
   vimMode({area, setText(text) { area.value = text; }, reveal() {}, decorate() {}}, {save() {}, status: {dataset: {}}, line: {querySelector: () => null}, bar: {}}).toggle(true);

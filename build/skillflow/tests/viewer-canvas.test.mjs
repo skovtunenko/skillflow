@@ -14,14 +14,19 @@ const tmp = tmpDir("skillflow-viewer-canvas-");
 const model = (flow) => { const file = path.join(tmp, "flow.kdl"); fs.writeFileSync(file, `skillflow 1.0\n${flow}`); const {text, doc} = load(file); return buildModel(doc, text, "demo", "flow.kdl", [], null); };
 const LABEL = {w: 60, h: 20}, CARD_HEIGHT = 60;
 
+function replaceGlobals(page, values) {
+  for (const [name, replacement] of Object.entries(values)) vm.runInContext(`(replacement) => { ${name} = replacement; }`, page)(replacement);
+}
 function viewer(flow, {carry = null, host = null, window = {}, hash = "", heights = {}, ...globals} = {}) {
   const page = vm.createContext({AbortController, M: model(flow), carry, host, window, location: {hash, pathname: "/flow.html", search: ""}, document: {documentElement: {cloneNode: () => "the page as rendered"}}, ...globals});
   for (const file of ["viewer-lib/text.js", "viewer-lib/comments.js", "viewer-lib/kdl.js", "viewer-lib/geometry.js", "viewer/model.js", "viewer/layout.js", "viewer/scenario.js", "viewer/scenario-ui.js"])
     vm.runInContext(fs.readFileSync(path.join(SKILL, "assets", file), "utf8"), page);
-  page.measure = (node) => heights[node.name ?? node.text] ?? CARD_HEIGHT;
-  page.measureLabel = (text) => ({el: {textContent: text, dataset: {}}, ...LABEL});
-  page.measureHead = () => 100;
-  page.phaseDescription = () => null;
+  replaceGlobals(page, {
+    measure: (node) => heights[node.name ?? node.text] ?? CARD_HEIGHT,
+    measureLabel: (text) => ({el: {textContent: text, dataset: {}}, ...LABEL}),
+    measureHead: () => 100,
+    phaseDescription: () => null,
+  });
   page.draw = () => page.series(page.M.flow.map((node) => page.layoutNode(node)));
   page.idOf = (name) => Object.keys(page.byId).find((id) => id.startsWith("n") && [page.byId[id].name, page.byId[id].text].includes(name));
   page.card = (drawn, name) => drawn.nodes.find(({id}) => id === page.idOf(name));
@@ -77,7 +82,7 @@ test("scenario: a name in the address that every object has, such as constructor
 test("scenario: a pick replaces the address in the browser's history, and works in a host that blocks it", () => {
   const written = [];
   const page = viewer("step a by=llm\n", {history: {replaceState: (state, title, address) => { written.push(address); throw new Error("blocked"); }}});
-  page.scnAddressRead = true;
+  replaceGlobals(page, {scnAddressRead: true});
   page.state.stack.push({kind: "scenario"});
   assert.doesNotThrow(page.writeScnAddress);
   assert.deepEqual(written, ["#scenario"]);

@@ -1,8 +1,8 @@
 # SkillFlow
 
-[![check](https://github.com/skovtunenko/skillflow/actions/workflows/check.yml/badge.svg)](https://github.com/skovtunenko/skillflow/actions/workflows/check.yml)
+[![check](https://github.com/skovtunenko/skillflow/actions/workflows/check.yml/badge.svg?event=pull_request)](https://github.com/skovtunenko/skillflow/actions/workflows/check.yml?query=event%3Apull_request)
 [![release](https://img.shields.io/github/v/release/skovtunenko/skillflow?sort=date)](https://github.com/skovtunenko/skillflow/releases/latest)
-[![node](https://img.shields.io/badge/node-%E2%89%A522-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![runtime](https://img.shields.io/badge/runtime-Bun%20or%20Node.js-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![license](https://img.shields.io/github/license/skovtunenko/skillflow)](https://github.com/skovtunenko/skillflow/blob/main/LICENSE)
 
 SkillFlow is a language for the workflow of an agent skill. A flow file
@@ -83,7 +83,8 @@ Pick one: the [skills CLI](https://skills.sh/),
 [kasetto](https://kasetto.dev/), or a plugin for
 [Claude Code](https://code.claude.com/docs/en/discover-plugins) or
 [Codex](https://developers.openai.com/codex/plugins). The skill needs
-Node.js 22 or later; its scripts use no packages and no network.
+[Bun](https://bun.sh/), or Node.js 22 or later; its scripts use no packages and
+no network.
 
 ```bash
 # skills CLI (skills.sh): installs into the current project
@@ -164,15 +165,15 @@ site/               website sources and the examples it shows
 This repository receives releases from a private source repository, and each
 release replaces every file. Send a change as an issue or a pull request, and
 the maintainer applies it in the source.
-A release has a calendar version, `vYYYY.MDD.N`, equal to the version of
-the skill.
+A release has a calendar version, `vYYYY.MDD.N`, equal to the version of the
+skill. `v2027.105.2` is the second version of January 5, 2027.
 
 ## Development
 
-The tasks need [mise](https://mise.jdx.dev/); it installs Node.js 24 and uv.
+The tasks need [mise](https://mise.jdx.dev/); it installs Bun.
 
 ```bash
-mise run check   # refuse new comments and run the tests
+mise run check   # run the tests
 mise run site    # build the website into _site/
 ```
 

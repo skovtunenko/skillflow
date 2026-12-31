@@ -2,7 +2,7 @@
 name: skillflow
 description: Describes a skill's workflow as a KDL flow file, checks and syncs the skill against it, and renders it as an HTML page. Use when the user says "skillflow", alone or with a subcommand, when the user pastes a review that a flow page exported, or before a release that includes a skill with a flow file.
 metadata:
-  version: "2026.1231.4"
+  version: "2026.1231.8"
   kind: tool
   state: stateful
   author: skovtunenko
@@ -31,20 +31,20 @@ Before reverse, author, check, sync, or review, read [grammar.md](references/gra
 
 ## Script
 
-Runs where the agent has a local shell with Node.js 22 or later (Claude Code or Codex class); the script needs no packages and no network. `<skillflow-dir>` is the folder of this `SKILL.md`:
+Runs where the agent has a local shell (Claude Code or Codex class) with Bun, or with Node.js 22 or later. On Windows, start `skillflowctl.cmd` without `sh`. The script needs no packages and no network. `<skillflow-dir>` is the folder of this `SKILL.md`:
 
 ```bash
-node <skillflow-dir>/scripts/skillflow.mjs validate <flow.kdl> [--skill <target-skill-dir>] [--draft]
-node <skillflow-dir>/scripts/skillflow.mjs render <flow.kdl> [-o <page.html>] [--skill <target-skill-dir>] [--draft]
-node <skillflow-dir>/scripts/skillflow.mjs fmt <flow.kdl> [--check]
-node <skillflow-dir>/scripts/skillflow.mjs map <target-skill-dir>
-node <skillflow-dir>/scripts/skillflow.mjs rules <target-skill-dir>
+sh <skillflow-dir>/skillflowctl validate <flow.kdl> [--skill <target-skill-dir>] [--draft]
+sh <skillflow-dir>/skillflowctl render <flow.kdl> [-o <page.html>] [--skill <target-skill-dir>] [--draft]
+sh <skillflow-dir>/skillflowctl fmt <flow.kdl> [--check]
+sh <skillflow-dir>/skillflowctl map <target-skill-dir>
+sh <skillflow-dir>/skillflowctl rules <target-skill-dir>
 ```
 
 Run `--help` or `<command> --help` for full flags and exit codes. Agent rules:
 
 - **No arguments.** Prints the number of flows in the repository, only the broken or unreadable ones, and the next command. Exit 0, also when a flow has errors or there is none.
-- **Human CLI (`skillflowctl` / `skillflowctl.cmd`).** Gives a person `page`, `lint`, `edit` (serves a live browser editor until stopped — hand it to the user, do not run it as an agent), and a terminal menu. In help mode, give the user `skillflowctl` commands; use `node <skillflow-dir>/scripts/skillflow.mjs` for your own runs.
+- **Human CLI (`skillflowctl` / `skillflowctl.cmd`).** Gives a person `page`, `lint`, `edit` (serves a live browser editor until stopped — hand it to the user, do not run it as an agent), and a terminal menu. In help mode, give the user `skillflowctl` commands.
 - **`validate`.** Prints `OK`/`FAIL` with error, `todo`, and warning counts (in reverse, `OK` with warnings or with a ❓ count above 0 is not done), `versions:`, and `invariants:` (by keeper; `unstated` has no `by`). Resolves the target skill from `--skill`, `skill="<path>"`, beside/above the flow file, or a unique name match in the repo, and checks `file=` paths and `ref=` defining places against it.
 - **`fmt`.** Run after every flow edit; do not lay out a flow by hand. Exit 1 without `--check` means a syntax or placement error: fix the reported line and re-run.
 - **`--draft`.** Turns completeness gaps into `todo` lines (exit 0 when only `todo`s and warnings remain). Use only while sketching; reverse, check, and sync require a clean run without `--draft`.

@@ -111,10 +111,10 @@ test("rules: a line with only `unless`, a failure deep under its branch, and a l
   fs.writeFileSync(path.join(skill, "SKILL.md"), "# demo\nAsk unless the user said so.\n");
   fs.writeFileSync(path.join(skill, "scripts", "run.py"), "if missing:\n" + "    x = 1\n".repeat(5) + "    raise SystemExit('no input')\n");
   fs.writeFileSync(path.join(skill, "scripts", "big.py"), "x = 1\n".repeat(10_000));
-  const rules = spawnSync("node", [CLI, "rules", skill], {encoding: "utf8"}).stdout;
+  const rules = spawnSync(process.execPath, [CLI, "rules", skill], {encoding: "utf8"}).stdout;
   assert.match(rules, /^SKILL\.md:2: Ask unless the user said so\.$/m);
   assert.match(rules, /^scripts\/run\.py:7: raise SystemExit\('no input'\) {2}\[under: if missing:\]$/m);
-  const map = spawnSync("node", [CLI, "map", skill], {encoding: "utf8"}).stdout;
+  const map = spawnSync(process.execPath, [CLI, "map", skill], {encoding: "utf8"}).stdout;
   assert.match(map, /^ {2}scripts\/big\.py {2}10000 lines {2}\[name and purpose only\]$/m);
   assert.match(map, /^ {2}scripts\/run\.py {2}7 lines$/m);
 });
