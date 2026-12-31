@@ -74,7 +74,7 @@ export function resolveTarget(arg, cwd = process.cwd()) {
   let flow;
   if (stat?.isFile()) flow = path;
   else if (stat?.isDirectory()) {
-    const inside = readdirSync(path).map((name) => join(path, name)).filter(isFlowFile);
+    const inside = readdirSync(path).sort().map((name) => join(path, name)).filter(isFlowFile);
     if (inside.length !== 1) throw new InputError(inside.length ? `${arg}: ${inside.length} flow files here; pass one:\n${inside.map((file) => "  " + shown(file, cwd)).join("\n")}` : `${arg}: no flow file here (a .kdl file whose first line starts with skillflow)`);
     flow = inside[0];
   } else if (/[\\/]|\.kdl$/.test(arg)) throw new InputError(`${arg}: no such file or folder`);

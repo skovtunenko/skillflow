@@ -4,4 +4,4 @@
 set -euo pipefail
 
 rm -rf _site
-node site/build.mjs --skill skills/skillflow --license LICENSE --out _site
+sh .mise/js.sh site/build.mjs --skill skills/skillflow --license LICENSE --out _site

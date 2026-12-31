@@ -24,7 +24,11 @@ const DRAWN_TEXT = (from, to) => `(() => { const text = document.getElementById(
   }
   const box = range.getBoundingClientRect(); return {left: box.left, right: box.right, middle: (box.top + box.bottom) / 2}; })()`;
 const BOX = (selector) => `(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return {left: box.left, right: box.right, middle: (box.top + box.bottom) / 2, height: box.height}; })()`;
-const FRAMES_AT_REST = "Promise.all([...document.querySelectorAll('#flds .fld')].flatMap((frame) => frame.getAnimations()).map(({finished}) => finished)).then(() => true)";
+const FRAMES_AT_REST = `(async () => {
+  const moving = () => [...document.querySelectorAll('#flds .fld')].flatMap((frame) => frame.getAnimations()).filter(({playState}) => playState === 'running');
+  while (moving().length) await Promise.allSettled(moving().map(({finished}) => finished));
+  return true;
+})()`;
 const near = (got, want, what, px = 1) => assert.ok(Math.abs(got - want) <= px, `${what}: ${got} is not within ${px} px of ${want}`);
 
 async function sourceOnly(name, change = (html) => html) {

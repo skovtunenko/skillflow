@@ -1,4 +1,6 @@
 #!/bin/sh
-# skillflowctl: the SkillFlow CLI for a person; `skillflowctl help` lists the commands.
+# skillflowctl: the SkillFlow CLI for a person and for an agent; `skillflowctl help` lists the commands.
 export SKILLFLOW_PROG=skillflowctl
-exec node "$(dirname "$(realpath "$0")")/scripts/skillflow.mjs" "$@"
+scripts=$(dirname "$(realpath "$0")")/scripts
+if bun --version >/dev/null 2>&1; then exec bun --config="$scripts/bunfig.toml" --no-env-file "$scripts/skillflow.mjs" "$@"; fi
+exec node "$scripts/skillflow.mjs" "$@"

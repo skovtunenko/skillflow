@@ -1,4 +1,4 @@
-skillflow 1.0 skill-version="2026.1230.2" skillflow-version="2026.1225.6"
+skillflow 1.0 skill-version="2026.1231.1" skillflow-version="2026.1225.6"
 
 context "Contract mode designs a feature contract in a project of any language with the user in rounds of decisions. The project files get a checked skeleton that does no useful work." {
 	input feature "The feature goal and its domain context, from the conversation."

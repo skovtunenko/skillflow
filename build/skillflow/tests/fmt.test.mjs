@@ -201,6 +201,6 @@ describe("fmt command", () => {
 
   test("the usage lists fmt and --check", () => {
     assert.match(cli(["--help"]).out, /fmt FLOW +format a flow file in place/);
-    assert.match(cli(["fmt", "--help"]).out, /usage: node skillflow\.mjs fmt FLOW \[--check\]/);
+    assert.ok(cli(["fmt", "--help"]).out.includes(`usage: ${process.versions.bun ? "bun" : "node"} skillflow.mjs fmt FLOW [--check]`));
   });
 });

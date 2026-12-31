@@ -1,5 +1,6 @@
 // The flow address: `#kdl=` and the flow's text, compressed with deflate-raw and written in base64url. A rendered page opens it in its
 // sandbox editor. The browser keeps the part after # to itself, so the text never goes to a server.
+// `?skill=<name>` before it is optional: the name of the skill that the flow describes. The page shows it as its title.
 
 /** Characters: a longer link breaks in some browsers and chats, so Copy link refuses it. */
 export const LINK_LIMIT = 32_000;
@@ -12,6 +13,8 @@ export async function flowHash(text) {
   for (const byte of new Uint8Array(bytes)) binary += String.fromCharCode(byte);
   return PREFIX + btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
+
+export const skillOfLink = (search) => /^[a-z0-9][a-z0-9-]{0,63}$/.exec(new URLSearchParams(search).get("skill") ?? "")?.[0] ?? null;
 
 export async function readFlowHash(hash) {
   if (!hash.startsWith(PREFIX)) return null;

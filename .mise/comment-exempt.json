@@ -1,5 +1,0 @@
-{
-"vendored or forked": ["/_vendor/", "/upstream/", "/drawio-skill/"],
-"read by a skill": ["/fixtures/", "/test-fixtures/", "/docs/"],
-"written into other projects": ["contract-mode/"]
-}

@@ -79,7 +79,7 @@ function grade(name, runDir) {
   const ws = path.join(runDir, "ws"), before = JSON.parse(fs.readFileSync(path.join(runDir, "before.json"), "utf8")), after = sha256ByPath(ws);
   const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((file) => before[file] !== after[file]).sort();
   const inSkill = (file) => file.startsWith(`${TARGET}/`);
-  const validate = (flow, ...flags) => spawnSync("node", [CLI, "validate", path.join(ws, flow), ...flags], {encoding: "utf8"});
+  const validate = (flow, ...flags) => spawnSync(process.execPath, [CLI, "validate", path.join(ws, flow), ...flags], {encoding: "utf8"});
   const boxes = [];
   const box = (text, pass, detail = "") => { boxes.push([pass, text + (detail && !pass ? `: ${detail}` : "")]); };
   const unchanged = (text, files) => box(text, files.length === 0, files.join(", "));

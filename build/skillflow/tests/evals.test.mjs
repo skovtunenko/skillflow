@@ -7,7 +7,7 @@ import {CASES, FLOW, grade, setup} from "../evals/evalkit.mjs";
 import {SKILL} from "./skill-path.mjs";
 import {tmpDir} from "./tmp.mjs";
 
-const validate = (ws) => spawnSync("node", [path.join(SKILL, "scripts/skillflow.mjs"), "validate", path.join(ws, FLOW)], {encoding: "utf8"});
+const validate = (ws) => spawnSync(process.execPath, [path.join(SKILL, "scripts/skillflow.mjs"), "validate", path.join(ws, FLOW)], {encoding: "utf8"});
 const quiet = (run) => { const log = console.log; console.log = () => {}; try { return run(); } finally { console.log = log; } };
 
 test("every case sets up, and its seeded differences apply exactly once", () => {
