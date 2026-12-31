@@ -3,15 +3,13 @@
 // which view is first: 'gs' Graph, 'sg' Source.
 const KEY = "skillflow-editor", VIEWS = ["graph", "source"], SPLITS = ["one", "cols", "rows"], MODES = ["edit", "read"];
 
-/** The graph's share of the page in percent, kept inside 20–80 so neither side closes. */
-export const clampRatio = (percent) => Math.min(80, Math.max(20, Math.round(Number(percent)) || 55)); // 55: the default share, a little more than half for the graph, as in viewer/model.js
+const DEFAULT_SHARE_WITH_MORE_ROOM_FOR_THE_GRAPH = 55, SHARE_THAT_KEEPS_BOTH_VIEWS_OPEN = {least: 20, most: 80};
+export const clampRatio = (percent) => Math.min(SHARE_THAT_KEEPS_BOTH_VIEWS_OPEN.most, Math.max(SHARE_THAT_KEEPS_BOTH_VIEWS_OPEN.least, Math.round(Number(percent)) || DEFAULT_SHARE_WITH_MORE_ROOM_FOR_THE_GRAPH));
 
 export const prefsPair = ({view, split, ratio, srcMode, panelShut, dir, order}) => `${KEY}=${view}.${split || "one"}.${clampRatio(ratio)}.${srcMode}.${panelShut ? "shut" : "open"}.${split || dir || "cols"}.${order === "sg" ? "sg" : "gs"}`;
 
 export function readPrefs(saved, narrow = false) {
   const [view, split, ratio, mode, panel, dir, order] = new RegExp(`(?:^|;\\s*)${KEY}=([^;]*)`).exec(saved ?? "")?.[1].split(".") ?? [];
-  // ratio 55: the default share, a little more than half for the graph, as in viewer/model.js
-  if (!VIEWS.includes(view) || !SPLITS.includes(split) || !MODES.includes(mode)) return {view: "source", split: narrow ? "" : "cols", ratio: 55, srcMode: "edit", panelShut: true, dir: "cols", order: "gs"};
-  // a pair of an earlier version has no turn: the split it names, else side by side
+  if (!VIEWS.includes(view) || !SPLITS.includes(split) || !MODES.includes(mode)) return {view: "source", split: narrow ? "" : "cols", ratio: DEFAULT_SHARE_WITH_MORE_ROOM_FOR_THE_GRAPH, srcMode: "edit", panelShut: true, dir: "cols", order: "gs"};
   return {view, split: split === "one" ? "" : split, ratio: clampRatio(ratio), srcMode: mode, panelShut: panel !== "open", dir: split !== "one" ? split : dir === "rows" ? "rows" : "cols", order: order === "sg" ? "sg" : "gs"};
 }

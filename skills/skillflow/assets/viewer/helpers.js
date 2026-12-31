@@ -31,6 +31,7 @@
     });
     return box.childNodes.length ? box : null;
   }
+  var MOST_PROSE_LINES_ON_A_CARD = 3;
   function cardProse(text) {
     var wrap = el('div', 'nb'), rows = [], inner = 0;
     function count(list) { Object.keys(list.subs || {}).forEach(function (k) { inner += list.subs[k].items.length; count(list.subs[k]); }); }
@@ -39,12 +40,12 @@
       b.items.forEach(function (_, i) { rows.push({ b: b, i: i }); });
       count(b);
     });
-    var shown = Math.min(rows.length, 3);
+    var shown = Math.min(rows.length, MOST_PROSE_LINES_ON_A_CARD);
     if (rows.length - shown + inner) shown = Math.min(shown, 2);
     var more = rows.length - shown + inner, list = null;
     rows.slice(0, shown).forEach(function (r, k) {
       if (r.b.type === 'p') {
-        var c = inline(el('div', 'cl'), r.b.text); c.style.webkitLineClamp = k === shown - 1 && !more ? 3 - k : 1;
+        var c = inline(el('div', 'cl'), r.b.text); c.style.webkitLineClamp = k === shown - 1 && !more ? MOST_PROSE_LINES_ON_A_CARD - k : 1;
         wrap.appendChild(c); list = null;
         return;
       }
@@ -65,22 +66,20 @@
     b.addEventListener('click', onClick);
     return b;
   }
-  // a visible-text button keeps its text as its name; `tip` is its tooltip (toast.js), and its description for a screen reader while it shows
   function tipped(b, tip) { b.dataset.tip = tip; return b; }
-  // A mark that slides under the picked item of a row; `picked` is the selector of that item. Returns the function that moves the mark there.
-  // The mark moves without a transition the first time, so a new page and a redrawn header show no slide.
-  function slider(row, picked) {
+  function slider(row, selectorOfThePickedItem) {
     var thumb = el('i', 'thumb'); thumb.setAttribute('aria-hidden', 'true'); row.insertBefore(thumb, row.firstChild);
-    function slide() {
-      var on = row.querySelector(picked);
+    function slideFromTheNextMoveOn() { thumb.classList.add('go'); }
+    function moveTheMark() {
+      var on = row.querySelector(selectorOfThePickedItem), rowIsNotShownYet = !!on && !on.offsetWidth;
       thumb.hidden = !on;
-      if (!on || !on.offsetWidth) return;  // the row is not shown yet: its size change comes when it is
+      if (!on || rowIsNotShownYet) return;
       thumb.style.width = on.offsetWidth + 'px'; thumb.style.height = on.offsetHeight + 'px';
       thumb.style.transform = 'translate(' + on.offsetLeft + 'px,' + on.offsetTop + 'px)';
-      if (!thumb.classList.contains('go')) requestAnimationFrame(function () { thumb.classList.add('go'); });
+      if (!thumb.classList.contains('go')) requestAnimationFrame(slideFromTheNextMoveOn);
     }
-    sized(slide).observe(row);
-    return slide;
+    sized(moveTheMark).observe(row);
+    return moveTheMark;
   }
   function execChip(by) {
     var c = el('span', 'ex'); c.style.setProperty('--x', 'var(--' + (EXEC[by] ? by : 'muted') + ')');
@@ -100,8 +99,6 @@
     return list;
   }
   function hhmm(t) { var d = new Date(t); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
-  // stored times are UTC; the page shows them in the reader's local time with the day: "today 21:31", "Nov 8, 21:31",
-  // "Nov 8, 2025, 21:31"; the tooltip and the export keep UTC
   function shortDate(iso) {
     var d = new Date(iso), now = new Date();
     if (isNaN(d)) return iso.slice(0, 10);
@@ -109,11 +106,10 @@
     return d.toLocaleDateString('en', d.getFullYear() === now.getFullYear() ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' }) + ', ' + hhmm(iso);
   }
   function copyText(text, done) {
-    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(fallbackCopy(text)); });
-    else done(fallbackCopy(text));
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(copyWithoutTheClipboardApi(text)); });
+    else done(copyWithoutTheClipboardApi(text));
   }
-  // file:// pages may lack the async clipboard; a hidden textarea works there
-  function fallbackCopy(text) {
+  function copyWithoutTheClipboardApi(text) {
     var t = el('textarea'); t.value = text; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
     document.body.appendChild(t); t.select();
     var ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }

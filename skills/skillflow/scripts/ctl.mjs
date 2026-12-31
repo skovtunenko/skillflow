@@ -1,16 +1,18 @@
-// The human layer of the CLI: find a flow by path or by skill name, suggest a command for a typo, and the terminal menu.
+// The human layer of the CLI: find a flow by path or by skill name, suggest a command for a typo, the terminal menu, and the state of the flows for a caller without a terminal.
 import {spawnSync} from "node:child_process";
-import {mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync} from "node:fs";
+import {accessSync, constants, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync} from "node:fs";
 import {homedir} from "node:os";
 import {basename, dirname, extname, join, relative, resolve} from "node:path";
 import {createInterface} from "node:readline/promises";
 import {styleText} from "node:util";
-import {check, editDistanceWithSwaps, findSkillDir, headerProp, InputError, load, statOrNull} from "./validate.mjs";
+import {check, editDistanceWithSwaps, findSkillDir, headerProp, InputError, load, plural, statOrNull} from "./validate.mjs";
 
 const FLOW_FIRST_LINE = /^\uFEFF?skillflow(?:[ \t]|$)/;
 const firstLine = (path) => { try { return readFileSync(path, "utf8").split("\n", 1)[0]; } catch { return ""; } };
 
-export const isFlowFile = (path) => extname(path) === ".kdl" && FLOW_FIRST_LINE.test(firstLine(path));
+const isClosedToTheUser = (path) => { try { accessSync(path, constants.R_OK); return false; } catch (error) { return ["EACCES", "EPERM"].includes(error.code); } };
+
+export const isFlowFile = (path) => extname(path) === ".kdl" && (FLOW_FIRST_LINE.test(firstLine(path)) || isClosedToTheUser(path));
 
 const skillProp = (path) => /\bskill="([^"]*)"/.exec(firstLine(path))?.[1] ?? null;
 const withoutVersion = (name) => name.replace(/[-_@.]v?\d+(?:\.\d+)*$/, "");
@@ -32,8 +34,8 @@ function gitRoot(cwd) {
 
 const entriesOrNone = (dir) => { try { return readdirSync(dir, {withFileTypes: true}); } catch { return []; } };
 
-// shortcut: 6 folder levels, so a run from the home folder ends fast; a deeper flow outside git needs its path
-function filesBelow(dir, out = [], depth = 6) {
+const MOST_FOLDER_LEVELS_OF_A_FAST_SEARCH = 6;
+function filesBelow(dir, out = [], depth = MOST_FOLDER_LEVELS_OF_A_FAST_SEARCH) {
   if (depth < 0) return out;
   for (const entry of entriesOrNone(dir)) {
     if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
@@ -43,10 +45,10 @@ function filesBelow(dir, out = [], depth = 6) {
   return out;
 }
 
+const BYTES_FOR_THE_PATHS_OF_A_LARGE_REPOSITORY = 64 << 20;
 export function findFlows(cwd = process.cwd()) {
   const root = gitRoot(cwd);
-  // maxBuffer: 64 MB, because the flow and SKILL.md paths of a large repository can pass Node's default of 1 MB
-  const listed = root && spawnSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.kdl", "*SKILL.md"], {cwd: root, encoding: "utf8", maxBuffer: 64 << 20});
+  const listed = root && spawnSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.kdl", "*SKILL.md"], {cwd: root, encoding: "utf8", maxBuffer: BYTES_FOR_THE_PATHS_OF_A_LARGE_REPOSITORY});
   const files = listed?.status === 0 ? listed.stdout.split("\0").filter(Boolean).map((file) => join(root, file)) : filesBelow(resolve(cwd));
   return {
     flows: files.filter(isFlowFile).sort(),
@@ -95,11 +97,13 @@ export function suggestCommand(word, commands) {
   return best?.[1] ?? null;
 }
 
+const stateOf = (errors) => (errors === null ? "unreadable" : errors ? plural(errors, "error") : "ok");
+
 export function menuRows(entries, last, paint = (style, text) => text) {
   const width = Math.max(...entries.map(({name}) => name.length));
   return entries.map(({name, flow, errors}, index) => {
-    const [style, state] = errors === null ? ["yellow", "unreadable"] : errors ? ["red", `${errors} error${errors === 1 ? "" : "s"}`] : ["green", "ok"];
-    return `${flow === last ? "›" : " "}${String(index + 1).padStart(3)}  ${name.padEnd(width)}  ${paint(style, state.padEnd(10))}  ${paint("dim", flow)}`;
+    const style = errors === null ? "yellow" : errors ? "red" : "green";
+    return `${flow === last ? "›" : " "}${String(index + 1).padStart(3)}  ${name.padEnd(width)}  ${paint(style, stateOf(errors).padEnd(10))}  ${paint("dim", flow)}`;
   });
 }
 
@@ -120,18 +124,41 @@ export function ask(prompt, text) {
   });
 }
 
+const NO_FLOWS = "no flow files here; a flow file is a .kdl file whose first line starts with skillflow";
+function flowEntries(cwd) {
+  const {flows, skills} = findFlows(cwd);
+  return flows.map((file) => {
+    let errors = null;
+    try { errors = check(file, skillOf(file, skills)).report.errors.length; } catch {}
+    return {name: flowName(file), flow: shown(file, cwd), errors};
+  });
+}
+
+const withoutLeadingDash = (path) => (path.startsWith("-") ? `./${path}` : path);
+const forShell = (path) => (/^[\w./@+-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`);
+export function stateLines(entries, program) {
+  if (!entries.length) return [NO_FLOWS, `next: ${program} --help`];
+  const broken = entries.filter(({errors}) => errors !== 0), unreadable = broken.filter(({errors}) => errors === null).length;
+  const widthOf = (texts) => Math.max(...texts.map((text) => text.length));
+  const names = widthOf(broken.map(({name}) => name)), states = widthOf(broken.map(({errors}) => stateOf(errors)));
+  return [
+    `${plural(entries.length, "flow")} · ${broken.length - unreadable} with errors${unreadable ? ` · ${unreadable} unreadable` : ""}`,
+    ...broken.map(({name, flow, errors}) => `  ${name.padEnd(names)}  ${stateOf(errors).padEnd(states)}  ${flow}`),
+    `next: ${program} ${broken.length ? `validate ${forShell(withoutLeadingDash(broken[0].flow))}` : "--help"}`,
+  ];
+}
+
+export function runState(program, cwd = process.cwd()) {
+  console.log(stateLines(flowEntries(real(cwd)), program).join("\n"));
+  return 0;
+}
+
 export async function runMenu(run, cwd = process.cwd()) {
   cwd = real(cwd);
   const color = !process.env.NO_COLOR;
   const paint = (style, text) => (color ? styleText(style, text, {validateStream: false}) : text);
-  const {flows, skills} = findFlows(cwd);
-  if (!flows.length) { console.error("no flow files here; a flow file is a .kdl file whose first line starts with skillflow"); return 2; }
-  const entries = flows.map((file) => {
-    const flow = shown(file, cwd);
-    let errors = null;
-    try { errors = check(file, skillOf(file, skills)).report.errors.length; } catch {}
-    return {name: flowName(file), flow, errors};
-  });
+  const entries = flowEntries(cwd);
+  if (!entries.length) { console.error(NO_FLOWS); return 2; }
   const repository = gitRoot(cwd) ?? resolve(cwd), all = lastChoicesOrNone(), last = all[repository] ?? {};
   console.log(menuRows(entries, last.flow, paint).join("\n"));
   console.log(`${paint("dim", "type a number or a name; Enter takes the one in [ ]")}  ${paint("bold", "quit: q, Ctrl+C, or Ctrl+D")}`);

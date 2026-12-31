@@ -1,4 +1,3 @@
-// Command-line errors: the error comes first, in the usage's own words, then only the usage line that fixes it.
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
 import fs from "node:fs";
@@ -22,7 +21,7 @@ const error = (...args) => fails(...args)[0];
 test("an unknown flag is named with the command's valid flags", () => {
   assert.equal(error("validate", "flow.kdl", "--skil", "x"), "error: unknown flag --skil for validate; valid flags: --skill, --draft");
   assert.equal(error("render", "flow.kdl", "--out", "p.html"), "error: unknown flag --out for render; valid flags: -o/--output, --skill, --draft");
-  assert.equal(error("--bogus"), "error: unknown flag --bogus");
+  assert.equal(error("--bogus"), "error: unknown flag --bogus; the only flag without a command: --help");
 });
 
 test("a flag the command does not take lists the ones it does", () => {
@@ -43,10 +42,12 @@ test("an error names the usage placeholders and ends with the command's usage an
   assert.deepEqual(fails("validat", "x"), ["error: unknown command validat; did you mean validate? commands: page, lint, edit, validate, render, fmt, map, rules", "more: node skillflow.mjs --help"]);
 });
 
-test("no arguments print the error, then the full usage", () => {
-  const lines = fails();
-  assert.equal(lines[0], "error: a command is needed: page, lint, edit, validate, render, fmt, map, rules");
-  assert.ok(lines.includes("commands:"), lines.join("\n"));
+test("no arguments and no terminal: the state of the flows, exit 0; flags without a command are an error", () => {
+  const {status, stdout, stderr} = run();
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /^(\d+ flows? · \d+ with errors|no flow files here)/);
+  assert.equal(stderr, "");
+  assert.deepEqual(fails("--draft"), ["error: a command is needed: page, lint, edit, validate, render, fmt, map, rules", "more: node skillflow.mjs --help"]);
 });
 
 test("--help, help, and <command> --help exit 0; one command shows only its flags", () => {

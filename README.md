@@ -169,10 +169,10 @@ the skill.
 
 ## Development
 
-The tasks need [mise](https://mise.jdx.dev/); it installs Node.js 24.
+The tasks need [mise](https://mise.jdx.dev/); it installs Node.js 24 and uv.
 
 ```bash
-mise run check   # run the tests
+mise run check   # refuse new comments and run the tests
 mise run site    # build the website into _site/
 ```
 

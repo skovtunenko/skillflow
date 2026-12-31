@@ -17,7 +17,6 @@ export function readText(path) {
   }
 }
 
-/** Write `text` over `path` through a temporary file next to it and a rename: a crash never leaves half a file. Throws the file system error. */
 export function replaceFile(path, text) {
   const target = real(path), temporary = `${target}.skillflow-${process.pid}.tmp`, mode = statOrNull(target)?.mode;
   try {

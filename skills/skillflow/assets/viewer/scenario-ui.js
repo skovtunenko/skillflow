@@ -24,9 +24,9 @@
   }
   function withPick(id, o) { var p = {}; Object.keys(state.scn).forEach(function (k) { p[k] = state.scn[k]; }); if (id) p[id] = o; return p; }
   function outcomeNote(run, f, o) {
-    if (o.o === f.pick) return { to: nextOf(run, f.id), what: 'this run' };
+    if (o.outcome === f.pick) return { to: nextOf(run, f.id), what: 'this run' };
     if (o.revise) return { to: '', what: 'redo, then ask again' };
-    var alt = scenarioRun(withPick(f.id, o.o)), d = alt.cards - run.cards;
+    var alt = scenarioRun(withPick(f.id, o.outcome)), d = alt.cards - run.cards;
     var what = alt.stop ? (alt.stop.kind === 'stop' ? 'stops on a failure' : 'ends early') : d ? (d > 0 ? '+' : '−') + plural(Math.abs(d), 'step') : 'same length';
     if (alt.stop && d) what = (d > 0 ? '+' : '−') + Math.abs(d) + ', ' + what;
     return { to: nextOf(alt, f.id), what: what, cls: alt.stop ? 'ends' : d > 0 ? 'more' : d < 0 ? 'less' : '' };
@@ -57,22 +57,19 @@
     return walk(M.flow, []);
   }
   function runPasses(run, id) { return run.rows.some(function (x) { return x.n && x.n.id === id && x.t !== 'phase'; }); }
-  // in Scenario, a card off the run offers to route the run through it: the picks that lead there, on top of the reader's picks,
-  // else on top of the defaults when another pick of the reader ends the run before the card
   function scnRoute(n) {
     if (!scenarioOn() || n.kind === 'phase') return null;
     var run = scenarioRun(), row = run.rows.filter(function (x) { return x.n && x.n.id === n.id && x.t !== 'phase'; })[0];
     if (row) return el('p', 'scroute on', row.num ? 'Step ' + row.num + ' of this run.' : 'On this run.');
-    var need = picksTo(n.id) || [], tries = [withPick(), {}].map(function (p) { need.forEach(function (x) { p[x[0]] = x[1]; }); return p; });
+    var need = picksTo(n.id) || [], readersPicks = withPick(), defaults = {}, tries = [readersPicks, defaults].map(function (p) { need.forEach(function (x) { p[x[0]] = x[1]; }); return p; });
     var picks = tries.filter(function (p) { return runPasses(scenarioRun(p), n.id); })[0];
     if (!picks) return el('p', 'scroute', 'No run of this flow passes this card.');
-    // the answers that change, in run order: the ones the card needs, and the reader's picks that go back to the defaults
     var to = scenarioRun(picks), needs = {};
     need.forEach(function (x) { needs[x[0]] = 1; });
-    var list = to.rows.filter(function (x) { var f = x.fork; return f && (run.forks[f.id] ? run.forks[f.id].pick !== f.pick : needs[f.id]); }).map(function (x) {
+    var answersThatChange = to.rows.filter(function (x) { var f = x.fork; return f && (run.forks[f.id] ? run.forks[f.id].pick !== f.pick : needs[f.id]); }).map(function (x) {
       return title(x.n) + ' → ' + (x.fork.pick === 'fails' ? 'catch' : x.fork.pick);
     });
-    return add(el('div', 'scroute off'), el('p', null, 'This run skips this card.' + (list.length ? ' It takes: ' + list.join(', ') + '.' : '')),
+    return add(el('div', 'scroute off'), el('p', null, 'This run skips this card.' + (answersThatChange.length ? ' It takes: ' + answersThatChange.join(', ') + '.' : '')),
       button('btn primary', [glyph('route'), 'Run through this card'], function () {
         var was = withPick(), before = run.cards;
         state.scn = picks; showScn();
@@ -148,8 +145,8 @@
     });
     function rowEl(x) {
       var n = x.n, li;
-      // a top-level phase is its group's header; a phase inside it keeps its own line
-      if (x.t === 'phase') return grouped && M.flow.indexOf(n) >= 0 ? null : add(el('li', 'sc-ph'), glyph('phase'), el('span', null, n.name));
+      var headerOfItsGroup = grouped && M.flow.indexOf(n) >= 0;
+      if (x.t === 'phase') return headerOfItsGroup ? null : add(el('li', 'sc-ph'), glyph('phase'), el('span', null, n.name));
       var id = n ? n.id : '__end', isNew = state.scnSeen && !prev[x.t + id];
       seen[x.t + id] = true;
       if (x.t === 'repeat') {
@@ -184,8 +181,8 @@
       state.scnAt = li.dataset.at; Array.prototype.forEach.call(list.querySelectorAll('.at'), function (o) { o.classList.remove('at'); }); li.classList.add('at');
       atIx = stepOfRow[allRows.indexOf(li)];
       segs.forEach(function (s, i) { if (i === atIx) s.setAttribute('aria-current', 'step'); else s.removeAttribute('aria-current'); });
-      // a long run scrolls; the frame waits until the summary is in the page
-      window.requestAnimationFrame(function () { if (segs[atIx]) strip.scrollLeft = segs[atIx].offsetLeft - strip.clientWidth / 2; });
+      function scrollStripToTheStep() { if (segs[atIx]) strip.scrollLeft = segs[atIx].offsetLeft - strip.clientWidth / 2; }
+      window.requestAnimationFrame(scrollStripToTheStep);
       posEl.textContent = (atIx + 1) + ' / ' + N;
     }
     function setAt(i, center) {
@@ -207,14 +204,14 @@
     seg.setAttribute('aria-label', (n.kind === 'step' ? 'Result' : n.kind === 'gate' ? 'Your answer' : 'Outcome') + ': ' + (n.kind === 'step' ? title(n) : firstLine(n.question || n.prose) || title(n)));
     var opts = f.opts.map(function (o, i) {
       var note = outcomeNote(run, f, o);
-      var b = button('opt' + (o.ends ? ' ends' : '') + (o.revise ? ' rev' : ''), [add(el('span', 'on'), o.revise ? glyph('loop') : null, o.o === 'fails' ? 'catch' : o.o),
-        el('span', 'oc' + (note.cls ? ' ' + note.cls : ''), (note.to && note.to !== (o.o === 'fails' ? 'catch' : o.o) ? '→ ' + note.to + ' · ' : '') + note.what)], function () { pickOutcome(f.id, o.o); });
-      b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(o.o === f.pick)); b.tabIndex = o.o === f.pick ? 0 : -1; b.dataset.o = o.o;
+      var b = button('opt' + (o.ends ? ' ends' : '') + (o.revise ? ' rev' : ''), [add(el('span', 'on'), o.revise ? glyph('loop') : null, o.outcome === 'fails' ? 'catch' : o.outcome),
+        el('span', 'oc' + (note.cls ? ' ' + note.cls : ''), (note.to && note.to !== (o.outcome === 'fails' ? 'catch' : o.outcome) ? '→ ' + note.to + ' · ' : '') + note.what)], function () { pickOutcome(f.id, o.outcome); });
+      b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(o.outcome === f.pick)); b.tabIndex = o.outcome === f.pick ? 0 : -1; b.dataset.o = o.outcome;
       if (o.revise) b.dataset.tip = 'Ask for changes: the work is redone and the gate asks again';
       b.addEventListener('keydown', function (e) {
         var d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
         if (!d) return;
-        e.preventDefault(); pickOutcome(f.id, f.opts[(i + d + f.opts.length) % f.opts.length].o);
+        e.preventDefault(); pickOutcome(f.id, f.opts[(i + d + f.opts.length) % f.opts.length].outcome);
       });
       return b;
     });

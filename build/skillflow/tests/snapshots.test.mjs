@@ -1,5 +1,3 @@
-// Snapshot tests: CLI `validate` output and the render model for fixture flows.
-// UPDATE_SNAPSHOTS=1 rewrites tests/snapshots/ instead of comparing.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";

@@ -1,4 +1,3 @@
-// The human layer: skillflowctl, the lookup of a flow by path or skill name, page and lint, the typo hint, the menu rows, and the way out of the menu.
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
 import fs from "node:fs";
@@ -6,7 +5,7 @@ import path from "node:path";
 import {test} from "node:test";
 import {tmpDir} from "./tmp.mjs";
 import {SKILL, skillUrl} from "./skill-path.mjs";
-const {ask, flowNames, menuRows, resolveTarget, suggestCommand} = await import(skillUrl("scripts/ctl.mjs"));
+const {ask, flowNames, menuRows, resolveTarget, stateLines, suggestCommand} = await import(skillUrl("scripts/ctl.mjs"));
 
 const CTL = path.join(SKILL, "skillflowctl");
 const PRINTS_KEYCHAIN_ERRORS_TO_STDERR_IN_A_SANDBOX = "NODE_USE_SYSTEM_CA";
@@ -99,12 +98,38 @@ test("validate resolves a mirrored skill folder automatically without --skill or
   }
 });
 
-test("without arguments and without a terminal: the usage, no color, exit 2", () => {
+test("without arguments and without a terminal: the number of flows, only the broken ones, the next command, no color, exit 0", () => {
   const {NO_COLOR: nodeWarnsOnStderrThatForceColorWins, ...env} = process.env;
-  const result = spawnSync(CTL, [], {encoding: "utf8", env: {...env, FORCE_COLOR: "1"}});
-  assert.equal(result.status, 2);
-  assert.match(result.stderr, /^error: a command is needed: page, lint, /);
-  assert.doesNotMatch(result.stderr, /\x1b\[/);
+  const state = (dir) => {
+    const {status, stdout, stderr} = spawnSync(CTL, [], {cwd: dir, encoding: "utf8", env: {...env, FORCE_COLOR: "1"}});
+    assert.deepEqual([status, stderr], [0, ""]);
+    return stdout;
+  };
+  const skill = "---\nname: x\nmetadata:\n  version: \"1.0\"\n---\n# x\n## Step 1\n", good = 'skillflow 1.0 skill-version="1.0"\n\nstep a ref="Step 1" by=llm\n';
+  const dir = tree({"good/SKILL.md": skill, "good/flow.kdl": good, "a bad/SKILL.md": skill, "a bad/flow.kdl": 'skillflow 1.0 skill-version="1.0"\n\nstep a ref="Step 1" by=robot\n'}, true);
+  assert.equal(state(dir), "2 flows · 1 with errors\n  a bad  1 error  a bad/flow.kdl\nnext: skillflowctl validate 'a bad/flow.kdl'\n");
+  fs.writeFileSync(path.join(dir, "a bad/flow.kdl"), good);
+  assert.equal(state(dir), "2 flows · 0 with errors\nnext: skillflowctl --help\n");
+  assert.equal(state(tree({"a.md": "x\n"}, true)), "no flow files here; a flow file is a .kdl file whose first line starts with skillflow\nnext: skillflowctl --help\n");
+});
+
+test("a flow file that the user may not read is counted and listed, and a deleted one is not", {skip: process.getuid?.() === 0 && "root reads every file"}, () => {
+  const dir = tree({"x/flow.kdl": FLOW, "gone/flow.kdl": FLOW}, true);
+  assert.equal(spawnSync("git", ["add", "."], {cwd: dir}).status, 0);
+  fs.rmSync(path.join(dir, "gone/flow.kdl"));
+  fs.chmodSync(path.join(dir, "x/flow.kdl"), 0o000);
+  const {status, stdout} = ctl(dir);
+  assert.equal(status, 0);
+  assert.equal(stdout, "1 flow · 0 with errors · 1 unreadable\n  x  unreadable  x/flow.kdl\nnext: skillflowctl validate x/flow.kdl\n");
+});
+
+test("the next command takes a file name that starts with a dash", () => {
+  assert.equal(stateLines([{name: "x", flow: "-x.kdl", errors: 1}], "skillflowctl").at(-1), "next: skillflowctl validate ./-x.kdl");
+});
+
+test("a flow that cannot be read is listed apart from the flows with errors", () => {
+  const lines = stateLines([{name: "x", flow: "x/flow.kdl", errors: 2}, {name: "ok", flow: "ok.kdl", errors: 0}, {name: "long", flow: "y.kdl", errors: null}], "skillflowctl");
+  assert.deepEqual(lines, ["3 flows · 1 with errors · 1 unreadable", "  x     2 errors    x/flow.kdl", "  long  unreadable  y.kdl", "next: skillflowctl validate x/flow.kdl"]);
 });
 
 test("a typo names the nearest command", () => {

@@ -1,4 +1,3 @@
-// Guards for rules and states that no other test pinned: each case fails when its rule is deleted from the validator.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";

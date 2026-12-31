@@ -1,4 +1,3 @@
-// No box of the page or the editor has a bar of colour at its side: a state is a background or a frame, a kind is an icon and a label.
 import assert from "node:assert/strict";
 import path from "node:path";
 import {test} from "node:test";

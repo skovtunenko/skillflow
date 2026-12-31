@@ -9,22 +9,13 @@ export const opened = (disk) => ({base: disk, ending: disk.includes("\r\n") ? "\
 
 export const isDirty = (sync, text) => toDisk(text, sync.ending) !== sync.base;
 
-/**
- * The file changed to `disk` (null: removed) while the editor holds `text`. Returns {sync, action}:
- * "load" (no unsaved edits: show the new text), "conflict" (unsaved edits: the next save is refused),
- * "removed" (the next save writes the file again), or "none".
- */
-export function outside(sync, text, disk) {
+export function outside(sync, editorText, disk) {
   if (disk === null) return {sync: {...sync, base: null}, action: sync.base === null ? "none" : "removed"};
   if (disk === sync.base) return {sync, action: "none"};
-  if (toDisk(text, sync.ending) === disk) return {sync: opened(disk), action: "none"};
-  return isDirty(sync, text) ? {sync, action: "conflict"} : {sync: opened(disk), action: "load"};
+  if (toDisk(editorText, sync.ending) === disk) return {sync: opened(disk), action: "none"};
+  return isDirty(sync, editorText) ? {sync, action: "conflict"} : {sync: opened(disk), action: "load"};
 }
 
-/**
- * The whole lines where `before` and `after` differ: {start, end}, where `after` is before.slice(0, start) + a middle + before.slice(before.length - end).
- * A whole new text goes into the text field as these lines only: Chrome takes about half a second to insert 150 lines as typing.
- */
 export function differingLines(before, after) {
   const most = Math.min(before.length, after.length);
   let start = 0, end = 0;
@@ -33,7 +24,7 @@ export function differingLines(before, after) {
   while (end < most - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
   const endCutsALine = end && before[before.length - end - 1] !== "\n";
   if (endCutsALine) { const cut = before.slice(before.length - end).indexOf("\n"); end = cut < 0 ? 0 : end - cut - 1; }
-  return {start, end};
+  return {keptStart: start, keptEnd: end};
 }
 
 export function changedLines(left, right) {

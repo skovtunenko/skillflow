@@ -67,7 +67,6 @@ function readUnits(lines, state) {
 
 function moveString(text, indent) {
   const rows = text.split(KDL_LINES), old = /^\s*/u.exec(rows.at(-1))[0];
-  // a row of only space is an empty row of the string, whatever its length
   return [rows[0], ...rows.slice(1).map((row) => (row.trim() === "" ? "" : row.startsWith(old) ? indent + row.slice(old.length) : row))].join("\n");
 }
 
@@ -106,18 +105,17 @@ function layout(text) {
   return out.length ? out.join("\n") + "\n" : "";
 }
 
-// what must not change: every token outside the layout, in order. A `"""` string is compared by the value the parser
-// gives it alone, so a string behind a `/-`, which shape() does not see, is checked too.
-const valueOf = (string) => parseFlow("x " + string).nodes[0].entries[0].getValue();
-const signature = (text) => JSON.stringify(tokens(text).filter((token) => !isSpace(token) && token.type !== T_NEWLINE)
-  .map((token) => [token.type, isLongString(token) ? valueOf(token.text) : token.type === T_COMMENT_SINGLE ? token.text.trimEnd() : token.text]));
-const shapeOf = (node) => [node.getTag(), node.getName(), node.entries.map((entry) => [entry.getName(), entry.getTag(), typeof entry.getValue(), entry.getValue()]), kids(node).map(shapeOf)];
-const shape = (doc) => JSON.stringify(doc.nodes.map(shapeOf));
+const valueTheParserGivesItAlone = (string) => parseFlow("x " + string).nodes[0].entries[0].getValue();
+const tokensOutsideTheLayout = (text) => JSON.stringify(tokens(text).filter((token) => !isSpace(token) && token.type !== T_NEWLINE)
+  .map((token) => [token.type, isLongString(token) ? valueTheParserGivesItAlone(token.text) : token.type === T_COMMENT_SINGLE ? token.text.trimEnd() : token.text]));
+const nodeWithoutLayout = (node) => [node.getTag(), node.getName(), node.entries.map((entry) => [entry.getName(), entry.getTag(), typeof entry.getValue(), entry.getValue()]), kids(node).map(nodeWithoutLayout)];
+const nodesOf = (doc) => JSON.stringify(doc.nodes.map(nodeWithoutLayout));
+export const isTheSameFlow = (text, out, doc = parseFlow(text)) => tokensOutsideTheLayout(out) === tokensOutsideTheLayout(text) && nodesOf(parseFlow(out)) === nodesOf(doc);
 
 export function formatFlow(text) {
   const doc = parseFlow(text), out = layout(text);
   let keptTheFlow;
-  try { keptTheFlow = signature(out) === signature(text) && shape(parseFlow(out)) === shape(doc) && layout(out) === out; } catch { keptTheFlow = false; }
+  try { keptTheFlow = isTheSameFlow(text, out, doc) && layout(out) === out; } catch { keptTheFlow = false; }
   if (!keptTheFlow) throw new FormatError(null, "`fmt` did not keep the flow as it was, so it wrote nothing", "this is a defect in SkillFlow: report it with this flow file");
   return out;
 }

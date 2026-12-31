@@ -1,25 +1,21 @@
 /* SkillFlow review comments as data: the intent tags, and the parse of comments from a saved page or this browser's storage, a trust boundary. */
 var sfComments = (function () {
   'use strict';
-  // [name, meaning for the export, colour token, symbol]; the order is severity: a card's badge takes the colour of its first tag here
   var INTENTS = [['Wrong', 'the node does not match how the skill works', 'fail', '✕'], ['Confusing', 'the reviewer cannot tell what the node means', 'ask', '?'],
     ['Missing', 'something the skill does is missing here', 'input', '+'], ['Simplify', 'the node is too detailed or too complex', 'code', '↘'], ['Remove', 'the node should go', 'end', '−']];
   var INTENT_NAMES = INTENTS.map(function (x) { return x[0]; });
   function newId() { return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
   function stamp(x) { var d = typeof x === 'string' && x ? new Date(x) : null; return d && !isNaN(d) ? d.toISOString() : ''; }
   function isLine(x) { return typeof x === 'number' && Math.floor(x) === x && x >= 1; }
-  // a saved page may come from another person: keep only records of the right shape
-  function cleanComments(list) {
-    var seen = Object.create(null);
+  function cleanComments(listFromAnyone) {
+    var seen = Object.create(null), SHORT_PLAIN_ID = /^[\w-]{1,64}$/;
     function text(x) { return typeof x === 'string' ? x : ''; }
-    return (Array.isArray(list) ? list : []).filter(function (c) {
+    return (Array.isArray(listFromAnyone) ? listFromAnyone : []).filter(function (c) {
       if (!c || typeof c !== 'object' || typeof c.words !== 'string') return false;
       c.intents = (Array.isArray(c.intents) ? c.intents : []).filter(function (x, i, all) { return INTENT_NAMES.indexOf(x) >= 0 && all.indexOf(x) === i; });
       if (!c.words.trim() && !c.intents.length) return false;
-      // a unique id of 1 to 64 word chars or hyphens is kept, any other is replaced, so a file cannot set a huge, odd or repeated id; newId() makes about 15
-      if (typeof c.id !== 'string' || !/^[\w-]{1,64}$/.test(c.id) || seen[c.id]) c.id = newId();
+      if (typeof c.id !== 'string' || !SHORT_PLAIN_ID.test(c.id) || seen[c.id]) c.id = newId();
       seen[c.id] = true;
-      // every field the page shows or exports gets its type here, so no foreign value reaches the export raw
       c.kind = text(c.kind); c.name = text(c.name); c.text = text(c.text); c.at = stamp(c.at);
       c.created = stamp(c.created);
       if (stamp(c.resolved)) c.resolved = stamp(c.resolved); else delete c.resolved;
@@ -35,14 +31,12 @@ var sfComments = (function () {
     if (Array.isArray(raw)) raw = { comments: raw };
     if (!raw || typeof raw !== 'object') return null;
     var rev = count(raw.rev);
-    // 80 chars caps a copy or base key read from a file or a browser slot; a longer or odd value reads as none
-    function id(x) { return typeof x === 'string' && /^[\w:-]{1,80}$/.test(x) ? x : null; }
-    // ver: the version of a saved file (its save time, also when dated ahead); from: in a browser slot, the file
-    // version the slot continues, -1 when unknown
+    var SHORT_PLAIN_KEY = /^[\w:-]{1,80}$/, UNKNOWN = -1;
+    function key(x) { return typeof x === 'string' && SHORT_PLAIN_KEY.test(x) ? x : null; }
+    var versionOfAFileIsItsSaveTime = num(raw.savedAt), fileVersionThatASlotContinues = typeof raw.from === 'number' ? num(raw.from) : UNKNOWN;
     return { v: 2, rev: rev, savedRev: Math.min(count(raw.savedRev), rev), savedAt: Date.now() >= num(raw.savedAt) ? num(raw.savedAt) : 0, updatedAt: num(raw.updatedAt),
-      ver: num(raw.savedAt), from: typeof raw.from === 'number' ? num(raw.from) : -1, copy: id(raw.copy), base: id(raw.base), comments: cleanComments(raw.comments) };
+      ver: versionOfAFileIsItsSaveTime, from: fileVersionThatASlotContinues, copy: key(raw.copy), base: key(raw.base), comments: cleanComments(raw.comments) };
   }
-  // FNV-1a: names a fresh page by its flow text
   var FNV_1A_OFFSET = 2166136261, FNV_1A_PRIME = 16777619;
   function hash(s) { var h = FNV_1A_OFFSET; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, FNV_1A_PRIME); } return (h >>> 0).toString(36); }
   return { INTENTS: INTENTS, INTENT_NAMES: INTENT_NAMES, newId: newId, stamp: stamp, cleanComments: cleanComments, readEnvelope: readEnvelope, hash: hash };

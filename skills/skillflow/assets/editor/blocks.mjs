@@ -17,7 +17,7 @@ export function blockNavigation(area, reveal) {
   }
   const room = new ResizeObserver(fit);
   room.observe(nav.parentElement);
-  room.observe(back); // A jump can change the space for names without resizing the row.
+  room.observe(back);
 
   function show() {
     const at = area.selectionDirection === "backward" ? area.selectionStart : area.selectionEnd;

@@ -5,7 +5,7 @@ import {basename, dirname, join, relative, resolve, sep} from "node:path";
 import {parseArgs} from "node:util";
 import {InvalidKdlError} from "./_vendor/bgotink-kdl/index.js";
 import {FormatError, formatFlow} from "./fmt.mjs";
-import {findFlows, flowName, resolveTarget, runMenu, skillOf, suggestCommand} from "./ctl.mjs";
+import {findFlows, flowName, resolveTarget, runMenu, runState, skillOf, suggestCommand} from "./ctl.mjs";
 import {runEdit} from "./edit.mjs";
 import {sandboxHead} from "./edit-page.mjs";
 import {real, replaceFile} from "./flow-file.mjs";
@@ -42,7 +42,7 @@ function runRender(args) {
   const title = skillDir ? basename(skillDir) : basename(dirname(real(args.flow)));
   const named = args.output === undefined;
   let stamp = null;
-  if (named) try { stamp = flowStamp(load(args.flow).doc); } catch { /* a flow that does not parse fails in check below */ }
+  if (named) try { stamp = flowStamp(load(args.flow).doc); } catch {}
   const name = `${title}${stamp ? "-" + stamp.replace(/[\\/]/g, "-") : ""}.html`;
   let page = args.output ?? join(dirname(args.flow), name);
   if (named && skillDir && real(page).startsWith(real(skillDir) + sep)) page = relative(".", join(dirname(resolve(skillDir)), name)) || name;
@@ -159,7 +159,7 @@ function examples() {
     [`${PROGRAM} page ${one}`, "format and validate the flow, then write its page"],
     [`${PROGRAM} lint ${one}`, "check only; exit 1 on a problem"],
     [`${PROGRAM} edit ${one}`, "edit in the browser: the graph follows the text"],
-    [PROGRAM, "in a terminal: pick a flow and an action from a menu; q quits"],
+    [PROGRAM, "in a terminal: pick a flow and an action from a menu; q quits\nelsewhere: count the flows and list the broken ones"],
   ]), ...(names.length ? ["", `flows here: ${names.join(", ")}`] : [])].join("\n");
 }
 
@@ -172,7 +172,7 @@ function parse(argv) {
     const command = known(argv.find((arg) => !arg.startsWith("-")));
     if (error.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION") {
       const flag = /'([^']+)'/.exec(error.message)?.[1];
-      throw commandLineError(`unknown flag ${flag}` + (command ? ` for ${command}; valid flags: ${flagList(command)}` : ""), command);
+      throw commandLineError(`unknown flag ${flag}` + (command ? ` for ${command}; valid flags: ${flagList(command)}` : "; the only flag without a command: --help"), command);
     }
     const key = /--([\w-]+)/.exec(error.message)?.[1];
     if (error.code !== "ERR_PARSE_ARGS_INVALID_OPTION_VALUE" || !Object.hasOwn(FLAG, key)) throw error;
@@ -195,13 +195,13 @@ function parse(argv) {
 }
 
 export function main(argv) {
-  if (!argv.length && process.stdin.isTTY && process.stdout.isTTY) return runMenu(main);
+  if (!argv.length) return process.stdin.isTTY && process.stdout.isTTY ? runMenu(main) : runState(PROGRAM);
   let command;
   try {
     command = parse(argv);
   } catch (error) {
     console.error(`error: ${error.message}`);
-    console.error(error.command ? `usage: ${PROGRAM} ${synopsis(error.command)}\nmore: ${PROGRAM} ${error.command} --help` : argv.length ? `more: ${PROGRAM} --help` : `\n${usage()}`);
+    console.error(error.command ? `usage: ${PROGRAM} ${synopsis(error.command)}\nmore: ${PROGRAM} ${error.command} --help` : `more: ${PROGRAM} --help`);
     return 2;
   }
   if (command.help !== undefined) { console.log(usage(command.help) + (command.help === null ? "\n\n" + examples() : "")); return 0; }

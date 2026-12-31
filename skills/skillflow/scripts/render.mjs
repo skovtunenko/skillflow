@@ -143,7 +143,6 @@ class Builder {
         if (!out[list].includes(value)) out[list].push(value);
         this.use(list, value, out.id);
         if (list !== "tools") { this.addDataRef(value, kidProps); this.keepFirstDescription(value, kidArgs); }
-        // the card says what the step asks for in the words of that step: another step can ask for the same name in other words
         if (list === "inputs" && typeof kidArgs[1] === "string") (out.asks ??= {})[value] = kidArgs[1];
       }
       if (list === "tools") for (const entry of kid.entries) if (!entry.name && TOOL_KINDS.includes(entry.getTag())) this.toolKinds[String(entry.getValue())] ??= entry.getTag();
@@ -174,9 +173,8 @@ class Builder {
         const named = new Set(out.whens.map((branch) => branch.outcome));
         out.implied = IMPLIED.filter(([outcome]) => !named.has(outcome)).map(([outcome, meaning]) => ({outcome, prose: meaning}));
       } else if (out.whens.length === 1) {
-        // grammar rule 3: the other outcome of a one-`when` decide continues after it; its label is derived and never repeats the written one
-        const otherOutcome = new Map([["yes", "no"], ["no", "yes"], ["other", "else"]]).get(out.whens[0].outcome) ?? "other";
-        out.implied = [{outcome: otherOutcome, prose: "the flow continues after the decide"}];
+        const outcomeThatIsNotWritten = new Map([["yes", "no"], ["no", "yes"], ["other", "else"]]).get(out.whens[0].outcome) ?? "other";
+        out.implied = [{outcome: outcomeThatIsNotWritten, prose: "the flow continues after the decide"}];
       }
     }
     return out;
@@ -207,7 +205,6 @@ class Builder {
   }
 
   linkMentions(flow) {
-    // each field alone, so a name never spans two fields
     const texts = [];
     for (const node of descendants(flow)) {
       for (const text of [node.question, node.prose, node.text]) if (text) texts.push([node.id, text]);
@@ -225,8 +222,7 @@ class Builder {
     }
   }
 
-  /** Match each rule's words against node names, outcomes, data, and tools; the grammar has no explicit link. */
-  linkInvariantsByWords(invariants) {
+  guessLinksOfInvariantsFromTheirWords(invariants) {
     const nodesPerOutcome = new Map();
     for (const node of this.flat) for (const outcome of new Set((node.whens ?? []).map((branch) => branch.outcome.toLowerCase()))) nodesPerOutcome.set(outcome, (nodesPerOutcome.get(outcome) ?? 0) + 1);
     for (const rule of invariants) {
@@ -261,12 +257,6 @@ class Builder {
   }
 }
 
-/**
- * Where `text` names the data item `name`, or null: the first whole-word match, in any case, with an English `s` or
- * `es` plural, a `-` in the name also matching a space or a line break. A match inside a longer word, a name joined by
- * `-` or `_`, a path, a file name, or after `@` or `#` does not count. The result quotes one line around the match:
- * {before, word, after}, cut at words, with … where it is cut, and without a list mark at its start.
- */
 export const findMention = (text, name) => mentionMatcherForManyTexts(name)(text);
 
 export function mentionMatcherForManyTexts(name) {
@@ -305,7 +295,7 @@ export function buildModel(doc, text, title, source, errors, example = null, anc
   const builder = new Builder(doc, text);
   const context = builder.context();
   const flow = builder.block(doc.nodes);
-  builder.linkInvariantsByWords(context.invariants);
+  builder.guessLinksOfInvariantsFromTheirWords(context.invariants);
   builder.linkMentions(flow);
   const orphans = builder.orphans.map((note) => ({text: note, node: null}));
   const versionThatLastChecked = headerProp(doc, "skillflow-version");
@@ -355,19 +345,16 @@ export const jsonSafeInsideScript = (model) => JSON.stringify(model)
 
 const escapeHtml = (text) => text.replace(/[&<>"']/g, (char) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#x27;"})[char]);
 
-// the viewer's parts in assets/viewer/, in page order: they share one function scope, so this order is their run order
 export const VIEWER_PARTS = ["model.js", "comment-store.js", "helpers.js", "shell.js", "layout.js", "canvas.js", "canvas-input.js", "navigation.js",
   "scenario.js", "scenario-ui.js", "panels.js", "review-ui.js", "toast.js", "save.js", "keys.js", "code-view.js", "source.js", "help-check-start.js"];
+const oneScopeInRunOrder = (parts) => parts.map((name) => readFileSync(join(ASSETS, "viewer", name), "utf8")).join("");
 
-// The parts are the body of sfStart, which draws one model into the page; skillflow.boot draws another in its place.
-// An edit page (model.edit) starts no viewer by itself: its editor starts one, with itself as the host.
 export const viewerScript = () => "/* SkillFlow interactive viewer v2. Reads the JSON model in #flow-model; flow text only ever goes in via textContent. */\n(function () {\n  'use strict';\n" +
-  "  function sfStart(M, host, carry) {\n" + VIEWER_PARTS.map((name) => readFileSync(join(ASSETS, "viewer", name), "utf8")).join("") + "  }\n" +
+  "  function sfStart(M, host, carry) {\n" + oneScopeInRunOrder(VIEWER_PARTS) + "  }\n" +
   "  var sfFirst = JSON.parse(document.getElementById('flow-model').textContent);\n" +
   "  window.skillflow = Object.freeze({ boot: function (model, host) { sfStart(model, host || null, null); } });\n" +
   "  if (!sfFirst.edit) sfStart(sfFirst, null, null);\n})();\n";
 
-// the viewer's DOM-free files in assets/viewer-lib/: each declares one name, `sf…`, which the viewer reads; Node tests run each alone
 export const VIEWER_LIBS = ["text.js", "comments.js", "kdl.js", "geometry.js"];
 
 function helpHtmlWithNotices() {

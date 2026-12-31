@@ -1,10 +1,11 @@
 ---
 name: skillflow
-description: Describes a skill's workflow as a KDL flow file, checks and syncs the skill against it, and renders it as an HTML page. Use when the user says "skillflow", alone or with a subcommand, when the user pastes a review that a flow page exported, or after a change to a skill whose folder has a flow file (flow.kdl or a .kdl file named after the skill).
+description: Describes a skill's workflow as a KDL flow file, checks and syncs the skill against it, and renders it as an HTML page. Use when the user says "skillflow", alone or with a subcommand, when the user pastes a review that a flow page exported, or before a release that includes a skill with a flow file.
 metadata:
-  version: "2026.12.26.2"
+  version: "2026.12.31.4"
   kind: tool
   state: stateful
+  author: skovtunenko
 ---
 
 # SkillFlow
@@ -42,6 +43,7 @@ node <skillflow-dir>/scripts/skillflow.mjs rules <target-skill-dir>
 
 Run `--help` or `<command> --help` for full flags and exit codes. Agent rules:
 
+- **No arguments.** Prints the number of flows in the repository, only the broken or unreadable ones, and the next command. Exit 0, also when a flow has errors or there is none.
 - **Human CLI (`skillflowctl` / `skillflowctl.cmd`).** Gives a person `page`, `lint`, `edit` (serves a live browser editor until stopped — hand it to the user, do not run it as an agent), and a terminal menu. In help mode, give the user `skillflowctl` commands; use `node <skillflow-dir>/scripts/skillflow.mjs` for your own runs.
 - **`validate`.** Prints `OK`/`FAIL` with error, `todo`, and warning counts (in reverse, `OK` with warnings or with a ❓ count above 0 is not done), `versions:`, and `invariants:` (by keeper; `unstated` has no `by`). Resolves the target skill from `--skill`, `skill="<path>"`, beside/above the flow file, or a unique name match in the repo, and checks `file=` paths and `ref=` defining places against it.
 - **`fmt`.** Run after every flow edit; do not lay out a flow by hand. Exit 1 without `--check` means a syntax or placement error: fix the reported line and re-run.
@@ -58,7 +60,7 @@ Run `--help` or `<command> --help` for full flags and exit codes. Agent rules:
 - **Questions.** Ask all open questions in one numbered message, group related points into one question, and end the turn. Each question quotes the skill line with file:line, names the options and what each changes in the flow, and shows the smallest visual that fits: a table, or a flow fragment per option. No answer means no change. When nobody can answer (a batch or subagent run), report the questions and stop.
 - **Open places.** A `// ?` line in the flow, shown as ❓, marks a place where you cannot tell what the skill does. A finished flow has none. Look for the answer in the skill's own files first, then ask the user about the rest. Replace each `// ?` line with its answer; never invent one. While one remains, because nobody can answer or the user declines, say in the report that the flow is unfinished and list each open place. An answer that the skill's text does not give is also an improvement item: sync brings it into the skill.
 - **Prose style.** Write the flow's quoted prose in ASD-STE100 with given-new flow: topic sentence first, every term defined before use, every logical link written as a word. Before reverse, author, sync, or review writes prose, say in chat that this is the default style and that the user can name another; keep the user's choice for the rest of the conversation.
-- **Ongoing work.** After you change a skill that has a flow file, run check mode on it and offer sync for each ❌.
+- **Release.** Before a release, run check mode for each included skill with a flow file. Offer sync for each ❌. Ordinary edits and version bumps do not trigger check mode.
 
 ## Choose the mode
 

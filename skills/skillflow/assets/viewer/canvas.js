@@ -29,7 +29,6 @@
     all.W = W; all.H = H;
     canvas.textContent = '';
     canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
-    // z-order: phase boxes, then edges, then branch labels, then cards
     all.groups.forEach(function (g) {
       var n = byId[g.id], box = el('div', 'group');
       box.style.cssText = 'left:' + g.x + 'px;top:' + g.y + 'px;width:' + g.w + 'px;height:' + g.h + 'px'
@@ -40,8 +39,8 @@
       if (interactive) t.setAttribute('aria-expanded', 'true');
       var info = interactive ? button('ginfo', 'Details', function () { go({ kind: 'node', id: n.id }); }, 'Details of phase ' + n.name) : null;
       var gh = add(el('div', 'ghead'), t, info);
-      // a wide phase keeps its title over its note, near the flow's spine, instead of far left; 6 is the button's own padding
-      gh.style.paddingLeft = Math.max(4, Math.min(noteLeft(g.w, g.ax) - 6, g.w - g.hw - 12)) + 'px';
+      var TITLE_BUTTON_PADDING = 6, titleOverTheNote = noteLeft(g.w, g.ax) - TITLE_BUTTON_PADDING;
+      gh.style.paddingLeft = Math.max(4, Math.min(titleOverTheNote, g.w - g.hw - 12)) + 'px';
       add(box, gh, g.description);
       groupEls[g.id] = box; canvas.appendChild(box);
     });
@@ -59,10 +58,9 @@
     all.nodes.forEach(function (p) {
       var d = els[p.id]; pos[p.id] = p;
       d.style.left = p.x + 'px'; d.style.top = p.y + 'px';
-      // the measured height stays when a zoom level hides the prose, so edges still meet the card
       d.style.height = p.h + 'px';
       d.classList.toggle('ing', all.groups.some(function (g) { return p.x >= g.x && p.y >= g.y && p.x + p.w <= g.x + g.w && p.y + p.h <= g.y + g.h; }));
-      canvas.appendChild(d);  // appended in flow order, so Tab order follows the flow
+      canvas.appendChild(d);
     });
     drawEdges(all, W, H);
     return all;
@@ -76,7 +74,6 @@
       var pts = e.pts.slice(), t = pts[pts.length - 1], q0 = pts[pts.length - 2], ux = 0, uy = 1;
       if (q0) { var len = Math.hypot(t[0] - q0[0], t[1] - q0[1]) || 1; ux = (t[0] - q0[0]) / len; uy = (t[1] - q0[1]) / len; }
       if (e.arrow) pts[pts.length - 1] = [t[0] - ux * 6, t[1] - uy * 6];
-      // corners are drawn as arcs of radius <= R; data-pts keeps the polyline for sfCheck, and each arc stays inside its corner
       var path = svgEl('path', { d: rounded(pts), 'data-pts': pts.map(function (q, i) { return (i ? 'L' : 'M') + n1(q[0]) + ' ' + n1(q[1]); }).join(' '), 'class': 'e ' + e.kind });
       if (e.to) path.setAttribute('data-to', e.to);
       if (e.cond) path.setAttribute('data-c', e.cond.join(' '));
@@ -92,12 +89,10 @@
     all.joins.forEach(function (j) { svg.appendChild(svgEl('circle', { cx: j[0], cy: j[1], r: 4, 'class': 'join' })); });
   }
 
-  var miniView, miniScale = 1;
+  var miniView;
   function drawMini(all) {
-    // the minimap is 176 px wide; a tall flow is capped at 140 px high and gets narrower, but not under 40 px, so the map stays visible
-    var mw = 176, mh = mw * state.H / state.W;
-    if (mh > 140) { mh = 140; mw = Math.max(40, 140 * state.W / state.H); }
-    miniScale = mw / state.W;
+    var MINIMAP_WIDTH = 176, TALLEST_MINIMAP = 140, NARROWEST_VISIBLE_MINIMAP = 40, mw = MINIMAP_WIDTH, mh = mw * state.H / state.W;
+    if (mh > TALLEST_MINIMAP) { mh = TALLEST_MINIMAP; mw = Math.max(NARROWEST_VISIBLE_MINIMAP, TALLEST_MINIMAP * state.W / state.H); }
     miniSvg.textContent = '';
     miniSvg.setAttribute('width', mw); miniSvg.setAttribute('height', mh); miniSvg.setAttribute('viewBox', '0 0 ' + state.W + ' ' + state.H);
     all.groups.forEach(function (g) { miniSvg.appendChild(svgEl('rect', { x: g.x, y: g.y, width: g.w, height: g.h, rx: 16, 'class': 'mm-g' })); });
@@ -117,7 +112,7 @@
     miniView.setAttribute('width', Math.min(state.W, viewport.clientWidth / state.scale));
     miniView.setAttribute('height', Math.min(state.H, viewport.clientHeight / state.scale));
   }
-  function miniJump(e) { var r = miniSvg.getBoundingClientRect(); centerOn((e.clientX - r.left) / miniScale, (e.clientY - r.top) / miniScale, false, 0.5); }
+  function miniJump(e) { var p = new DOMPoint(e.clientX, e.clientY).matrixTransform(miniSvg.getScreenCTM().inverse()); centerOn(p.x, p.y, false, 0.5); }
   var miniDrag = false;
   mini.addEventListener('pointerdown', function (e) { miniDrag = true; mini.setPointerCapture(e.pointerId); miniJump(e); });
   mini.addEventListener('pointermove', function (e) { if (miniDrag) miniJump(e); });
@@ -131,15 +126,14 @@
     sizer.style.width = Math.max(state.W * s, vw - 1) + 'px';
     sizer.style.height = Math.max(state.H * s + TOOLBAR_ROOM + bottomPad(), vh - 1) + 'px';
     canvas.style.transform = 'translate(' + state.offX + 'px,' + TOOLBAR_ROOM + 'px) scale(' + s + ')';
-    // semantic zoom: below READABLE a card shows only its name, below LOD_PHASE an open phase shows only its tile;
-    // --k scales the text back up so it stays about 11px on screen
     canvas.dataset.lod = s >= READABLE ? 'full' : s >= LOD_PHASE ? 'name' : 'phase';
-    // 14: the card name size in canvas px at the default 16 px root font; the 3.4 cap is reached near a scale of 0.25, below it the text shrinks with the canvas instead of growing past its box
-    canvas.style.setProperty('--k', String(Math.min(3.4, Math.max(1, 11 / (14 * s)))));
-    // the lines of scaled text (1.2 of the card name size) that fit a phase's note; 26 is the note's and the sheet's own padding
-    var line = 1.2 * 0.875 * parseFloat(getComputedStyle(document.documentElement).fontSize) * canvas.style.getPropertyValue('--k');
+    var CARD_NAME_REM = 0.875, CARD_NAME_PX = CARD_NAME_REM * 16, TEXT_PX_ON_SCREEN = 11, LARGEST_TEXT_THAT_FITS_ITS_BOX = 3.4;
+    var textScale = Math.min(LARGEST_TEXT_THAT_FITS_ITS_BOX, Math.max(1, TEXT_PX_ON_SCREEN / (CARD_NAME_PX * s)));
+    canvas.style.setProperty('--k', String(textScale));
+    var LINE_HEIGHT = 1.2, NOTE_AND_SHEET_PADDING = 26, scaledLine = LINE_HEIGHT * CARD_NAME_REM * parseFloat(getComputedStyle(document.documentElement).fontSize) * textScale;
     canvas.querySelectorAll('.gnote').forEach(function (note) {
-      note.style.setProperty('--lines', String(Math.max(1, Math.floor((parseFloat(note.style.height) - 26) / line))));
+      var linesThatFit = Math.floor((parseFloat(note.style.height) - NOTE_AND_SHEET_PADDING) / scaledLine);
+      note.style.setProperty('--lines', String(Math.max(1, linesThatFit)));
     });
     zoomv.textContent = Math.round(s * 100) + '%';
     updateMini(); queueSpy();
@@ -175,24 +169,22 @@
     if (s) viewport.scrollLeft = (s.x + s.w / 2) * state.scale + state.offX - viewport.clientWidth / 2;
     updateMini();
   }
-  // shortcut: one page relies on the CSS @page size, which Chrome honours; a browser that ignores it splits or clips a large graph
-  var PRINT_MAX = 18000, printCss = el('style');  // a PDF page is at most 200 inches (19200 CSS px) on a side
+  var LARGEST_PDF_PAGE_PX = 200 * 96, PRINT_MAX = LARGEST_PDF_PAGE_PX - 1200, PRINT_MARGIN = 24, TALLEST_PRINTED_HEADER = 100, printCss = el('style');
   document.head.appendChild(printCss); pageParts.push(printCss);
-  var printKeep = null;
+  var scrollPlaceBeforePrint = null;
   listen(window, 'beforeprint', function () {
     if (document.getElementById('v-graph').hidden || !state.W) return;
     var k = Math.min(1, PRINT_MAX / Math.max(state.W, state.H)), w = Math.ceil(state.W * k), h = Math.ceil(state.H * k);
-    printKeep = [viewport.scrollLeft, viewport.scrollTop];
-    // the header above the graph takes at most about 100px; the 24px margins come on top
-    printCss.textContent = '@page{size:' + (w + 48) + 'px ' + (h + 148) + 'px;margin:24px}';
+    scrollPlaceBeforePrint = [viewport.scrollLeft, viewport.scrollTop];
+    printCss.textContent = '@page{size:' + (w + 2 * PRINT_MARGIN) + 'px ' + (h + TALLEST_PRINTED_HEADER + 2 * PRINT_MARGIN) + 'px;margin:' + PRINT_MARGIN + 'px}';
     document.documentElement.dataset.theme = 'light';
     sizer.style.width = w + 'px'; sizer.style.height = h + 'px';
     canvas.style.transform = 'scale(' + k + ')'; canvas.dataset.lod = 'full';
   });
   listen(window, 'afterprint', function () {
     printCss.textContent = '';
-    if (!printKeep) return;
+    if (!scrollPlaceBeforePrint) return;
     applyTheme(); applyZoom();
-    viewport.scrollLeft = printKeep[0]; viewport.scrollTop = printKeep[1]; printKeep = null;
+    viewport.scrollLeft = scrollPlaceBeforePrint[0]; viewport.scrollTop = scrollPlaceBeforePrint[1]; scrollPlaceBeforePrint = null;
   });
 

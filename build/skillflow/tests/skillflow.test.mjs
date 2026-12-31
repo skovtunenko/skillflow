@@ -1,4 +1,3 @@
-// Tests for the scripts/ of the skill (node:test).
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -205,11 +204,12 @@ describe("CheckTest", () => {
   test("errors carry lines", () => {
     const cases = [
       ["step x by=llm {\n    input ghost 5\n}\n", "the description of an `input` must be a quoted string", 3],
-      ['context {\n    use-when "x"\n}\nstep a by=llm\n', "`use-when` is not allowed inside `context`", 3], // a construct of an old version gets no hint of its own
+      ['context {\n    use-when "x"\n}\nstep a by=llm\n', "`use-when` is not allowed inside `context`", 3, "allowed here: input, invariant, output"],
       ['context {\n    invariant by=robot "x"\n}\nstep a by=llm\n', "`invariant` has by=robot", 3],
     ];
-    for (const [body, fragment, line] of cases) {
+    for (const [body, fragment, line, hintWithNoWordOnTheOldConstruct] of cases) {
       assertError(body, fragment, line);
+      if (hintWithNoWordOnTheOldConstruct) assert.equal(runCheck(body).report.errors[0][2], hintWithNoWordOnTheOldConstruct);
     }
   });
 
@@ -423,7 +423,6 @@ step h by=llm {
     assert.deepEqual(warnings('decide d "Q?" by=llm {\n    when a {\n        output x "x"\n    }\n    when b "two"\n}\n'), [`2 ${noFork}`]);
     assert.deepEqual(warnings('decide d "Q?" by=human {\n    when a "one"\n    when b {\n        step s by=llm\n    }\n}\n'), []);
     assert.deepEqual(warnings('decide d "Q?" by=llm {\n    when a {\n        end "stop"\n    }\n}\n'), []);
-    assert.deepEqual(warnings('gate g "Ok?" {\n    when rejected "the user redoes it"\n}\n'), []);
     {
       const hint = (body) => runCheck(body).report.warnings.map(([, , h]) => h).join();
       assert.match(hint('decide d "Q?" by=human {\n    when a "one"\n}\n'), /^the answer is a value: write `input <name> "…"` on the node that asks/);
@@ -468,14 +467,13 @@ step h by=llm {
     let body = 'gate g "Fine?" {\n    when rejected {\n        end "stop"\n    }\n}\nstep after by=llm\n';
     let {report} = runCheck(body);
     assert.deepEqual(report.errors, []);
-    // data written only in an overriding `when approved` is not there when the gate is only implied
     const ctx = 'context {\n    output x "x"\n}\n';
     body = ctx + 'gate g "Fine?" {\n    when approved {\n        step make by=llm {\n            output x\n        }\n    }\n}\n';
     ({report} = runCheck(body));
-    assert.deepEqual(report.errors, []);
+    assert.deepEqual(report.errors, [], "a written `approved` is the only way on, so its data is there");
     body = ctx + 'gate g "Fine?" {\n    when rejected {\n        step make by=llm {\n            output x\n        }\n    }\n}\n';
     ({report} = runCheck(body));
-    assert.deepEqual(report.errors.map(([line]) => line), [3]);
+    assert.deepEqual(report.errors.map(([line]) => line), [3], "the implied `approved` goes on without the data of `rejected`");
     assertError('gate g "Fine?" {\n    when approved {\n        end "x"\n    }\n}\nstep after by=llm\n', "never runs", 7);
   });
 
@@ -487,6 +485,38 @@ step h by=llm {
     for (const body of ['decide d "Fix?" by=llm {\n    when yes {\n        step a by=llm\n    }\n    when no "nothing to fix"\n}\n',
       'decide mode "Which?" by=llm {\n    when fast {\n        output mode\n    }\n    when full {\n        output mode\n    }\n}\nstep s by=llm {\n    input mode\n}\n'])
       assert.deepEqual(runCheck(body).report.errors, [], body);
+  });
+
+  test("a gate whose approved and another outcome go on to the same node is an error, and a todo in a draft", () => {
+    const errors = (body) => runCheck(body).report.errors.map(([line, message]) => `${line} ${message}`);
+    const sameNode = (others) => [`2 \`gate\` forks no path: \`approved\` and ${others} go on to the same node`];
+    assert.deepEqual(errors('gate g "Ok?" {\n    when rejected "the report names it"\n}\n'), sameNode("`rejected`"));
+    assert.deepEqual(errors('gate g "Ok?" {\n    when approved "go on"\n    when rejected {\n        output x "x"\n    }\n    when skipped "later"\n}\n'), sameNode("`rejected`, `skipped`"));
+    assert.deepEqual(errors('gate g "Ok?" {\n    when approved {\n        step s by=llm\n    }\n    when rejected "the report names it"\n}\n'), []);
+    assert.deepEqual(errors('gate g "Ok?" {\n    when rejected {\n        end "stop"\n    }\n}\n'), []);
+    assert.deepEqual(errors('gate g "Ok?" {\n    when revise "ask again after the change"\n}\n'), []);
+    assert.deepEqual(errors('gate g "Ok?"\n'), []);
+    assert.deepEqual(errors('gate g "Ok?" {\n    when approved {\n        phase p {\n            step s by=llm\n        }\n    }\n    when rejected "no"\n}\n'), []);
+    assert.deepEqual(errors('gate g "Ok?" {\n    when approved {\n        phase p\n    }\n    when rejected "no"\n}\n'), sameNode("`rejected`"));
+    assert.deepEqual(errors('gate g "Ok?" {\n    when rejected "no"\n    when rejected "no"\n}\n'), [...sameNode("`rejected`"), "2 outcome `rejected` appears twice"]);
+    assert.deepEqual(errors('gate g "Ok?" {\n    when "not a word"\n    when rejected "no"\n}\n'), [...sameNode("`rejected`"), "3 `when` needs an outcome word"]);
+    const same = 'gate g "Q?" {\n    when rejected "one"\n}\n';
+    assert.equal(runCheck(same).report.errors[0][2], 'put the step that the approval permits into `when approved { … }`, or stop at `when rejected { end "…" }`');
+    const {report: draft} = check(path.join(skill, "flow.kdl"), skill, true);
+    assert.deepEqual([messages(draft.errors), messages(draft.todos)], [[], ["`gate` forks no path: `approved` and `rejected` go on to the same node"]]);
+  });
+
+  test("validate and render refuse a finished flow whose approval permits nothing, and accept it with the approved step", () => {
+    const flow = path.join(skill, "flow.kdl"), page = path.join(tmp, "page.html");
+    const flowWith = (approved) => `skillflow 1.0\nstep test by=llm "Test in a copy."\ngate run "Did the user approve this run?" {\n${approved}\twhen rejected "the report names the gap"\n}\nstep summary by=llm "Report."\n`;
+    fs.writeFileSync(flow, flowWith(""));
+    assert.equal(cli(["validate", flow]).code, 1);
+    assert.equal(cli(["render", flow, "-o", page]).code, 1);
+    assert.equal(fs.existsSync(page), false);
+    assert.equal(cli(["validate", "--draft", flow]).code, 0);
+    fs.writeFileSync(flow, flowWith('\twhen approved {\n\t\tstep run-outside by=llm "Do the approved run."\n\t}\n'));
+    assert.equal(cli(["validate", flow]).code, 0);
+    assert.equal(cli(["render", flow, "-o", page]).code, 0);
   });
 
   test("every empty form of a when is an error, on a decide and on a gate; the hint is to delete it only where a decide keeps another outcome", () => {
@@ -697,8 +727,8 @@ step h by=llm {
 
   test("viewer writes text only", () => {
     const script = viewerScript() + VIEWER_LIBS.map((name) => fs.readFileSync(path.join(SKILL, "assets", "viewer-lib", name), "utf8")).join("");
-    // Save reads outerHTML of its copy of the page; nothing assigns HTML
-    assert.doesNotMatch(script, /innerHTML|outerHTML\s*=|insertAdjacentHTML|document\.write/);
+    const WRITES_HTML_WHILE_SAVE_MAY_READ_OUTER_HTML = /innerHTML|outerHTML\s*=|insertAdjacentHTML|document\.write/;
+    assert.doesNotMatch(script, WRITES_HTML_WHILE_SAVE_MAY_READ_OUTER_HTML);
   });
 
   test("render keeps saved comments: it writes over a page with none, and not over a page with some or with a block that does not parse", () => {
@@ -938,6 +968,8 @@ describe("RefTest", () => {
     "```markdown",
     "- [ ] S9 Final review",
     "```",
+    "### S30",
+    "- **S3-B**: the short run.",
     "",
   ].join("\n");
   beforeEach(() => {
@@ -967,8 +999,11 @@ describe("RefTest", () => {
       const {report} = run(`step a by=llm ref="${ref}"\n`);
       assert.deepEqual(noPlace(report), [`ref "${ref}" has no defining place in the skill`], ref);
     }
-    // S3 appears in a table cell that is not the first one and in prose; S30 and S3-B do not match it
+  });
+
+  test("a later table cell, prose, and a longer label that starts the same are no defining place", () => {
     assert.equal(noPlace(run('step a by=llm ref="S3"\n').report).length, 1);
+    assert.deepEqual(noPlace(run('step a by=llm ref="S30"\nstep b by=llm ref="S3-B"\n').report), []);
   });
 
   test("a label in Markdown under scripts/ or assets/ is a defining place: the file counts, not its folder", () => {
@@ -1052,4 +1087,71 @@ test("every test file that makes a temp folder removes it", () => {
   const leaks = fs.readdirSync(import.meta.dirname).filter((name) => name.endsWith(".test.mjs"))
     .filter((name) => { const text = fs.readFileSync(path.join(import.meta.dirname, name), "utf8"); return text.includes("mkdtempSync") && !text.includes("rmSync") && !text.includes('"./tmp.mjs"'); });
   assert.deepEqual(leaks, []);
+});
+
+describe("ColourTest", () => {
+  const css = fs.readFileSync(path.join(SKILL, "assets", "viewer.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const tokensOf = (selector) => Object.fromEntries([...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, found]) => found.trim() === selector)
+    .flatMap(([, , body]) => [...body.matchAll(/--([\w-]+):([^;]+)/g)].map(([, name, value]) => [name, value])));
+  const light = tokensOf(":root"), themes = {light, dark: {...light, ...tokensOf(":root[data-theme=dark]")}};
+  const EXECUTORS_ACCENT_AND_FAIL = ["accent", "llm", "code", "human", "fail"], DATA_ROLES = ["output", "input", "uses", "mentions"];
+
+  const rgb = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255);
+  const linear = (channel) => (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+  const times = (matrix, vector) => matrix.map((row) => row.reduce((sum, factor, i) => sum + factor * vector[i], 0));
+  const contrast = (a, b) => {
+    const [dark, bright] = [a, b].map((colour) => times([[0.2126, 0.7152, 0.0722]], colour.map(linear))[0]).sort((x, y) => x - y);
+    return (bright + 0.05) / (dark + 0.05);
+  };
+  const oklab = (light) => times([[0.2104542553, 0.793617785, -0.0040720468], [1.9779984951, -2.428592205, 0.4505937099], [0.0259040371, 0.7827717662, -0.808675766]],
+    times([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566], [0.0883024619, 0.2817188376, 0.6299787005]], light).map(Math.cbrt));
+  const READERS_BY_MACHADO_2009 = {
+    protan: [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]],
+    deutan: [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.01182, 0.04294, 0.968881]],
+  };
+  const distance = (reader, a, b) => {
+    const [seenA, seenB] = [a, b].map((hex) => oklab(times(READERS_BY_MACHADO_2009[reader], rgb(hex).map(linear)).map((channel) => Math.min(1, Math.max(0, channel)))));
+    return 100 * Math.hypot(...seenA.map((part, i) => part - seenB[i]));
+  };
+  const RECORDED_WORST_PAIR = {
+    executorsAccentAndFail: {light: 7.1, dark: 5.6},
+    withTheDataRoles: {light: 4.4, dark: 5.6},
+    toldApartByTheTextOfTheRoleTag: {light: 3.6, dark: 2.9},
+    accentAndUses: {light: 11.3, dark: 7.7},
+  };
+  const pairsCloserThan = (recorded, names) => Object.entries(themes).flatMap(([theme, tokens]) => Object.keys(READERS_BY_MACHADO_2009).flatMap((reader) =>
+    names.flatMap((a, i) => names.slice(i + 1).filter((b) => distance(reader, tokens[a], tokens[b]) < recorded[theme]).map((b) => `${theme} ${reader} ${a}/${b}`))));
+
+  test("each soft fill is mixed from the colour of its role, and a question has the colour of a human point", () => {
+    const soft = Object.entries(light).filter(([name]) => name.endsWith("-soft") && name !== "ask-soft");
+    assert.deepEqual(soft.map(([name]) => name).sort(), ["accent-soft", "code-soft", "fail-soft", "human-soft", "input-soft", "llm-soft", "output-soft"]);
+    for (const [name, value] of soft) assert.equal(value, `color-mix(in srgb,var(--${name.slice(0, -"-soft".length)}) var(--soft-a),var(--surface))`);
+    for (const [theme, tokens] of Object.entries(themes)) assert.deepEqual([tokens.ask, tokens["ask-soft"], tokens["llm-soft"]], ["var(--human)", "var(--human-soft)", light["llm-soft"]], theme);
+  });
+
+  test("each executor, the accent and fail are readable as text on their own soft fill: 4.5:1", () => {
+    for (const [theme, tokens] of Object.entries(themes)) for (const name of EXECUTORS_ACCENT_AND_FAIL) {
+      const share = parseFloat(tokens["soft-a"]) / 100, surface = rgb(tokens.surface), colour = rgb(tokens[name]);
+      const ratio = contrast(colour, colour.map((channel, i) => channel * share + surface[i] * (1 - share)));
+      assert.ok(ratio >= 4.5, `${theme} ${name}: ${ratio.toFixed(2)}`);
+    }
+  });
+
+  test("protan and deutan readers tell the executors, the accent and fail apart, and the data roles from them", () => {
+    assert.deepEqual(pairsCloserThan(RECORDED_WORST_PAIR.executorsAccentAndFail, EXECUTORS_ACCENT_AND_FAIL), []);
+    assert.deepEqual(pairsCloserThan(RECORDED_WORST_PAIR.withTheDataRoles, [...EXECUTORS_ACCENT_AND_FAIL, ...DATA_ROLES]).filter((pair) => !pair.endsWith("human/output")), []);
+    assert.deepEqual(pairsCloserThan(RECORDED_WORST_PAIR.toldApartByTheTextOfTheRoleTag, ["human", "output"]), []);
+  });
+
+  test("a uses ring does not read as a selection, which has the accent", () => {
+    assert.deepEqual(pairsCloserThan(RECORDED_WORST_PAIR.accentAndUses, ["accent", "uses"]), []);
+  });
+
+  test("each corner radius of the viewer and the editor is one of the 5 steps, 0, or the 50% of a circle", () => {
+    const steps = Object.keys(light).filter((name) => name.startsWith("r-"));
+    assert.deepEqual(steps, ["r-xs", "r-sm", "r-md", "r-lg", "r-pill"]);
+    for (const file of ["viewer.css", "editor/editor.css"])
+      for (const [, value] of fs.readFileSync(path.join(SKILL, "assets", file), "utf8").matchAll(/border(?:-[a-z]+)*-radius:([^;}]+)/g))
+        assert.match(value, /^(?:50%|calc\(var\(--r-\w+\) - \d+px\)|(?:0|var\(--r-(?:xs|sm|md|lg|pill)\))(?: (?:0|var\(--r-(?:xs|sm|md|lg|pill)\)))*)$/, file);
+  });
 });

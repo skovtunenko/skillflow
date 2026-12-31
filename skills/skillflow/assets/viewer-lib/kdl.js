@@ -2,20 +2,24 @@
 var sfKdl = (function () {
   'use strict';
   function tokenize(src) {
-    var out = [], i = 0, n = src.length, start = true, prev = null;
+    var out = [], i = 0, n = src.length, start = true, prev = null, COMMENT_MARK = /\/\*|\*\//g, STRING_START = /(#*)("""|")/y;
+    function endOfNestedComment(from) {
+      var open = 0, mark;
+      COMMENT_MARK.lastIndex = from;
+      while ((mark = COMMENT_MARK.exec(src))) { open += mark[0] === '/*' ? 1 : -1; if (!open) return COMMENT_MARK.lastIndex; }
+      return n;
+    }
     function push(text, cls) { out.push({ text: text, cls: cls || '' }); if (cls && cls !== 'tk-com' && cls !== 'tk-ask') { prev = cls; } }
     while (i < n) {
       var c = src.charAt(i), j, m;
       if (c === '\n') { push('\n'); i++; start = true; prev = null; continue; }
       if (/[ \t\r﻿]/.test(c)) { j = i; while (j < n && /[ \t\r﻿]/.test(src.charAt(j))) j++; push(src.slice(i, j)); i = j; continue; }
       if (src.startsWith('//', i)) { j = src.indexOf('\n', i); if (j < 0) j = n; var t = src.slice(i, j); push(t, /^\/\/\s*[?❓]/.test(t) && /^[ \t\r﻿]*$/.test(src.slice(src.lastIndexOf('\n', i - 1) + 1, i)) ? 'tk-ask' : 'tk-com'); i = j; continue; }
-      // shortcut: block comments do not nest here; KDL allows nesting, rare in flow files
-      if (src.startsWith('/*', i)) { j = src.indexOf('*/', i + 2); j = j < 0 ? n : j + 2; push(src.slice(i, j), 'tk-com'); i = j; continue; }
+      if (src.startsWith('/*', i)) { j = endOfNestedComment(i); push(src.slice(i, j), 'tk-com'); i = j; continue; }
       if (src.startsWith('/-', i)) { push('/-', 'tk-sd'); i += 2; continue; }
       if (c === '{' || c === '}' || c === ';') { push(c, 'tk-br'); i++; start = true; continue; }
       if (c === '(' || c === ')' || c === '=' || c === '\\') { push(c, 'tk-op'); i++; continue; }
-      // 40 chars: room for the # marks of a raw string start, without copying the rest of the file at each token
-      m = /^(#*)("""|")/.exec(src.slice(i, i + 40));
+      STRING_START.lastIndex = i; m = STRING_START.exec(src);
       if (c === '"' || (m && m[1])) {
         var hashes = m[1], q = m[2], close = q + hashes, k = i + hashes.length + q.length;
         if (hashes) { j = src.indexOf(close, k); j = j < 0 ? n : j + close.length; }
