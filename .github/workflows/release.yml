@@ -2,7 +2,8 @@ name: release
 
 # The squash commit of a release pull request gets the tag and the GitHub Release of its version.
 # Its title is "<Product> v<YYYY.MDD.N> — <what changed>", where each word of the product starts with a capital letter, or "Release v<YYYY.MDD.N>".
-# The release takes its title and notes from the pull request. Another commit gets no release, so it fails when it
+# The release takes its title and notes from the pull request. GitHub can name the pull request of a new commit some
+# seconds late, so the job asks again for a minute. Another commit gets no release, so it fails when it
 # changes a file that users install.
 on:
   push:
@@ -34,7 +35,11 @@ jobs:
             echo "Not a release commit."; exit 0
           fi
           if gh release view "$version" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "$version already exists."; exit 0; fi
-          pull=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0] // {}')
+          for _ in {1..12}; do
+            pull=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0] // {}')
+            [ "$pull" = "{}" ] || break
+            sleep 5
+          done
           title=$(jq -r '.title // ""' <<<"$pull")
           notes=$(jq -r '.body // ""' <<<"$pull")
           case "$title" in *" $version — "*) ;; *) title=$version ;; esac
