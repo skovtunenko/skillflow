@@ -273,7 +273,9 @@ step after by=llm {
     flowOutputs: [],
     text: `gate g "Approve?" {
   when rejected {
-    output r
+    step a by=llm {
+      output r
+    }
   }
 }
 step after by=llm {

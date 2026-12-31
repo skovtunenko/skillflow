@@ -1,6 +1,4 @@
   // Owns the card elements and the block layout of a flow. Fills canvas.js's els with the cards it makes.
-  // ---------- node cards ----------
-  // the last lines of a card: the file it runs, what it gives, the tools and the skill it uses, and its label in the skill
   function foot(n) {
     var f = el('div', 'nf'), tools = (n.tools || []).length, outputs = n.outputs || [];
     if (n.file) f.appendChild(el('code', 'nfile', n.file));
@@ -121,7 +119,6 @@
   }
   function noteWidth(w) { return Math.min(440, w - 2 * PAD); }
   function noteLeft(w, ax) { return Math.max(PAD, Math.min(ax - noteWidth(w) / 2, w - PAD - noteWidth(w))); }
-  // Measure at the final width so zoom, list spacing and font size cannot hide the last line.
   function phaseDescription(n, w, ax) {
     var text = state.descriptions && n.prose && rich(n.prose);
     if (!text) return null;
@@ -155,13 +152,12 @@
     return w;
   }
 
-  // ex: x where the path leaves a block, when it differs from the entry axis ax (a fork with one open lane)
-  function exitX(b) { return b.ex != null ? b.ex : b.ax; }
+  function exitX(b) { var leavesBesideItsEntryAxis = b.ex != null; return leavesBesideItsEntryAxis ? b.ex : b.ax; }
+  function firstCardOf(b) { return b.nodes.length ? b.nodes[0].id : null; }
   function near(a, b) { return Math.abs(a - b) < 0.5; }
-  // Scenario: an edge or label inside an outcome's lane carries that outcome's key (`<decide id>=<outcome>`); the edge is on the run only when the run takes every key it carries
-  function tagLane(b, key) {
-    b.edges.forEach(function (e) { e.cond = (e.cond || []).concat(key); });
-    b.labels.forEach(function (l) { l.el.dataset.c = ((l.el.dataset.c ? l.el.dataset.c + ' ' : '') + key); });
+  function tagLane(b, laneKey) {
+    b.edges.forEach(function (e) { e.cond = (e.cond || []).concat(laneKey); });
+    b.labels.forEach(function (l) { l.el.dataset.c = ((l.el.dataset.c ? l.el.dataset.c + ' ' : '') + laneKey); });
     return b;
   }
   function leaf(n, w, ends) {
@@ -179,8 +175,7 @@
     blocks.forEach(function (b, i) {
       if (i) {
         var ex = placed[i - 1][0] + exitX(blocks[i - 1]);
-        // to: the first card of the next block, so tests can read where the path goes without geometry
-        if (open) out.edges.push({ kind: 'main', arrow: true, to: b.nodes.length ? b.nodes[0].id : null, pts: near(ex, left) ? [[left, y], [left, y + GAP_Y]] : [[ex, y], [ex, y + GAP_Y / 2], [left, y + GAP_Y / 2], [left, y + GAP_Y]] });
+        if (open) out.edges.push({ kind: 'main', arrow: true, to: firstCardOf(b), pts: near(ex, left) ? [[left, y], [left, y + GAP_Y]] : [[ex, y], [ex, y + GAP_Y / 2], [left, y + GAP_Y / 2], [left, y + GAP_Y]] });
         y += GAP_Y;
       }
       var dx = left - b.ax;
@@ -246,8 +241,6 @@
       merge(out, l.block, laneX[i] + shift + (laneW[i] - l.block.w) / 2, yTop);
       if (l.block.exit) {
         var lx = laneX[i] + shift + (laneW[i] - l.block.w) / 2 + exitX(l.block);
-        // one open lane: the path goes straight on from where it is, with no join dot
-        // after: the edge leaves the lane, so it is on the run only when the run passes through the whole lane
         if (open === 1) single = lx;
         l.outcomes.forEach(function (p) {
           out.edges.push({ kind: l.kind, arrow: false, cond: [p.key], after: p.key, pts: open === 1 ? [[lx, yTop + l.block.h], [lx, yJoin]] : [[lx, yTop + l.block.h], [lx, yJoin - 10], [axis, yJoin - 10], [axis, yJoin]] });
@@ -259,30 +252,27 @@
     else { out.h = yTop + laneH; out.exit = false; }
     return out;
   }
-  function laneBlock(w, key, free) { return tagLane(w._depth && isCollapsed(w) ? leaf(w, FOLD_W, w.ends) : series(w.children.map(function (k) { return layoutNode(k, free); })), key); }
-  // free: inside a phase, the sides of a block that no other lane stands beside, {l, r}; null outside every phase. An end
-  // card leaves the phase frame at a side, so a lane that ends moves only when lanes that go on stand between it and every
-  // free side: then it moves to a free side, the right one first, and its arrow crosses no lane that goes on. Every other
-  // lane keeps the author's order.
-  function endsOut(lanes, free) {
-    if (!free) return lanes;
+  function laneBlock(w, key, sidesWithNoLane) { return tagLane(w._depth && isCollapsed(w) ? leaf(w, FOLD_W, w.ends) : series(w.children.map(function (k) { return layoutNode(k, sidesWithNoLane); })), key); }
+  function endsOut(lanes, sidesWithNoLane) {
+    var outsideEveryPhase = !sidesWithNoLane;
+    if (outsideEveryPhase) return lanes;
     var go = lanes.filter(function (l) { return !l.ends; });
     if (!go.length || go.length === lanes.length) return lanes;
     var first = lanes.indexOf(go[0]), last = lanes.indexOf(go[go.length - 1]);
     var before = lanes.slice(0, first), after = lanes.slice(last + 1), mid = lanes.slice(first, last + 1).filter(function (l) { return l.ends; });
-    if (free.l && free.r) return before.concat(go, mid, after);
-    if (free.r) return go.concat(before, mid, after);
-    if (free.l) return before.concat(mid, after, go);
+    if (sidesWithNoLane.l && sidesWithNoLane.r) return before.concat(go, mid, after);
+    if (sidesWithNoLane.r) return go.concat(before, mid, after);
+    if (sidesWithNoLane.l) return before.concat(mid, after, go);
     return lanes;
   }
-  function sideOf(free, i, count) { return free && { l: free.l && i === 0, r: free.r && i === count - 1 }; }
-  function layoutNode(n, free) {
+  function sidesOfLane(sidesWithNoLane, i, count) { return sidesWithNoLane && { l: sidesWithNoLane.l && i === 0, r: sidesWithNoLane.r && i === count - 1 }; }
+  function layoutNode(n, sidesWithNoLane) {
     if (n.kind === 'end') return leaf(n, END_W, true);
     if (n.kind === 'phase') {
       if (isCollapsed(n)) return leaf(n, PHASE_W, n.ends);
       var kids = n.children, tail = kids.length && kids[kids.length - 1].kind === 'end' ? kids[kids.length - 1] : null;
       if (tail) kids = kids.slice(0, -1);
-      var inner = series(kids.map(function (k) { return layoutNode(k, free || { l: true, r: true }); })), out = blank(), hw = measureHead(n);
+      var inner = series(kids.map(function (k) { return layoutNode(k, sidesWithNoLane || { l: true, r: true }); })), out = blank(), hw = measureHead(n);
       var w = Math.max(inner.w + 2 * PAD, PHASE_W + 2 * PAD, hw + 16), ix = (w - inner.w) / 2;
       out.w = w; out.ax = inner.nodes.length ? ix + inner.ax : w / 2;
       var description = phaseDescription(n, w, out.ax), extra = description ? description.offsetHeight : 0;
@@ -290,7 +280,7 @@
       var top = INNER_TOP + extra;
       out.h = top + inner.h + PAD + (inner.exit ? 8 : 0);
       out.groups.push({ id: n.id, x: 0, y: 0, w: w, h: out.h, ax: out.ax, hw: hw, description: description });
-      if (inner.nodes.length) out.edges.push({ kind: 'main', arrow: true, to: inner.nodes[0].id, pts: [[out.ax, HEAD + extra], [out.ax, top]] });
+      if (inner.nodes.length) out.edges.push({ kind: 'main', arrow: true, to: firstCardOf(inner), pts: [[out.ax, HEAD + extra], [out.ax, top]] });
       merge(out, inner, ix, top);
       var iex = ix + exitX(inner);
       if (inner.exit) out.edges.push({ kind: 'main', arrow: false, after: n.id, pts: [[iex, top + inner.h], [iex, out.h]] });
@@ -302,10 +292,10 @@
     }
     var head = leaf(n, NODE_W, false);
     if (n.kind === 'gate' || n.kind === 'decide') {
-      var bypass = (n.implied || []).filter(function (o) { return o.outcome !== 'revise'; }).map(function (o) { return { label: o.outcome, kind: 'implied', key: n.id + '=' + o.outcome, block: blank() }; });
-      var written = n.whens.map(function (w) { return { label: w.outcome, kind: 'branch', key: n.id + '=' + w.outcome, when: w, ends: !!w.ends }; });
-      var lanes = endsOut(n.kind === 'gate' ? bypass.concat(written) : written.concat(bypass), free);
-      lanes.forEach(function (l, i) { if (l.when) l.block = laneBlock(l.when, l.key, sideOf(free, i, lanes.length)); });
+      var bypass = (n.implied || []).filter(function (o) { return o.outcome !== 'revise'; }).map(function (o) { return { label: o.outcome, kind: 'implied', key: outcomeKey(n.id, o.outcome), block: blank() }; });
+      var written = n.whens.map(function (w) { return { label: w.outcome, kind: 'branch', key: outcomeKey(n.id, w.outcome), when: w, ends: !!w.ends }; });
+      var lanes = endsOut(n.kind === 'gate' ? bypass.concat(written) : written.concat(bypass), sidesWithNoLane);
+      lanes.forEach(function (l, i) { if (l.when) l.block = laneBlock(l.when, l.key, sidesOfLane(sidesWithNoLane, i, lanes.length)); });
       var empty = lanes.filter(function (l) { return l.when && !l.block.nodes.length && l.block.exit; });
       if (empty.length > 1) {
         var at = lanes.indexOf(empty[0]);
@@ -314,28 +304,24 @@
       }
       var shared = lanes.map(function (l) { return !!l.shared; }).indexOf(true);
       var g = lanes.length ? fork(head, lanes, shared < 0 ? null : shared) : head;
-      if ((n.implied || []).some(function (o) { return o.outcome === 'revise'; })) g.loop = { x: g.headX || 0, y: head.h / 2, h: head.h, key: n.id + '=revise' };
+      if ((n.implied || []).some(function (o) { return o.outcome === 'revise'; })) g.loop = { x: g.headX || 0, y: head.h / 2, h: head.h, key: outcomeKey(n.id, 'revise') };
       return g;
     }
     if (n.kind === 'step' && n.catch && !footnoted(n.catch)) {
-      var f = n.catch, failBlock = tagLane(series([leaf(f, FAIL_W, false)].concat(f.children.map(function (k) { return layoutNode(k, free && { l: false, r: free.r }); }))), f.id + '=fails');
-      return fork(head, [{ label: 'ok', kind: 'main', key: f.id + '=ok', block: blank() }, { label: 'on fail', kind: 'fail', key: f.id + '=fails', block: failBlock }], 0);
+      var f = n.catch, failBlock = tagLane(series([leaf(f, FAIL_W, false)].concat(f.children.map(function (k) { return layoutNode(k, sidesWithNoLane && { l: false, r: sidesWithNoLane.r }); }))), outcomeKey(f.id, 'fails'));
+      return fork(head, [{ label: 'ok', kind: 'main', key: outcomeKey(f.id, 'ok'), block: blank() }, { label: 'on fail', kind: 'fail', key: outcomeKey(f.id, 'fails'), block: failBlock }], 0);
     }
     return head;
   }
-  // Every end card inside a phase box moves outside it (spec: End placement). An end goes beside the box on its own
-  // line when that line is clear; otherwise its arrow drops down the end's branch to the first clear line and leaves the
-  // box there. A card already placed outside pushes the end one column further out, and a card that reaches below the
-  // box makes the block taller. The ends nearest a side go first, so an inner end never takes the place an outer end needs.
   function hoistEnds(out, boxW) {
     var ends = out.nodes.filter(function (p) { return byId[p.id] && byId[p.id].kind === 'end'; });
-    function gap(p) { return Math.min(p.x, boxW - p.x - p.w); }
-    ends.sort(function (a, b) { return gap(a) - gap(b); });
+    function toItsNearestSide(p) { return Math.min(p.x, boxW - p.x - p.w); }
+    ends.sort(function (a, b) { return toItsNearestSide(a) - toItsNearestSide(b); });
     ends.forEach(function (p) {
       var att = p.att || [p.x + p.w / 2, p.y];
       var inc = out.edges.filter(function (e) { var q = e.pts[e.pts.length - 1]; return Math.abs(q[0] - att[0]) < 0.5 && Math.abs(q[1] - att[1]) < 0.5; })[0];
       var spot = placeEnd(out, p, inc, att, boxW, ends.length);
-      if (!spot) return;  // sfCheck reports the end as endInFrame, and the generated-layout browser test fails on it
+      if (!spot) return;
       if (inc) inc.arrow = false;
       out.edges.push({ kind: inc ? inc.kind : 'main', arrow: true, to: p.id, cond: inc ? inc.cond : null, pts: [att].concat(spot.y === att[1] ? [] : [[att[0], spot.y]], [[spot.ax, spot.y]]) });
       p.x = spot.nx; p.y = spot.y - p.h / 2; p.att = [spot.ax, spot.y];

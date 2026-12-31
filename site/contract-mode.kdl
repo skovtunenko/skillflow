@@ -1,4 +1,4 @@
-skillflow 1.0 skill-version="2026.1226.6" skillflow-version="2026.1225.6"
+skillflow 1.0 skill-version="2026.1230.2" skillflow-version="2026.1225.6"
 
 context "Contract mode designs a feature contract in a project of any language with the user in rounds of decisions. The project files get a checked skeleton that does no useful work." {
 	input feature "The feature goal and its domain context, from the conversation."
@@ -47,13 +47,13 @@ decide existing-skeleton "Do the files hold a skeleton from an earlier round or 
 phase specification ref="specification" "This phase designs the public contract: modules and their dependency direction, public operations, errors, boundary interfaces, resources, and test scenarios. Its checklist goes into the task list." {
 	phase specification-rounds "Repeat these steps while specification decisions await an answer." {
 		step ask-round by=llm ref="Ask a round" """
-			- Present at most five frontier decisions. Three or more proposals start with a digest directly after the first lines. Number the decisions through the whole mode. Give each proposal one decision, a numbered heading that states the outcome the user accepts, a recommendation, a code block for technical structures when needed, and a quoted reason. List each viable alternative separately with its reply code and title in bold and its trade-off on the next line. Order them by how much of the contract changes when the user rejects one, the most first, and name the rest as open. Before each round, read the code that its decisions touch; a proposal that changes, calls, or follows existing code names that code, and names only code that was read. The first round of the mode ends with the reply table.
+			- Present at most ten frontier decisions, at most five of them worth attention: material, a change to existing code, or with an alternative. Three or more proposals start with a digest directly after the first lines. Number the decisions through the whole mode. Give each proposal one decision. A routine proposal is one numbered line. Each other one has a numbered heading that states the outcome the user accepts, a recommendation, a code block for technical structures when needed, and a quoted reason. List each viable alternative separately with its reply code and title in bold and its trade-off on the next line. Order them by how much of the contract changes when the user rejects one, the most first, and name the rest as open. Before each round, read the code that its decisions touch; a proposal that changes, calls, or follows existing code names that code, and names only code that was read. The first round of the mode ends with the reply table.
 			- The first round shows the shape as a tree of every new and changed file, test files and the skip helper included, with its dependency direction by references/views.md, names in one line the commands of the round check and of the phase check, as the project writes them, with detail only for a problem, and asks for a missing static check or test runner.
 			- The not-implemented marker comes from the first of four sources: the chat, the project's instructions for agents, the project's own marker, the language. Only when none gives one, the first round asks it; references/skeleton.md has the conditions of a marker.
 			- The proposal of a material decision names at least one viable alternative, each option with its trade-off, or names the option that the constraints exclude.
-			- A reply that only asks about a decision gets an answer, and the round stays open. A detail that the agent named to the user as open is a decision, also when existing code settles it.
+			- A reply that only asks about a decision gets an answer, and the round stays open. A detail that the agent named to the user as open is a decision, also when existing code settles it. When a reply, in either phase, points a dependency the wrong way for the first time, the agent writes none of it, asks it as a material decision with the dependency view of each option, and then follows the answer.
 			""" {
-			output round "The frontier proposals of this round, each with its reason."
+			output round "The frontier proposals of this round, with a reason for each that is not routine."
 			input answers "The user's reply. It settles the decisions that it answers; a plain acceptance settles the whole round. An acceptance with exceptions settles every proposal that it does not name. A reply with no acceptance settles only the proposals that it names; an open proposal returns in the next round."
 		}
 
@@ -101,7 +101,7 @@ phase specification ref="specification" "This phase designs the public contract:
 
 	step specification-map by=llm ref="Contract map" """
 		- Show separate labeled views: a file tree of new and changed files and a dependency view of their modules.
-		- Add each public signature with its errors and boundaries, and the lines of checks, commands not run, and comment style.
+		- Add each public signature with its errors and boundaries, and the lines of checks, commands not run, and comment style. When no step of any public body earns a stub, show each changed body as a call tree with the one call or the one check that each step is.
 		- Directly before the question, ask the private stubs when they are the only proposal of the decomposition phase.
 		- Ask the user to confirm.
 		""" {
@@ -111,7 +111,7 @@ phase specification ref="specification" "This phase designs the public contract:
 	gate confirm-specification "Does the user confirm the specification phase?" """
 		- Confirmation fixes the public declarations, doc comments, intent, and test scenarios, settles the proposals asked with the map, and starts the decomposition phase.
 		- When the answer confirms the map but changes an assumption by its number, the rest is confirmed: write the change, run the phase check, and show the diff.
-		- When no public body has a step that earns a stub, the contract map of the specification phase says so, and this confirmation is design approval.
+		- When no public body has a step that earns a stub, the contract map of the specification phase shows it step by step, and this confirmation is design approval.
 		"""
 }
 
@@ -123,7 +123,7 @@ phase decomposition ref="decomposition" "The decomposition phase designs deeper,
 			- For a large feature, a round asks the frontier of one public body.
 			- A change to the public contract after the specification phase is confirmed follows references/confirmed-contract-changes.md: during this phase it keeps this phase, and the next contract map marks it and confirms both phases. A change after a design approval that the confirmation of the specification phase gave starts this phase when a public body then has a step that earns a stub.
 			""" {
-			output decomposition-round "The decomposition proposals of this round, each with its reason."
+			output decomposition-round "The decomposition proposals of this round, with a reason for each that is not routine."
 			input decomposition-answers "The user's reply. It settles the decomposition decisions that it answers; a plain acceptance settles the whole round. An acceptance with exceptions settles every proposal that it does not name. A reply with no acceptance settles only the proposals that it names; an open proposal returns in the next round."
 		}
 

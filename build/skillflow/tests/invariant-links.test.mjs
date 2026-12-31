@@ -1,4 +1,3 @@
-// Tests for how render.mjs links an invariant to decide and gate nodes through outcome words (node:test).
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";

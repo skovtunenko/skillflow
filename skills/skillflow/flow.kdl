@@ -1,4 +1,4 @@
-skillflow 1.0 skill-version="2026.1226.2" skillflow-version="2026.1225.6"
+skillflow 1.0 skill-version="2026.1231.4" skillflow-version="2026.1231.3"
 
 context {
 	input request "what the user asks for, possibly naming a mode, or a review that a flow page exported"
@@ -18,7 +18,7 @@ context {
 	invariant by=llm "when nobody can answer, open questions go into the report and the run stops"
 	invariant by=llm "a finished flow has no ❓; while one is open, the report calls the flow unfinished and lists it, and no answer is invented"
 	invariant by=llm "when scripts/skillflow.mjs exits 2 for a wrong command line, the agent corrects the command and runs it again; for a file that cannot be read or written, it reports the path, then the run ends"
-	invariant by=llm "when validate or render of scripts/skillflow.mjs reports errors in the agent's own edits, the agent fixes the reported lines and runs the command again"
+	invariant by=llm "when fmt, validate, or render of scripts/skillflow.mjs reports errors in the agent's own edits, the agent fixes the reported lines and runs the command again"
 }
 
 decide help ref="Help" "Does the request ask how to use SkillFlow or how to write a flow?" by=llm {
@@ -29,7 +29,7 @@ decide help ref="Help" "Does the request ask how to use SkillFlow or how to writ
 
 decide mode ref="Choose the mode" "Which mode does the request need?" by=llm """
 	Check, sync, explain, and review need a flow file.
-	After the agent changes a skill that has one, the mode is check.
+	Before a release, check each included skill that has a flow file. Ordinary edits do not start a check.
 	""" {
 	output mode "the mode that the request selects"
 
@@ -43,14 +43,14 @@ decide mode ref="Choose the mode" "Which mode does the request need?" by=llm """
 
 	when reverse ref="Reverse" {
 		step map-skill by=code file="scripts/skillflow.mjs" "Run map and rules: the skill's files, headings, file references, rule lines, script failures with their conditions, and script file writes." {
-			output map "the skill's files, headings, references, rule lines, and script failures"
+			output map "the skill's files, headings, and references; in reverse, also its rule lines and script failures"
 		}
 
 		step write-flow by=llm """
 			- Read SKILL.md fully and every file it sends a step to, scripts included unless the user forbids it; the target's own read rules do not bind reverse.
 			- Decide each file's role by how the skill uses it, not by its folder: a file the workflow runs is a script; a file it only copies or shows is an asset or an example.
 			- Make the inventory in notes, not a file: rows of kind flow, dialogue, branch, or effect only, with file:line.
-			- Write the flow by references/authoring.md and the inventory as the skill works now; every node rests on evidence with file:line; a part the skill labels gets ref=; a ❓ marks only a place whose behavior the author cannot tell.
+			- Write the flow and its version stamps by references/authoring.md and the inventory as the skill works now; every node rests on evidence with file:line; a part the skill labels gets ref=; a ❓ marks only a place whose behavior the author cannot tell.
 			""" {
 		}
 
@@ -102,7 +102,7 @@ decide mode ref="Choose the mode" "Which mode does the request need?" by=llm """
 			output report "the check report: each skeleton element with its status and evidence"
 		}
 
-		step report-check by=llm "Show counts, each ❌ with a semantic diff, each ❓ with unread files, and the unlinked labels; after the agent's own change, offer sync." {
+		step report-check by=llm "Show counts, each ❌ with a semantic diff, each ❓ with unread files, and the unlinked labels; before a release, offer sync for each ❌." {
 		}
 	}
 
@@ -127,13 +127,15 @@ decide mode ref="Choose the mode" "Which mode does the request need?" by=llm """
 			}
 		}
 
-		step revalidate by=code file="scripts/skillflow.mjs" "Run fmt, then validate."
+		step revalidate by=code file="scripts/skillflow.mjs" "Run fmt, then validate, after the agent sets the version stamps on the first line of the flow file."
 		step recheck by=llm "Check the changed nodes again."
 		step report-sync by=llm "Report what changed, what stays open, and the repository's follow-up steps."
 	}
 
 	when review ref="Review" {
-		step read-review by=llm "Read each comment's place, intents, words, and status; unescape the quoted text."
+		step read-review by=llm "Read each comment's place, intents, words, and status; unescape the quoted text. Find the skill folder, then its flow file." {
+			input folder "the target skill folder, asked for only when more than one folder matches the review"
+		}
 
 		step validate-review by=code file="scripts/skillflow.mjs" "Run validate on the flow file of the skill that the review names." {
 			catch {

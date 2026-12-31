@@ -22,7 +22,6 @@ export function finder({blocks, commands, iconHtml, go}) {
   function choose(index) {
     const row = rows[index];
     if (!row) return;
-    // the dialog gives the focus back first: the command or the jump then puts it where it belongs
     dialog.close();
     row.run();
   }

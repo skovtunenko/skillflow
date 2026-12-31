@@ -12,8 +12,7 @@ export const serverStore = {
   },
 };
 
-/** True in a browser that can write to a file the person picks (Chromium); others download. */
-export const canLink = () => typeof window.showSaveFilePicker === "function" && window.isSecureContext;
+export const canWriteToAPickedFile = () => typeof window.showSaveFilePicker === "function" && window.isSecureContext;
 
 export async function linkFile(name) {
   const handle = await window.showSaveFilePicker({suggestedName: name, types: [{description: "SkillFlow file", accept: {"text/plain": [".kdl"]}}]});

@@ -41,7 +41,7 @@ step draft by=llm "Group the changes by type."</pre></div>
     when draft "the draft continues below"
     when publish { end "nothing to draft" }
 }</pre></div>
-<div class="nrow"><div><h3><i data-g="gate" class="c-human"></i> <code>gate</code></h3><p class="where">Top level, <code>phase</code>, <code>when</code>, <code>catch</code></p><p>An approval by the user; no <code>by</code>. Two outcomes are implied: <b>approved</b> continues, <b>revise</b> redoes the work before the gate and asks again. A <code>when</code> adds an outcome or overrides an implied one.</p></div><pre class="kdl">gate approved "Did the user approve the draft?" {
+<div class="nrow"><div><h3><i data-g="gate" class="c-human"></i> <code>gate</code></h3><p class="where">Top level, <code>phase</code>, <code>when</code>, <code>catch</code></p><p>An approval by the user; no <code>by</code>. Two outcomes are implied: <b>approved</b> continues, <b>revise</b> redoes the work before the gate and asks again. A <code>when</code> adds an outcome or overrides an implied one. Approved and rejected that lead to the same place are an error.</p></div><pre class="kdl">gate approved "Did the user approve the draft?" {
     when rejected { end "stopped without approval" }
 }</pre></div>
 <div class="nrow"><div><h3><code>when</code></h3><p class="where">In <code>decide</code>, <code>gate</code></p><p>One outcome, with prose or a block. After it the flow continues below the <code>decide</code> or <code>gate</code>, unless it reaches <code>end</code>.</p></div><pre class="kdl">when yes { step publish by=code }

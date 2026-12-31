@@ -14,7 +14,6 @@
   });
   add(aboutMenu, aboutH, aboutList); onBody(aboutMenu);
   var aboutBtn = button('icon-btn binfo', glyph('info'), null, 'About this page'); aboutBtn.setAttribute('popovertarget', aboutMenu.id);
-  // under the button, inside the window; the focus moves in on open, and the popover gives it back to the button on close
   aboutMenu.addEventListener('beforetoggle', function (e) {
     if (e.newState !== 'open') return;
     var r = aboutBtn.getBoundingClientRect(), w = document.documentElement.clientWidth;
@@ -24,7 +23,6 @@
   aboutMenu.addEventListener('toggle', function (e) { if (e.newState === 'open') aboutMenu.focus(); });
   var bhead = add(el('div', 'bhead'), el('h1', null, M.title), M.skillVersion ? el('span', 'bver', 'v' + M.skillVersion) : null, aboutBtn);
   var errWord = M.draft ? 'draft gap' : 'validation error';
-  // a phone shows the count alone, so the name keeps its room; the button's accessible name says the rest
   var errCount = String(M.errors.length), errText = plural(M.errors.length, errWord);
   if (M.errors.length) bhead.appendChild(button('badge-err', [errCount, add(el('span', 'lbl'), document.createTextNode(errText.slice(errCount.length)))], function () { showView('graph'); go({ kind: 'overview' }, true); openSheet(); state.open.errors = true; renderPanel(); }, errText));
   var brand = add(el('div', 'brand'), bhead, host ? el('span', 'bfile', M.source) : null,
@@ -81,19 +79,20 @@
   var sstat = el('span', 'sstat');
   var saveBox = add(el('div', 'savebox tray'), sstat, saveBtn);
   var THEMES = [['auto', 'Auto theme, follows the system'], ['light', 'Light theme'], ['dark', 'Dark theme']], THEME_KEY = 'skillflow-theme';
-  var themeIx = 0, darkMq = window.matchMedia('(prefers-color-scheme: dark)');
-  try { themeIx = Math.max(0, THEMES.map(function (t) { return t[0]; }).indexOf(window.localStorage.getItem(THEME_KEY))); } catch (e) { /* storage blocked: auto */ }
+  function storedChoice(key) { try { return window.localStorage.getItem(key); } catch (e) { return null; } }
+  function storeChoiceIfAllowed(key, choice) { try { window.localStorage.setItem(key, choice); } catch (e) { return; } }
+  var themeIx = Math.max(0, THEMES.map(function (t) { return t[0]; }).indexOf(storedChoice(THEME_KEY))), darkMq = window.matchMedia('(prefers-color-scheme: dark)');
   var themeBtn = button('icon-btn themebtn', null, function () {
     themeIx = (themeIx + 1) % THEMES.length;
-    try { window.localStorage.setItem(THEME_KEY, THEMES[themeIx][0]); } catch (e) { /* kept for this visit only */ }
+    storeChoiceIfAllowed(THEME_KEY, THEMES[themeIx][0]);
     applyTheme();
   });
+  function applyStylesNow() { return document.body.offsetHeight; }
   function applyTheme() {
     var t = THEMES[themeIx][0], root = document.documentElement;
-    // every colour flips at once: without this, elements with a colour transition fade while the rest snap
     root.classList.add('theme-flip');
     root.dataset.theme = t === 'auto' ? (darkMq.matches ? 'dark' : 'light') : t;
-    void document.body.offsetHeight; // apply the new colours while transitions are off
+    applyStylesNow();
     setTimeout(function () { root.classList.remove('theme-flip'); }, 0);
     themeBtn.replaceChildren(glyph(t === 'auto' ? 'auto' : t === 'light' ? 'sun' : 'moon'));
     var label = THEMES[themeIx][1] + '. Switch to ' + THEMES[(themeIx + 1) % THEMES.length][0] + '.';
@@ -105,28 +104,23 @@
   var main = el('main', 'main'); app.appendChild(main);
   function section(name, cls) { var s = el('section', 'view ' + cls); s.id = 'v-' + name; s.setAttribute('role', 'tabpanel'); s.setAttribute('aria-labelledby', 'vt-' + name); main.appendChild(s); return s; }
   var vGraph = section('graph', 'vgraph'), vSource = section('source', 'vsource'), vHelp = section('help', 'vhelp');
+  var SMALLEST_SHARE = 20, LARGEST_SHARE = 80, SHARE_OF_A_KEY_PRESS = 4;
   var divider = el('div', 'vdivide'); divider.hidden = true; divider.tabIndex = 0; divider.setAttribute('role', 'separator');
-  divider.setAttribute('aria-label', 'Resize Graph and Source'); divider.setAttribute('aria-valuemin', '20'); divider.setAttribute('aria-valuemax', '80');
+  divider.setAttribute('aria-label', 'Resize Graph and Source'); divider.setAttribute('aria-valuemin', String(SMALLEST_SHARE)); divider.setAttribute('aria-valuemax', String(LARGEST_SHARE));
   main.insertBefore(divider, vSource);
-  // on the divider while the pointer is on it or it has focus (viewer.css): swap the two views, and turn the split between side by side and one above the other.
-  // They are not inside the separator, whose children a screen reader does not see.
   var swapBtn = button('icon-btn', glyph('swap'), function () { setLayout(state.split, state.order === 'gs' ? 'sg' : 'gs'); }, 'Swap Graph and Source');
   var turnBtn = button('icon-btn dturn', glyph('rotate'), function () { setLayout(state.split === 'cols' ? 'rows' : 'cols', state.order); });
   var dtools = add(el('div', 'dtools'), swapBtn, turnBtn); dtools.hidden = true;
   main.insertBefore(dtools, vSource);
   function first() { return state.order === 'sg' ? 'Source' : 'Graph'; }
   function setRatio(r) {
-    // the first view stays within 20-80 % and the second gets the rest after the divider, so neither closes; aria-valuemin and aria-valuemax above say the same.
-    state.ratio = Math.max(20, Math.min(80, r));
+    state.ratio = Math.max(SMALLEST_SHARE, Math.min(LARGEST_SHARE, r));
     var at = state.ratio + '%', said = Math.round(state.ratio);
     main.style.setProperty('--ratio', at); dtools.style.setProperty('--ratio', at);
     divider.setAttribute('aria-valuenow', String(said)); divider.setAttribute('aria-valuetext', first() + ' ' + said + '%');
   }
   divider.addEventListener('pointerdown', function (down) {
     if (down.button) return;
-    // the box and the axis are read on each move: a window that changes size or a turn of the split under a drag is in the next move.
-    // The browser gives one move per frame, after the last frame's layout, so the read costs no extra layout.
-    // grab: where on the divider the pointer took it, so the divider does not jump to the pointer; a new axis drops it
     var rows = null, grab = 0;
     function at(e) {
       var r = main.getBoundingClientRect(), now = getComputedStyle(main).gridTemplateColumns.split(' ').length < 3;
@@ -135,8 +129,7 @@
       return rows ? (e.clientY - r.top) / r.height * 100 : (e.clientX - r.left) / r.width * 100;
     }
     grab = at(down) - state.ratio;
-    function move(e) { setRatio(at(e) - grab); }
-    // Every listener is on the divider: a viewer that draws again under a drag takes the divider away, and nothing of the drag stays behind
+    function move(onlyMoveOfThisFrame) { setRatio(at(onlyMoveOfThisFrame) - grab); }
     function end() { divider.removeEventListener('pointermove', move); divider.removeEventListener('lostpointercapture', end); main.classList.remove('dragging'); keepPrefs(); }
     divider.setPointerCapture(down.pointerId); main.classList.add('dragging');
     divider.addEventListener('pointermove', move);
@@ -144,13 +137,11 @@
   });
   divider.addEventListener('dblclick', function () { setRatio(55); keepPrefs(); });
   divider.addEventListener('keydown', function (e) {
-    // an arrow key moves the divider 4 % of the room: a fine step, and 15 presses still cross the whole 20-80 range; Home and End go to the ends of the range
-    var d = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -4 : e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 4 : 0;
-    var to = e.key === 'Home' ? 20 : e.key === 'End' ? 80 : d && state.ratio + d;
+    var d = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -SHARE_OF_A_KEY_PRESS : e.key === 'ArrowRight' || e.key === 'ArrowDown' ? SHARE_OF_A_KEY_PRESS : 0;
+    var to = e.key === 'Home' ? SMALLEST_SHARE : e.key === 'End' ? LARGEST_SHARE : d && state.ratio + d;
     if (to) { e.preventDefault(); setRatio(to); keepPrefs(); }
   });
   setRatio(state.ratio);
-  // a tab asks for its view alone; Help keeps the split to come back to
   function pickView(name) { if (name !== 'help') state.split = ''; showView(name); keepPrefs(); }
   function setLayout(lay, order) {
     if (lay !== 'cols' && lay !== 'rows') return pickView(lay);
@@ -173,18 +164,14 @@
   var miniSvg = document.createElementNS(SVGNS, 'svg'); mini.appendChild(miniSvg);
   var tools = el('div', 'tools'); tools.setAttribute('role', 'group'); tools.setAttribute('aria-label', 'Graph controls');
   var zoomv = el('span', 'zoomv', '100%'); zoomv.setAttribute('aria-live', 'polite');
-  // The toolbar keeps one row and never scrolls: groups that do not fit move, from the end, into the More menu, so
-  // the toolbar order is the priority order. Scenario comes first and always stays: it is the control a reader looks for.
-  var movableGroups = [];
-  function tgroup() { var g = add.apply(null, [el('div', 'tgroup')].concat([].slice.call(arguments))); tools.appendChild(g); movableGroups.push(g); return g; }
+  var movableGroupsByPriority = [];
+  function tgroup() { var g = add.apply(null, [el('div', 'tgroup')].concat([].slice.call(arguments))); tools.appendChild(g); movableGroupsByPriority.push(g); return g; }
   var scnBtn = tipped(button('tb scnbtn', [glyph('route'), 'Scenario'], function () { scenarioOn() ? go({ kind: 'overview' }, true) : go({ kind: 'scenario' }, true, true); }, 'Scenario: walk one run of the flow, with an outcome picked at each decision'), 'Walk one run of the flow: pick an outcome at each decision');
   scnBtn.setAttribute('aria-pressed', 'false');
-  tools.appendChild(add(el('div', 'tgroup'), scnBtn));
+  var groupThatReadersLookFor = add(el('div', 'tgroup'), scnBtn); tools.appendChild(groupThatReadersLookFor);
   var traceBtn = tipped(button('tb', [glyph('data'), 'Trace'], function () { cur().kind === 'trace' ? go({ kind: 'overview' }, true) : go({ kind: 'trace' }, true, false); }), 'Trace: find a data item, a tool or a rule and highlight its cards');
   traceBtn.classList.add('trcbtn');
   tgroup(traceBtn);
-  // Zoom is not a toolbar group: it sits under the minimap in the canvas corner, so it never moves into More and stays
-  // in thumb reach on a phone, where the canvas blocks the browser's page zoom and these buttons are the only one-finger zoom
   var zoomBar = add(el('div', 'tgroup zoombar'),
     button('tb', glyph('minus'), function () { zoomCenter(state.scale / ZOOM_STEP); }, 'Zoom out'),
     add(el('span', 'tb zoomv'), zoomv),
@@ -235,12 +222,9 @@
     failBtn.setAttribute('aria-pressed', String(!!state.failPaths));
     tgroup(failBtn);
   }
-  // the background of the graph: dots, a grid, or none. This reader's choice, kept in this browser; the root element holds it, so
-  // the graphs of Help and the next viewer in this page have it too
-  var BACKS = [['dots', 'Dots'], ['grid', 'Grid'], ['none', 'None']], BACK_KEY = 'skillflow-background', back0 = document.documentElement.dataset.back;
-  if (!back0) try { back0 = window.localStorage.getItem(BACK_KEY); } catch (e) { /* storage blocked: dots */ }
+  var BACKS = [['dots', 'Dots'], ['grid', 'Grid'], ['none', 'None']], BACK_KEY = 'skillflow-background', back0 = document.documentElement.dataset.back || storedChoice(BACK_KEY);
   var backBtns = BACKS.map(function (x) { return tipped(button('opt', x[1], function () {
-    try { window.localStorage.setItem(BACK_KEY, x[0]); } catch (e) { /* kept for this visit only */ }
+    storeChoiceIfAllowed(BACK_KEY, x[0]);
     setBack(x[0]);
   }, 'Background: ' + x[1]), 'Background of the graph: ' + x[1].toLowerCase()); });
   function setBack(name) {
@@ -251,7 +235,6 @@
   var backSeg = add.apply(null, [el('div', 'seg')].concat(backBtns)); backSeg.setAttribute('role', 'group'); backSeg.setAttribute('aria-label', 'Background of the graph');
   tgroup(add(el('span', 'tb tlabel'), 'Background'), backSeg);
   tgroup(tipped(button('tb', [glyph('print'), 'Save as PDF'], function () { window.print(); }), 'Open the print dialog with the whole graph on one page; choose Save as PDF there'));
-  // More: a native popover, so a click outside or Escape closes it and the focus returns to the button
   var moreMenu = el('div', 'tmenu'); moreMenu.id = 'sf-more'; moreMenu.popover = 'auto';
   moreMenu.setAttribute('role', 'group'); moreMenu.setAttribute('aria-label', 'More graph controls');
   var moreBtn = button('tb', glyph('more'), null, 'More graph controls'); moreBtn.setAttribute('popovertarget', moreMenu.id);
@@ -267,22 +250,19 @@
     moreMenu.style.maxHeight = window.innerHeight - r.bottom - 14 + 'px';
   });
   function fitTools() {
-    movableGroups.forEach(function (g) { tools.insertBefore(g, moreGroup); });
+    movableGroupsByPriority.forEach(function (g) { tools.insertBefore(g, moreGroup); });
     moreGroup.hidden = true;
-    for (var i = movableGroups.length - 1; i >= 0 && tools.scrollWidth > tools.clientWidth; i--) {
-      moreGroup.hidden = false; moreMenu.insertBefore(movableGroups[i], moreMenu.firstChild);
+    for (var i = movableGroupsByPriority.length - 1; i >= 0 && tools.scrollWidth > tools.clientWidth; i--) {
+      moreGroup.hidden = false; moreMenu.insertBefore(movableGroupsByPriority[i], moreMenu.firstChild);
     }
     if (moreGroup.hidden && moreMenu.matches(':popover-open')) moreMenu.hidePopover();
   }
-  // the highlight status sits under the toolbar, so it never takes room from the controls
   var hl = el('div', 'hl'), hltext = el('span'), hlPos = el('span', 'hlpos');
   hl.setAttribute('role', 'status');
   var hlStep = add(el('span', 'hlstep'), button('icon-btn', glyph('back'), function () { stepHit(-1); }, 'Previous highlighted card'), hlPos,
     button('icon-btn', glyph('right'), function () { stepHit(1); }, 'Next highlighted card'));
   add(hl, hltext, hlStep, button('tb', glyph('close'), function () { go({ kind: 'overview' }, true); }, 'Clear highlight'));
   var gtop = add(el('div', 'gtop'), tools, hl);
-  // The samples use the graph's own edge and join classes, so a style change to the graph shows in the legend too;
-  // a sample is a <line>, never a path.e, so a lookup of the graph's edge paths never finds the legend.
   var legend = el('div', 'legend'); legend.setAttribute('aria-hidden', 'true');
   function sample(shape) { var s = document.createElementNS(SVGNS, 'svg'); s.setAttribute('width', 24); s.setAttribute('height', 10); s.appendChild(shape); return s; }
   var lines = el('div', 'lg'), roles = el('div', 'lg');
@@ -301,7 +281,6 @@
   }, { passive: true });
   stage.addEventListener('pointerleave', function () { lit.classList.remove('on'); });
   add(stage, lit, gtop, add(viewport, add(sizer, canvas)), shadeL, shadeR, gbot);
-  // room under the graph, so the last card scrolls clear of the legend and the zoom bar; the legend hides on narrow screens
   function bottomPad() { var h = Math.max(legend.offsetHeight, zoomBar.offsetHeight); return h ? h + 24 : 0; }
   var panel = el('aside', 'panel'); panel.setAttribute('aria-label', 'Details');
   var backBtn = button('icon-btn', glyph('back'), back, 'Back');
@@ -310,14 +289,14 @@
   var panelHide = button('icon-btn panel-hide', glyph('side'), function () { setPanel(false); panelShow.focus(); }, 'Hide details');
   var panelShow = button('tb', glyph('side'), function () { setPanel(true); ptitle.focus({ preventScroll: true }); }, 'Show details');
   var panelShowGroup = add(el('div', 'tgroup panel-show'), panelShow);
-  stage.insertBefore(panelShowGroup, viewport);  // after the toolbar in the Tab order, before the cards
+  stage.insertBefore(panelShowGroup, viewport);
   function setPanel(open, quiet) {
     state.panelShut = !open;
     vGraph.classList.toggle('nopanel', !open);
     panelShowGroup.hidden = open;
     fitTools();
     if (quiet) return;
-    try { window.localStorage.setItem(PANEL_KEY, open ? 'open' : 'shut'); } catch (e) { /* kept for this visit only */ }
+    storeChoiceIfAllowed(PANEL_KEY, open ? 'open' : 'shut');
     keepPrefs();
   }
   var sheetBtn = button('icon-btn sheet-toggle', glyph('up'), function () { panel.classList.contains('open') ? closeSheet() : openSheet(); }, 'Show or hide details');
@@ -392,7 +371,7 @@
     if (window.ResizeObserver) sized(cue).observe(row); else listen(window, 'resize', cue);
     cue();
   }
-  edgeCue(stops); edgeCue(tools);  // tools scrolls only when even Scenario and More do not fit
+  edgeCue(stops); edgeCue(tools);
   if (window.ResizeObserver) sized(fitTools).observe(stage); else listen(window, 'resize', fitTools);
   fitTools();
   stops.addEventListener('wheel', function (e) {
@@ -403,16 +382,12 @@
     route.classList.toggle('shut', !open);
     routeToggle.setAttribute('aria-expanded', String(open));
     routeToggle.setAttribute('aria-label', open ? 'Hide the route' : 'Show the route');
-    if (!quiet) try { window.localStorage.setItem(ROUTE_KEY, open ? 'open' : 'shut'); } catch (e) { /* kept for this visit only */ }
+    if (!quiet) storeChoiceIfAllowed(ROUTE_KEY, open ? 'open' : 'shut');
   }
-  var routeStored = null;
-  try { routeStored = window.localStorage.getItem(ROUTE_KEY); } catch (e) { /* storage blocked: open */ }
-  setRouteOpen(routeStored !== 'shut', true);
+  setRouteOpen(storedChoice(ROUTE_KEY) !== 'shut', true);
   add(vGraph, route, stage, panel);
   if (window.ResizeObserver) sized(function () { vGraph.classList.toggle('slim', vGraph.clientWidth < 640); }).observe(vGraph);
-  // beside the editor the graph needs the room: there the panel starts hidden, until the reader's own choice says otherwise
-  var panelStored = null;
-  try { panelStored = window.localStorage.getItem(PANEL_KEY); } catch (e) { /* storage blocked: open */ }
+  var panelStored = storedChoice(PANEL_KEY);
   setPanel(prefs.panelShut != null ? !prefs.panelShut : panelStored ? panelStored !== 'shut' : !state.split, true);
   function openSheet() { panel.classList.add('open'); sheetBtn.replaceChildren(glyph('down')); sheetBtn.setAttribute('aria-expanded', 'true'); }
   function closeSheet() { panel.classList.remove('open'); sheetBtn.replaceChildren(glyph('up')); sheetBtn.setAttribute('aria-expanded', 'false'); }
@@ -434,6 +409,7 @@
     turnBtn.setAttribute('aria-label', lay === 'cols' ? 'Put Graph and Source one above the other' : 'Put Graph and Source side by side');
     return both;
   }
+  function dropHashIfAllowed() { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { return; } }
   function showView(name) {
     var left = state.view === 'help' && name !== 'help';
     state.view = name;
@@ -444,7 +420,7 @@
     setRatio(state.ratio);
     if (name === 'source' || both) buildSource();
     if (name === 'help') buildHelp();
-    if (left && /^#(help|h-[a-z0-9-]+)$/.test(location.hash)) try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* no address in this host */ }
+    if (left && /^#(help|h-[a-z0-9-]+)$/.test(location.hash)) dropHashIfAllowed();
     if (name === 'graph' || both) applyZoom();
   }
 

@@ -8,6 +8,7 @@ import {pathToFileURL} from "node:url";
 import {parseArgs} from "node:util";
 import vm from "node:vm";
 import {deflateRawSync} from "node:zlib";
+import {worksCss, worksNav} from "./works.mjs";
 
 const SITE = import.meta.dirname;
 const MAX_WORDS = 60;
@@ -55,7 +56,6 @@ if (typeof kdl.sfKdl?.tokenize !== "function") fail("assets/viewer-lib/kdl.js no
 const css = read(join(skill, "assets", "viewer.css"));
 const light = /:root\{([^}]*)\}/.exec(css)?.[1], dark = /:root\[data-theme=dark\]\{([^}]*)\}/.exec(css)?.[1];
 if (!light || !dark) fail("assets/viewer.css has no :root or :root[data-theme=dark] block of tokens");
-// no attribute follows the system; data-theme, set by the theme button, wins over it
 const viewerCss = `:root{${light}}\n@media (prefers-color-scheme:dark){:root:not([data-theme=light]){${dark}}}\n:root[data-theme=dark]{${dark}}\n` + (css.match(/\.tk-[a-z]+(?:,\.tk-[a-z]+)*\{[^}]*\}/g) ?? []).join("\n");
 
 const {check, parseFlow} = await import(pathToFileURL(join(skill, "scripts", "validate.mjs")).href);
@@ -96,7 +96,7 @@ function graphHtml(name, pair, marks) {
     ? `<button type="button" class="${cls}${m(node)}" data-node="${e(node.name)}"${node.by ? ` data-by="${node.by}"` : ""} aria-pressed="false">${inner}</button>`
     : `<span class="${cls}${m(node)}">${inner}</span>`;
   const end = (node, cls = "ep") => `<span class="${cls}${m(node)}">${e(node.text || "end")}</span>`;
-  const fork = (branches) => { const goingOn = branches.flatMap((b, i) => b.ends ? [] : [i]); return `<div class="fork${goingOn.length ? "" : " stop"}" style="--n:${branches.length};--a:${goingOn[0] ?? 0};--b:${goingOn.at(-1) ?? 0}">` +
+  const fork = (branches) => { const goingOn = branches.flatMap((b, i) => b.ends ? [] : [i]); return `<div class="fork${goingOn.length ? "" : " stop"}" style="--branches:${branches.length};--first-going-on:${goingOn[0] ?? 0};--last-going-on:${goingOn.at(-1) ?? 0}">` +
     branches.map((b) => `<div class="br">${ED}<span class="lbl">${e(b.outcome)}</span>${block(b.children ?? [])}${b.ends ? "" : ED}</div>`).join("") + "</div>"; };
   const failRow = (caught) => {
     const ends = caught.children.filter((kid) => kid.kind === "end"), rest = caught.children.filter((kid) => kid.kind !== "end");
@@ -104,16 +104,14 @@ function graphHtml(name, pair, marks) {
       `<span class="fl">fail ${ends.length ? ends.map((kid) => end(kid, "ep fail")).join("") : `<span class="ep">${e(caught.prose || "continues")}</span>`}</span>`;
   };
   const one = (node) => {
-    // the spaces keep the words apart in the accessible name; a flex container does not draw them
     const head = `<i>${BY_ICON[node.by]}${node.by}</i> <b>${e(node.name ?? "")}</b>`;
     const q = node.question ? ` <span class="q">${e(node.question)}</span>` : "";
     switch (node.kind) {
       case "phase": return `<div class="pb">${pair ? card(node, "a", `<span>phase</span> ${e(node.name)}`) : `<div class="a${m(node)}"><span>phase</span> ${e(node.name)}</div>`}<div class="z">${block(node.children)}</div></div>`;
       case "step": {
-        // a catch that only ends the flow is a footnote of its card, as on the flow page, so the line of the flow stays whole
-        const stop = node.catch && node.catch.children.length && node.catch.children.every((kid) => kid.kind === "end");
-        const foot = stop ? ` <span class="ft">fail ${node.catch.children.map((kid) => end(kid, "ep fail")).join("")}</span>` : "";
-        return card(node, `n ${node.by}`, head + foot) + (node.catch && !stop ? failRow(node.catch) : "");
+        const onlyEndsTheFlow = node.catch && node.catch.children.length && node.catch.children.every((kid) => kid.kind === "end");
+        const footnoteThatKeepsTheFlowLineWhole = onlyEndsTheFlow ? ` <span class="ft">fail ${node.catch.children.map((kid) => end(kid, "ep fail")).join("")}</span>` : "";
+        return card(node, `n ${node.by}`, head + footnoteThatKeepsTheFlowLineWhole) + (node.catch && !onlyEndsTheFlow ? failRow(node.catch) : "");
       }
       case "decide": return card(node, `n ${node.by} dec`, head + q) + ED + fork([...node.whens, ...(node.implied ?? [])]);
       case "gate": {
@@ -151,8 +149,7 @@ steps.forEach((step, i) => {
   if (i && step.text === steps[i - 1].text) fail(`${where} does not change the flow of step ${i}`);
 });
 if (!steps.length) fail("tutorial/ has no step");
-const canonicalFlowInThePublicExport = join(SITE, "contract-mode.kdl");
-const contract = existsSync(canonicalFlowInThePublicExport) ? canonicalFlowInThePublicExport : join(SITE, "../../../build/engineering/contract-mode/flow.kdl");
+const contract = join(SITE, "contract-mode.kdl");
 const {report} = check(contract, null, false, {skillChecks: false});
 if (report.errors.length) fail(`${contract}: ${report.errors.join("\n")}`);
 const full = read(contract);
@@ -192,7 +189,6 @@ const NOT_SHOWN = {
   if (stale.length) fail(`NOT_SHOWN in build.mjs lists ${stale.join(", ")}, which the language no longer has or the site now shows; remove it`);
 }
 
-/** The lines of `after` that are not in `before`, as 1-based numbers; indentation does not count, so a wrapped block is not new. */
 function addedLines(before, after) {
   const a = before.split("\n").map((l) => l.trim()), b = after.split("\n").map((l) => l.trim());
   const lcs = Array.from({length: a.length + 1}, () => new Array(b.length + 1).fill(0));
@@ -272,13 +268,11 @@ const cardsInAFigureOutsideTheWordCount = '<figure class="lic" aria-label="Licen
 }).join("\n") + "\n</figure>";
 
 const template = read(join(SITE, "index.html"));
-// the brand mark of the header on the light-theme accent; inline, so each of the three pages carries it without a file
 const FAVICON = `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="#3b5bdb"/><path d="M3 2.5h4v3H3zM9 10.5h4v3H9zM5 5.5V8h6v2.5" transform="translate(2 2) scale(.75)" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>')}">`;
 
-const fills = {"favicon": FAVICON, "version": escapeHtml(version),"viewer-css": viewerCss, "license-notices": cardsInAFigureOutsideTheWordCount, "tutorial-rail": tutorial.railBeforeTheControls, "tutorial-panels": tutorial.panelsAfterTheControls,"steps": String(steps.length), "help-chapters": helpLinks, "lint-release-notes": escapeHtml(lintShownInTheModesSection["release-notes.kdl"] ?? fail("examples/release-notes.kdl is missing"))};
+const fills = {"favicon": FAVICON, "works": worksNav("skillflow"), "works-css": worksCss, "version": escapeHtml(version),"viewer-css": viewerCss, "license-notices": cardsInAFigureOutsideTheWordCount, "tutorial-rail": tutorial.railBeforeTheControls, "tutorial-panels": tutorial.panelsAfterTheControls,"steps": String(steps.length), "help-chapters": helpLinks, "lint-release-notes": escapeHtml(lintShownInTheModesSection["release-notes.kdl"] ?? fail("examples/release-notes.kdl is missing"))};
 fills["lesson-link"] = playground(steps.at(-1).text);
 fills["contract-link"] = playground(full);
-// `pair` variants pair code lines with graph nodes; use them only inside the <figure data-pair> of one example
 const page = template.replace(/<!--(flow|flow-body|flow-pair|graph|graph-pair):([\w-]+)-->/g, (_, kind, name) =>
   kind.startsWith("graph") ? graphHtml(name, kind === "graph-pair") : flowHtml(name, kind === "flow-body", kind === "flow-pair"))
   .replace(/<!--([\w-]+)-->/g, (match, name) => fills[name] ?? match);

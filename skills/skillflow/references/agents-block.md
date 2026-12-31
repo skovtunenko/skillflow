@@ -11,8 +11,7 @@ Offer this block once, when a repository's `AGENTS.md` or `CLAUDE.md` has no Ski
 
 A skill with a flow file `<skill>.kdl` <next to its `SKILL.md` | in its `<folder>/` subfolder |
 at `<root>/<skill path>/<skill>.kdl`, with `skill="<path>"` on its first line or run with `--skill <skill folder>`>
-describes its workflow in SkillFlow format. Use the skillflow skill:
-
-- after you change such a skill's logic, check its flow file and sync them;
-- after you change a flow file, sync the skill to it.
+describes its workflow in SkillFlow format. Before a release, use SkillFlow check
+on each included skill with a flow file. Resolve differences before release.
+Run check during ordinary work only on request.
 ```

@@ -1,5 +1,3 @@
-// The editor page's pure modules (assets/editor/): the stand-ins for node:fs and node:path, the text-against-file rules,
-// the layout, the problem list, the graph changes, and what fits at the cursor. They have no DOM, so they run in Node as they are.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -10,11 +8,12 @@ import {tmpDir} from "./tmp.mjs";
 const {candidates, closesBlock, context, expand, newLine, openQuote, rank, toolNames} = await import(skillUrl("assets/editor/complete.mjs"));
 const diff = await import(skillUrl("assets/editor/graph-diff.mjs"));
 const {escapeHtml, htmlLines} = await import(skillUrl("assets/editor/highlight.mjs"));
-const {atLast, goTo, LIMIT, noEdits, PAUSE, record} = await import(skillUrl("assets/editor/history.mjs"));
+const {atLast, goTo, LIMIT, noEdits, PAUSE_THAT_ENDS_A_RUN_MS, record} = await import(skillUrl("assets/editor/history.mjs"));
 const {clampRatio, prefsPair, readPrefs} = await import(skillUrl("assets/editor/layout.mjs"));
 const {memoryFs} = await import(skillUrl("assets/editor/memory-fs.mjs"));
 const shim = await import(skillUrl("assets/editor/node-path.mjs"));
 const {byLine, problemAt, problemList, stepProblem} = await import(skillUrl("assets/editor/problems.mjs"));
+const {saveFlow} = await import(skillUrl("scripts/flow-file.mjs"));
 const {changedLines, differingLines, isDirty, opened, outside, toDisk, toEditor} = await import(skillUrl("assets/editor/sync.mjs"));
 
 test("the path stand-in gives what node:path gives for POSIX paths", () => {
@@ -75,6 +74,11 @@ test("a change from outside: loaded without edits, a conflict with edits, nothin
   assert.deepEqual(outside(sync, "mine\n", null), {sync: {base: null, ending: "\n"}, action: "removed"});
   assert.deepEqual(outside({base: null, ending: "\n"}, "mine\n", null).action, "none");
   assert.equal(isDirty({base: null, ending: "\n"}, ""), true, "a removed file is always unsaved");
+  const flow = path.join(tmpDir("skillflow-outside-"), "flow.kdl"), saveAfter = (disk) => saveFlow(flow, outside(sync, "mine\n", disk).sync.base, "mine\n");
+  assert.equal(saveAfter(null).saved, true, "the next save writes a removed file again");
+  assert.equal(fs.readFileSync(flow, "utf8"), "mine\n");
+  fs.writeFileSync(flow, "two\n");
+  assert.deepEqual([saveAfter("two\n"), fs.readFileSync(flow, "utf8")], [{saved: false, disk: "two\n"}, "two\n"], "the next save is refused");
 });
 
 test("changedLines marks the lines that only one version has", () => {
@@ -88,7 +92,7 @@ test("changedLines marks the lines that only one version has", () => {
 
 test("differingLines gives the whole lines that differ, and the rest rebuilds the new text", () => {
   const span = (before, after) => {
-    const {start, end} = differingLines(before, after);
+    const {keptStart: start, keptEnd: end} = differingLines(before, after);
     assert.equal(before.slice(0, start) + after.slice(start, after.length - end) + before.slice(before.length - end), after);
     assert.ok(start + end <= Math.min(before.length, after.length));
     return [start, end];
@@ -252,6 +256,19 @@ test("rank puts a start match first and keeps letters in order; expand gives a t
   assert.deepEqual(expand("when ${yes} {\n\t${}\n}", "\t\t"), {text: "when yes {\n\t\t\t\n\t\t}", stops: [[5, 8], [14, 14]]});
 });
 
+test("a template has no field in a multi-line string, so a field alone on its line is the body of a block", () => {
+  let bodies = 0;
+  for (const parent of Object.keys(CHILDREN)) for (const {label, insert} of candidates({kind: "node", parent}, "", GRAMMAR, tokenize)) {
+    const {text, stops} = expand(insert, "");
+    assert.ok(!text.includes('"""'), label);
+    for (const [start, end] of stops) {
+      const before = text.slice(0, start), after = text.slice(end), isAloneOnItsLine = /(^|\n)\s*$/.test(before) && /^\s*(\n|$)/.test(after);
+      if (isAloneOnItsLine) { assert.match(before, /\{\n\t+$/, label); assert.match(after, /^\n\t*\}/, label); bodies++; }
+    }
+  }
+  assert.ok(bodies > 0);
+});
+
 test("Enter keeps the indent of its line, adds a level after a brace, and closes an open one-line string first; a closing brace on a line of its own takes one back", () => {
   assert.deepEqual([newLine("\t\tstep a by=llm"), newLine("\twhen yes {"), newLine("phase p {  "), newLine(""), newLine("    step a")], ["\n\t\t", "\n\t\t", "\n\t", "\n", "\n    "]);
   assert.deepEqual(["step a \"do it", "step a file=\"x", "step a #\"raw", "step a \"done\"", "step a \"\"\"", "step a // \"no", "step a \"broken\n", "step a \"say \\\"", "step a \"dir\\\\\""].map((before) => openQuote(before, tokenize)),
@@ -263,13 +280,13 @@ test("history: a run of typing is one edit; a new text at an earlier edit replac
   const texts = ({edits}) => edits.map((edit) => edit.text);
   let {history} = record(noEdits(), "A", true, 0);
   assert.deepEqual([texts(history), history.at, history.edits[0].open], [["A"], 0, false]);
-  for (const [text, time] of [["Ab", 100], ["Abc", 300], ["Abcd", 300 + PAUSE - 1]]) ({history} = record(history, text, true, time, "typed"));
+  for (const [text, time] of [["Ab", 100], ["Abc", 300], ["Abcd", 300 + PAUSE_THAT_ENDS_A_RUN_MS - 1]]) ({history} = record(history, text, true, time, "typed"));
   assert.deepEqual([texts(history), history.at], [["A", "Abcd"], 1]);
-  ({history} = record(history, "Abcde", false, 300 + 2 * PAUSE, "typed"));
+  ({history} = record(history, "Abcde", false, 300 + 2 * PAUSE_THAT_ENDS_A_RUN_MS, "typed"));
   assert.deepEqual([texts(history), history.edits.map((edit) => edit.ok)], [["A", "Abcd", "Abcde"], [true, true, false]]);
   assert.deepEqual(record(history, "Abcde", true, 9000, "typed").history.edits[2], {...history.edits[2], ok: true});
   const formatted = "Abcde\n";
-  ({history} = record(history, formatted, true, 300 + 2 * PAUSE + 1));
+  ({history} = record(history, formatted, true, 300 + 2 * PAUSE_THAT_ENDS_A_RUN_MS + 1));
   assert.deepEqual([texts(history).length, history.edits.at(-1).open], [4, false]);
   const back = goTo(history, 1);
   assert.deepEqual([back.at, back.edits.some((edit) => edit.open), goTo(history, 9), goTo(history, -1)], [1, false, null, null]);
@@ -279,11 +296,16 @@ test("history: a run of typing is one edit; a new text at an earlier edit replac
   assert.equal(keyRightAfterAStep.history.edits.length, 4);
   const undone = record(back, formatted, true, 20000, "undo");
   assert.deepEqual([texts(undone.history), undone.history.at, undone.replaced], [texts(history), 3, 0]);
+  const abca = ["A", "B", "C", "A"].reduce((sofar, text, index) => record(sofar, text, true, index).history, noEdits());
+  assert.deepEqual(["set", "undo"].map((source) => { const {history, replaced} = record(goTo(abca, 2), "A", true, 9, source); return [texts(history).join(""), history.at, replaced]; }), [["ABCA", 3, 1], ["ABCA", 3, 0]], "Undo after a step back from the last edit shows that edit, not the first one with its text");
+  const [start, soon, late] = [0, PAUSE_THAT_ENDS_A_RUN_MS - 1, 2 * PAUSE_THAT_ENDS_A_RUN_MS].map((ms) => new Date(ms));
+  const datedRun = [["a", start], ["ab", soon], ["abc", late]].reduce((sofar, [text, time]) => record(sofar, text, true, time, "typed").history, noEdits());
+  assert.deepEqual([texts(datedRun), datedRun.edits[0].time], [["ab", "abc"], soon], "a time can be a Date");
   const undoneToATextOfNoEdit = record(back, "Abc", true, 20000, "undo");
   assert.deepEqual(undoneToATextOfNoEdit.replaced, 2);
   assert.deepEqual(record(atLast(back), "disk", true, 30000).replaced, 0);
   let long = noEdits();
-  for (let index = 0; index < LIMIT + 5; index++) long = record(long, `t${index}`, true, index * 2 * PAUSE).history;
+  for (let index = 0; index < LIMIT + 5; index++) long = record(long, `t${index}`, true, index * 2 * PAUSE_THAT_ENDS_A_RUN_MS).history;
   assert.deepEqual([long.edits.length, long.edits[0].text, long.at], [LIMIT, "t5", LIMIT - 1]);
   assert.deepEqual([texts(back), back.at], [["A", "Abcd", "Abcde", "Abcde\n"], 1]);
 });

@@ -1,23 +1,16 @@
-/* SkillFlow viewer v2. Spacing grid: 4px. Type scale: the --fs-* tokens; corner radii: the --r-* tokens; both on :root.
-   Source of the tokens: design-system/tokens.css in the build folder of the source repository. */
+/* SkillFlow viewer v2. Spacing grid: 4px. Type scale: the --fs-* tokens; corner radii: the --r-* tokens; both on :root. */
 :root{color-scheme:light;
-/* type scale in rem, so it grows with the reader font size; set sizes only through these. 2xs 10px, xs 11, sm 12, md 13, base 14, lg 16, xl 18 at the browser default of 16px */
 --fs-2xs:.625rem;--fs-xs:.6875rem;--fs-sm:.75rem;--fs-md:.8125rem;--fs-base:.875rem;--fs-lg:1rem;--fs-xl:1.125rem;
-/* corner radii: set them only through these; 50% stays for circles */
 --r-xs:4px;--r-sm:8px;--r-md:12px;--r-lg:16px;--r-pill:999px;
 --bg:#f5f5f2;--canvas:#eef0f4;--phase:#f7f8fb;--surface:#ffffff;--surface-2:#f7f7f4;--ink:#1b1c1f;--ink-2:#4a4c55;--muted:#6b6d78;
 --line:#e2e2dc;--line-2:#cfd0c8;--edge:#a6a8b0;--edge-2:#8b8d96;
 --dot:#d3d7e0;--grid:#dfe2e9;--dot-lit:#8f9ab3;--grid-lit:#b4bccd;
 --note:#fdf8e9;--note-fold:#ead9ae;--track:#e4e6ec;--on:#ffffff;
-/* executors, accent and fail stay apart for protan and deutan readers; each passes 4.5:1 as text on its own soft fill */
 --accent:#115bcd;--accent-fill:#115bcd;--accent-ink:#ffffff;
 --llm:#7f4995;--code:#117555;--human:#903a03;--fail:#c4284a;--end:#40424a;
-/* a question to the user is a human point: one hue, not two */
 --ask:var(--human);
-/* data roles sit in the hue gaps between the executors and away from the accent, so a uses ring never reads as selection */
 --output:#55561b;--input:#135a76;--uses:#353b91;--mentions:#6d6875;
 --soft-a:10%;
-/* soft fills are derived, never typed. They sit in this block because the site build (publishing/skillflow/site/build.mjs) copies only the two theme blocks, and they follow the dark values too */
 --accent-soft:color-mix(in srgb,var(--accent) var(--soft-a),var(--surface));--llm-soft:color-mix(in srgb,var(--llm) var(--soft-a),var(--surface));
 --code-soft:color-mix(in srgb,var(--code) var(--soft-a),var(--surface));--human-soft:color-mix(in srgb,var(--human) var(--soft-a),var(--surface));
 --fail-soft:color-mix(in srgb,var(--fail) var(--soft-a),var(--surface));--ask-soft:var(--human-soft);
@@ -48,17 +41,16 @@ code,kbd{font-family:var(--mono);font-size:.88em;background:var(--surface-2);bor
 .g{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;vertical-align:-2px}
 .g.fill{fill:currentColor;stroke:none}
 .id{overflow-wrap:break-word;word-break:normal}
-.c-llm{color:var(--llm)}.c-code{color:var(--code)}.c-human{color:var(--human)}.c-fail{color:var(--fail)}.c-ask{color:var(--ask)}
+.c-llm{color:var(--llm)}.c-code{color:var(--code)}.c-human{color:var(--human)}.c-fail{color:var(--fail)}.c-input{color:var(--input)}.c-output{color:var(--output)}.c-ask{color:var(--ask)}
 
 .app{height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr)}
 .bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:8px 16px;border-bottom:1px solid var(--line);background:var(--surface);min-width:0}
 .brand{min-width:0;flex:1 1 160px}
 .barutils{display:flex;align-items:center;gap:8px;min-width:0}
-@media (min-width:761px){.bar{display:grid;grid-template-columns:1fr auto 1fr}.barutils{justify-content:flex-end}}
-/* the Save button keeps its name and tooltip but drops its label first: the save status keeps its full text down to 1001px */
-@media (max-width:1400px){.savebtn .lbl{display:none}}
-/* the Layout button takes room in the header: at 1000px or less the tabs and Review show their icons (Review keeps its count) */
-@media (max-width:1000px){.vtab{padding:4px 8px}.vtab .lbl,.rvx .lbl{display:none}}
+@media (min-width:761px){.bar{display:grid;grid-template-columns:1fr auto 1fr}.barutils{justify-content:flex-end;margin-left:-8px}}
+@media (max-width:1480px){.savebtn .lbl{display:none}}
+@media (max-width:1060px){.rvx .lbl{display:none}}
+@media (max-width:1000px){.vtab{padding:4px 8px}.vtab .lbl{display:none}}
 .vswitch{display:flex;align-items:center;gap:6px;min-width:0}
 .vlayout{display:inline-flex;align-items:center;gap:4px;align-self:stretch;padding:0 8px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);color:var(--ink-2);cursor:pointer}
 .vlayout.on{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 45%,var(--line));color:var(--accent)}
@@ -80,7 +72,6 @@ code,kbd{font-family:var(--mono);font-size:.88em;background:var(--surface-2);bor
 .brand h1{font-size:var(--fs-lg);font-weight:650;margin:0;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .brand .bhead{display:flex;align-items:baseline;gap:8px;min-width:0}
 .brand .bhead h1{min-width:0}
-/* in a narrow header the version gives way before the name; About keeps it whole */
 .brand .bver{flex:1 1 0;min-width:0;max-width:max-content;overflow:hidden;text-overflow:ellipsis;font:var(--fs-sm)/1 var(--mono);color:var(--muted);white-space:nowrap}
 .brand .binfo{align-self:center;width:24px;height:24px;background:none;color:var(--muted)}
 .brand .bhead .badge-err{align-self:center}
@@ -105,7 +96,6 @@ code,kbd{font-family:var(--mono);font-size:.88em;background:var(--surface-2);bor
 .tkeys kbd{display:inline-block;min-width:1.6em;text-align:center;box-shadow:0 1px 0 var(--line);transition:background .08s,color .08s,transform .08s}
 .tkeys kbd.lit{background:var(--accent);border-color:var(--accent);color:var(--surface);transform:translateY(1px)}
 @media (prefers-reduced-motion:reduce){.tkeys kbd{transition:none}}
-/* a touch screen has no keyboard to describe: no shortcuts button, no C key cap. Two classes beat the later .icon-btn and .kcap rules */
 @media (hover:none) and (pointer:coarse){.icon-btn.kbtn,.cfield .kcap{display:none}}
 .badge-err{border:1px solid var(--fail);color:var(--fail);background:var(--fail-soft);border-radius:var(--r-pill);padding:0 8px;font-size:var(--fs-sm);cursor:pointer;white-space:nowrap}
 .views,.toc-in{position:relative;display:flex;background:var(--track);border:1px solid var(--line);border-radius:var(--r-md);padding:3px;flex:none}
@@ -166,10 +156,10 @@ svg.edges.dim{opacity:.35}
 .tools .tgroup+.tgroup{border-left:1px solid color-mix(in srgb,var(--line) 80%,transparent)}
 .tools .tb{height:30px;border-radius:var(--r-sm);font-weight:500}
 .tools::-webkit-scrollbar{display:none}
-/* a row that scrolls sideways fades at the edge where more follows; JS sets fade-l and fade-r */
-.fade-r{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent)}
-.fade-l{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(to left,#000 calc(100% - 28px),transparent)}
-.fade-l.fade-r{-webkit-mask-image:linear-gradient(to right,transparent,#000 28px,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(to right,transparent,#000 28px,#000 calc(100% - 28px),transparent)}
+.fade-l,.fade-r{--fade-where-more-follows:28px}
+.fade-r{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - var(--fade-where-more-follows)),transparent);mask-image:linear-gradient(to right,#000 calc(100% - var(--fade-where-more-follows)),transparent)}
+.fade-l{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - var(--fade-where-more-follows)),transparent);mask-image:linear-gradient(to left,#000 calc(100% - var(--fade-where-more-follows)),transparent)}
+.fade-l.fade-r{-webkit-mask-image:linear-gradient(to right,transparent,#000 var(--fade-where-more-follows),#000 calc(100% - var(--fade-where-more-follows)),transparent);mask-image:linear-gradient(to right,transparent,#000 var(--fade-where-more-follows),#000 calc(100% - var(--fade-where-more-follows)),transparent)}
 .tgroup{pointer-events:auto;display:flex;align-items:center;gap:2px;background:color-mix(in srgb,var(--surface) 78%,transparent);-webkit-backdrop-filter:blur(14px) saturate(1.5);backdrop-filter:blur(14px) saturate(1.5);border:1px solid color-mix(in srgb,var(--line) 75%,transparent);border-radius:var(--r-md);padding:2px;box-shadow:var(--shadow-1)}
 .tb{border:0;background:none;border-radius:var(--r-sm);height:28px;min-width:28px;padding:0 8px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px;font-size:var(--fs-sm);color:var(--ink-2);white-space:nowrap}
 @media (hover:hover){.tb:hover{background:var(--surface-2);color:var(--ink)}}
@@ -201,12 +191,10 @@ svg.edges.dim{opacity:.35}
 @media (pointer:coarse){.zoombar .tb{height:36px;min-width:36px}}
 .legend span{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 .legend svg{display:block;flex:none;overflow:visible}
-/* thicker and opaque in the legend: a 24px sample must read at a glance */
-.legend .e{stroke-width:2;opacity:1}
+.legend .e{--stroke-that-reads-in-a-24px-sample:2;stroke-width:var(--stroke-that-reads-in-a-24px-sample);opacity:1}
 .legend i.sw{display:inline-block;width:10px;height:10px;border-radius:var(--r-xs)}
 
 .group{position:absolute;border:1px solid var(--line);border-radius:var(--r-md);
-/* opaque, so no pattern shows through; --depth (set by the viewer) makes a nested phase one step darker */
 background:color-mix(in srgb,var(--ink) calc(var(--depth,0) * 1.5%),var(--phase))}
 .ghead{position:absolute;left:0;right:0;top:0;height:36px;display:flex;align-items:center;gap:4px;padding:4px 6px 0 4px}
 @property --fold{syntax:'<length>';inherits:true;initial-value:18px}
@@ -225,7 +213,6 @@ background:color-mix(in srgb,var(--ink) calc(var(--depth,0) * 1.5%),var(--phase)
 @media (hover:hover){.gmore:hover{text-decoration:underline}}
 @media (pointer:coarse){.gmore{min-height:44px}}
 .canvas[data-lod=phase] .gnote{visibility:hidden}
-/* the note keeps its size on a zoomed-out graph and shows as many scaled lines as fit it (--lines, set by the viewer); the title scales too */
 .canvas[data-lod=name] .gsheet{display:grid;align-content:center;height:100%;padding:4px 24px 4px 16px}
 .canvas[data-lod=name] .gdesc{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--lines,1);overflow:hidden}
 .canvas[data-lod=name] .gdesc,.canvas[data-lod=name] .gdesc .glead{margin:0;font-size:calc(var(--fs-base) * var(--k));line-height:1.2;text-wrap:wrap}
@@ -258,7 +245,6 @@ background:color-mix(in srgb,var(--ink) calc(var(--depth,0) * 1.5%),var(--phase)
 .cl{overflow-wrap:break-word;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:3;padding:0;margin:0}
 .cl-list{list-style:none;margin:0;padding:0}.cl.one{-webkit-line-clamp:1}.cl .mk{color:var(--muted);font-variant-numeric:tabular-nums}.cl.more{color:var(--muted);font-style:italic}
 .prose ul,.prose ol{margin:0 0 8px;padding-left:20px}.prose li>ul,.prose li>ol{margin:2px 0 0}.prose strong,.cl strong{font-weight:650;color:var(--ink)}.prose li{margin:0 0 2px;overflow-wrap:break-word}
-/* inline code must not grow the line box, or the clamp stops on a partial line */
 .cl code{border:0;box-shadow:inset 0 0 0 1px var(--line);padding:0 3px;line-height:1;vertical-align:baseline}
 .k-decide .nb,.k-gate .nb{color:var(--ink);font-size:var(--fs-base);line-height:1.45;font-weight:550}
 .nf{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:8px 14px 14px 52px;font-size:var(--fs-sm);line-height:1.4;color:var(--muted)}
@@ -389,7 +375,7 @@ svg.edges .e.lit{stroke:var(--accent);stroke-width:2.25}svg.edges .ah.lit{fill:v
 .tquote{grid-column:2/-1;font-size:var(--fs-md);color:var(--ink-2);quotes:none;overflow-wrap:break-word}
 .tquote mark{background:var(--accent-soft);color:var(--ink);border-radius:var(--r-xs);padding:0 2px}
 .item .w{grid-column:2;font:var(--fs-sm)/1.45 var(--sans);color:var(--accent);overflow-wrap:anywhere}
-.item .rn{margin-top:1px;width:16px;height:16px;border-radius:50%;display:grid;place-items:center;font:700 10px/1 var(--sans);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line-2)}
+.item .rn{margin-top:1px;width:1rem;height:1rem;border-radius:50%;display:grid;place-items:center;font:700 var(--fs-2xs)/1 var(--sans);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line-2)}
 .about b{color:var(--muted);font-weight:600;font-size:var(--fs-xs);letter-spacing:.07em;text-transform:uppercase;display:block}
 .sec{border-top:1px solid var(--line);padding:10px 0 6px}
 .sec>summary{cursor:pointer;list-style:none;margin:0}
@@ -398,7 +384,7 @@ svg.edges .e.lit{stroke:var(--accent);stroke-width:2.25}svg.edges .ah.lit{fill:v
 .sec[open]>summary .chev{transform:rotate(180deg)}
 .sec>summary .n{font-weight:500;letter-spacing:0;color:var(--muted);background:var(--surface-2);border-radius:var(--r-pill);padding:0 6px}
 .items{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:2px}
-.item{width:100%;border:0;background:none;text-align:left;border-radius:var(--r-sm);padding:5px 6px;cursor:pointer;display:grid;grid-template-columns:16px minmax(0,1fr);gap:2px 6px;align-items:start}
+.item{width:100%;border:0;background:none;text-align:left;border-radius:var(--r-sm);padding:5px 6px;cursor:pointer;display:grid;grid-template-columns:minmax(16px,max-content) minmax(0,1fr);gap:2px 6px;align-items:start}
 @media (hover:hover){.item:hover{background:var(--surface-2)}}
 .item[aria-pressed=true]{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent)}
 .item .g{margin-top:3px;color:var(--muted)}
@@ -418,7 +404,6 @@ svg.edges .e.lit{stroke:var(--accent);stroke-width:2.25}svg.edges .ah.lit{fill:v
 .pfoot{flex:none;padding:10px 12px 12px;border-top:1px solid var(--line);background:var(--surface)}
 .pfoot[hidden]{display:none}
 .cmts{display:grid}
-/* one 20px mark column; its centre sits on the first text line (13.5px × 1.45 ≈ 20px) */
 .cmt{position:relative;display:grid;grid-template-columns:20px minmax(0,1fr);gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
 .cmt:last-child{border-bottom:0}
 .cmark{--ic:var(--muted);width:20px;height:20px;border-radius:var(--r-sm);display:grid;place-items:center;font:700 var(--fs-xs)/1 var(--sans);color:var(--ic);background:color-mix(in srgb,var(--ic) 13%,var(--surface))}
@@ -476,7 +461,6 @@ svg.edges .e.lit{stroke:var(--accent);stroke-width:2.25}svg.edges .ah.lit{fill:v
 .intents .ichip[aria-pressed=true]::before{background:var(--ic);color:var(--surface)}
 .cfoot{display:flex;align-items:center;justify-content:flex-end;gap:8px}
 .khint{margin-inline-end:auto;font-size:var(--fs-xs);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-/* a narrow composer keeps the intent symbols and drops their names and the key hint; rem moves the limit with the reader font size */
 @container (max-width:16.25rem){.intents .ichip{font-size:0;gap:0;padding:5px 0}.khint{display:none}}
 .rvfilter{gap:2px;margin-bottom:4px}
 .rvfilter .ichip{--ic:var(--ink);display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border:1px solid transparent;border-radius:var(--r-sm);background:none;color:var(--ink-2);font:500 var(--fs-sm)/1 var(--sans);cursor:pointer}
@@ -517,10 +501,13 @@ button.sn{border:0;background:none;padding:0;font:inherit;color:var(--muted);tex
 .sl>.sn{align-self:start}.pickbar{max-width:440px}
 .pickbar>label{font-weight:650;font-size:var(--fs-md);color:var(--accent)}.pickbar .composer{flex:1 1 100%}
 .savebox{flex:0 1 auto;display:flex;min-width:0;overflow:hidden}
-.sstat{display:inline-flex;align-items:center;gap:6px;padding:0 10px;height:30px;border-radius:var(--r-sm);font-size:var(--fs-sm);color:var(--ink-2);white-space:nowrap;font-variant-numeric:tabular-nums;max-width:240px;min-width:0}
-.sstat .full,.sstat .short{overflow:hidden;text-overflow:ellipsis}.sstat .short{display:none}
-@media (max-width:1000px){.sstat .full{display:none}.sstat .short{display:inline}.sstat{padding:0 8px;max-width:110px}}
-.sdot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--line-2)}
+.sstat{--side-space:7px;display:inline-flex;align-items:center;padding:0 3px;height:30px;border-radius:var(--r-sm);font-size:var(--fs-sm);color:var(--ink-2);white-space:nowrap;font-variant-numeric:tabular-nums;min-width:0}
+.sstat::before,.sstat::after{content:"";width:var(--side-space)}
+.sstat :is(.full,.short){--dot:14px;flex:none;overflow:hidden;text-overflow:ellipsis;max-width:min(100% - var(--dot),206px)}.sstat .short{display:none;max-width:min(100% - var(--dot),80px)}
+@media (max-width:1160px){.sstat .full{display:none}.sstat .short{display:inline}.sstat{--side-space:5px}}
+@media (max-width:1260px){.bar:has(.findbtn) .sstat{--side-space:5px}.bar:has(.findbtn) .full{display:none}.bar:has(.findbtn) .short{display:inline}}
+@media (min-width:761px) and (max-width:830px){.bar:has(.vswitch) .sstat{--side-space:3px}.icon-btn.kbtn{display:none}}
+.sdot{width:8px;height:8px;margin-right:6px;border-radius:50%;flex:none;background:var(--line-2)}
 .sstat[data-state=ok] .sdot{background:var(--output)}
 .sstat[data-state=warn] .sdot{background:var(--human);box-shadow:0 0 0 3px color-mix(in srgb,var(--human) 22%,transparent)}
 .sstat[data-state=busy] .sdot{background:var(--accent-fill);animation:pulse 1s ease-in-out infinite}
@@ -528,18 +515,15 @@ button.sn{border:0;background:none;padding:0;font:inherit;color:var(--muted);tex
 @keyframes pulse{50%{opacity:.35}}
 .savebtn{flex:none}
 .toast{position:fixed;left:50%;bottom:24px;z-index:60;display:flex;align-items:center;gap:8px;transform:translate(-50%,8px);max-width:min(560px,calc(100vw - 32px));padding:10px 16px;border-radius:var(--r-md);background:var(--ink);color:var(--surface);font-size:var(--fs-md);box-shadow:var(--shadow-2);opacity:0;pointer-events:none;transition:opacity .15s,transform .15s}
-.toast.on{opacity:1;transform:translate(-50%,0)}
+.toast.on{opacity:1;pointer-events:auto;transform:translate(-50%,0)}
 .toast.bad{background:var(--fail);color:var(--accent-ink)}
-/* a phone: the toast takes the width of the screen, so its text and buttons stay on one or two lines */
 @media (max-width:760px){.toast{left:12px;right:12px;max-width:none;transform:translateY(8px)}.toast.on{transform:none}.toast>span{flex:1;min-width:0}}
-.toast.on .tbtn{pointer-events:auto}
 .toast .tbtn{margin-left:4px;border:0;border-radius:var(--r-sm);padding:2px 10px;font:600 var(--fs-sm)/1.6 var(--sans);color:inherit;background:color-mix(in srgb,currentColor 18%,transparent);cursor:pointer}.toast.bad .g,.toast .tbtn .g{color:inherit}.toast .tbtn .g{vertical-align:-3px}
 
 .vsource,.vhelp{overflow:auto;background:var(--surface);scrollbar-width:thin}
 .vhelp{container-type:inline-size}
 .srchead{position:sticky;top:0;z-index:1;display:flex;gap:12px;align-items:center;padding:8px 16px;background:var(--surface);border-bottom:1px solid var(--line);font-size:var(--fs-sm);color:var(--muted)}
 .srchead b{font-family:var(--mono);color:var(--ink);font-weight:600}
-/* flow text reads the same in the editor, in Source and in Help: the size, line and smoothing of the editor (editor.css .ed) */
 .code{font:var(--fs-md)/calc(20/13) var(--mono);-webkit-font-smoothing:auto;padding:8px 0 24px;counter-reset:none}
 .sl{display:grid;grid-template-columns:5ch minmax(0,1fr);gap:16px;padding:0 16px}
 @media (hover:hover){.sl:hover{background:var(--surface-2)}}
@@ -613,7 +597,7 @@ pre.cmd{font:var(--fs-md)/calc(20/13) var(--mono);-webkit-font-smoothing:auto;ba
 @media (max-width:760px){
 .bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;padding:8px 12px}
 .vswitch{justify-self:end}
-.barutils{grid-column:1/-1;gap:8px}.savebox{margin-inline-end:auto}.sstat{max-width:none}.badge-err .lbl{display:none}
+.barutils{grid-column:1/-1;gap:8px}.savebox{margin-inline-end:auto}.sstat .short{max-width:calc(100% - var(--dot))}.badge-err .lbl{display:none}
 .rvx .lbl,.savebtn .lbl{display:none}
 .vgraph{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(120px,1fr) minmax(0,auto)}
 .panel{grid-column:1;grid-row:3}
@@ -623,8 +607,7 @@ pre.cmd{font:var(--fs-md)/calc(20/13) var(--mono);-webkit-font-smoothing:auto;ba
 .sheet-toggle{display:inline-flex}
 .legend,.minimap{display:none}
 .gtop{max-width:calc(100% - 8px)}
-/* iOS zooms the page into a text field under 16px */
-.composer textarea{font-size:var(--fs-lg)}
+.composer textarea{--size-that-ios-does-not-zoom:var(--fs-lg);font-size:var(--size-that-ios-does-not-zoom)}
 .panel{min-width:0}
 .nrow,.pair{grid-template-columns:minmax(0,1fr)}.example{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) minmax(0,1fr);height:85dvh}.excode{border-right:0;border-bottom:1px solid var(--line)}.errtable td:first-child{width:auto}
 .sl{grid-template-columns:4ch minmax(0,1fr);gap:8px;padding:0 8px}
@@ -658,7 +641,7 @@ pre.cmd{font:var(--fs-md)/calc(20/13) var(--mono);-webkit-font-smoothing:auto;ba
 .scnentry .tx{flex:1;min-width:0;display:grid;gap:2px}.scnentry b{font-size:var(--fs-md);font-weight:650}
 .scnentry .tx span{font-size:var(--fs-sm);line-height:1.4;color:var(--ink-2)}
 .scnentry .go{flex:none;color:var(--accent);transition:transform .12s}
-.scsum{position:sticky;top:-12px;z-index:4;display:grid;gap:9px;margin:-12px -12px 6px;padding:12px 12px 11px;background:var(--surface);border-bottom:1px solid var(--line)}
+.scsum{position:sticky;top:-12px;z-index:4;display:grid;grid-template-columns:minmax(0,1fr);gap:9px;margin:-12px -12px 6px;padding:12px 12px 11px;background:var(--surface);border-bottom:1px solid var(--line)}
 .screset{flex:none;height:26px}.screset:disabled{opacity:.45;cursor:default}
 .rs-top{display:flex;align-items:center;gap:8px}
 .rs-strip{position:relative;flex:1;min-width:0;display:flex;align-items:center;gap:2px;padding:0 3px;overflow-x:auto;scrollbar-width:none}
@@ -679,9 +662,6 @@ pre.cmd{font:var(--fs-md)/calc(20/13) var(--mono);-webkit-font-smoothing:auto;ba
 .scl::before{content:"";position:absolute;left:13px;top:14px;bottom:18px;width:2px;border-radius:var(--r-xs);background:var(--line)}
 .sc-ph{display:flex;align-items:center;gap:6px;margin:14px 0 2px 36px;font:650 var(--fs-2xs)/1.4 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
 .sc-ph:first-child{margin-top:4px}.sc-ph .g{width:12px;height:12px}
-/* the run in Route stops: each stop is a tinted header band with its Route number, filled so it never reads as a step
-   number, sitting on the one line of the run, as a stop sits on the Route; space between
-   stops (20px) is more than twice the space between rows */
 .scg{position:relative}.scg+.scg{margin-top:20px}
 .scgs.grouped{position:relative}
 .scgs.grouped::before{content:"";position:absolute;left:13px;top:16px;bottom:18px;width:2px;border-radius:var(--r-xs);background:var(--line)}
@@ -839,20 +819,14 @@ svg.edges.scn .e.on.flash{animation:scflash .9s ease-out}
 @media (max-width:1600px){.bfile{display:none}}
 @media (max-width:1200px){.findbtn{flex:none;width:32px;justify-content:center;padding:0}.findbtn :is(.lbl,kbd){display:none}}
 @media (pointer:coarse){.findbtn{height:36px;min-width:36px}}
-/* a phone: the search starts row 2, so the name keeps its room */
 @media (max-width:760px){.bar:has(.findbtn){grid-template-columns:auto minmax(0,1fr) auto}.brand:has(.findbtn){display:contents}.brand:has(.findbtn) .bhead{grid-column:1/3}.vswitch{grid-column:-2}.findbtn{grid-area:2/1}.bar:has(.findbtn) .barutils{grid-area:2/2/3/-1}}
-/* touch: a line number is the only pointer path to a line comment; rows of at least 24px keep them apart (WCAG 2.5.8) */
 @media (pointer:coarse){.vsource .code{line-height:1.95}}
-/* a theme switch flips every colour at once; viewer.js sets this class for the moment of the switch */
 .theme-flip *,.theme-flip *::before,.theme-flip *::after{transition:none!important}
-/* forced colours drop backgrounds and shadows, which carry the selected state everywhere else */
 @media (forced-colors:active){
 .sl.cr{outline:1px solid CanvasText;outline-offset:-1px}
 .item[aria-pressed=true],.chip[aria-pressed=true],.rstop[aria-pressed=true],.tb:is(.scnbtn,.trcbtn)[aria-pressed=true],.seg .opt[aria-checked=true],.seg .opt[aria-pressed=true],.vtab[aria-selected=true],.vlayout.on,.th[aria-pressed=true],.intents .ichip[aria-pressed=true],.rvfilter .ichip[aria-pressed=true],.sl.pick,.sl.hit{outline:2px solid Highlight;outline-offset:-2px}
 .node.hit{outline:2.5px solid Highlight;outline-offset:2px}
 }
-/* Source gutter: a 28px slot for the comment mark, then the line number, as wide as the last number (--nw, set by the script).
-   The slot and the number are one button: a + shows at the line under the pointer and at the line with the focus */
 .vsource .code{position:relative;--gut:calc(28px + var(--nw,5ch) + 8px)}
 .vsource .sl{grid-template-columns:var(--nw,5ch) minmax(0,1fr);padding-left:28px}
 .vsource button.sn{position:relative;margin-left:-28px;padding-left:28px}
@@ -860,8 +834,6 @@ svg.edges.scn .e.on.flash{animation:scflash .9s ease-out}
 .vsource .sl.noted button.sn::before{content:none}
 @media (hover:hover){.vsource .sl:hover button.sn{color:var(--accent)}.vsource .sl:hover button.sn::before{opacity:1}}
 .vsource button.sn:focus-visible::before{opacity:1}
-/* a commented line, and stronger a chosen one: a tinted number column and a bold number; never colour alone.
-   The tint under the code stays weak, so every token keeps its contrast */
 .code .sl.cr{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 16%,transparent) var(--gut,0px),color-mix(in srgb,var(--accent) 5%,transparent) var(--gut,0px))}
 .code .sl.pick,.code .sl.hit{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 30%,transparent) var(--gut,0px),color-mix(in srgb,var(--accent) 7%,transparent) var(--gut,0px))}
 .vsource .sl.cr .sn,.vsource .sl.pick .sn,.vsource .sl.hit .sn{color:var(--ink);font-weight:700}
@@ -874,7 +846,6 @@ svg.edges.scn .e.on.flash{animation:scflash .9s ease-out}
 .foldgap{display:none;margin-left:6px;padding:0 7px;border:0;border-radius:var(--r-pill);background:var(--accent-soft);font:600 var(--fs-sm)/1.5 var(--sans);color:var(--accent);cursor:pointer;vertical-align:1px}
 .sl.folded .foldgap{display:inline}.foldgap::after{content:attr(data-n)}.foldgap:hover{background:var(--accent);color:var(--surface)}
 .sl.folded .tk-brace{cursor:pointer}
-/* a hidden line with hidden="until-found" keeps its box, so find-in-page reaches its text; without that attribute it is display:none */
 .sl.fh:not([hidden]),.sl.fh+.snote,.sl.fh+.pickbar{display:none}
 @media (prefers-reduced-motion:reduce){.fold svg{transition:none}}
 .srchead>*{flex:none;white-space:nowrap}
@@ -889,8 +860,6 @@ svg.edges.scn .e.on.flash{animation:scflash .9s ease-out}
 .cnav .rs-step{margin-left:0}
 .cnav .btn .n{font:600 var(--fs-sm)/1 var(--sans);font-variant-numeric:tabular-nums}
 .cnav .btn[aria-pressed=true]{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 40%,var(--line));color:var(--accent)}
-/* the head stays inside the view: its parts go to a next row. In a narrow view (a phone, or beside the graph) the buttons keep their icons,
-   and the path takes a row of its own with its last two parts */
 .vsource{container:vsource/inline-size}
 .srchead{flex-wrap:wrap;row-gap:6px}
 @container vsource (max-width:760px){
@@ -917,20 +886,16 @@ body{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 main.main,.view,.stage,.viewport,.srchead{position:static;overflow:visible}
 .stage{background:none}
 }
-/* --dw: the divider's width, a finger's width on a touch screen; the ratio is where the divider's middle stands, so each view gives up half the divider and a swap keeps both sizes; order 'sg' puts Source first */
-/* --ratio is not inherited: a drag changes it on every frame, and an inherited value would restyle every element of the page each time (15 ms on a large flow); shell.js sets it on main and on .dtools */
 @property --ratio{syntax:'<percentage>';inherits:false;initial-value:55%}
-.main[data-split]{display:grid;--dw:8px}
+.main[data-split]{display:grid;--divider-size:8px}
 .main[data-split]>.view{position:relative;inset:auto;min-width:0;min-height:0}
-.main[data-split=cols]{grid-template-columns:calc(var(--ratio,55%) - var(--dw) / 2) var(--dw) minmax(0,1fr)}
-.main[data-split=rows]{grid-template-rows:calc(var(--ratio,55%) - var(--dw) / 2) var(--dw) minmax(0,1fr)}
+.main[data-split=cols]{grid-template-columns:calc(var(--ratio,55%) - var(--divider-size) / 2) var(--divider-size) minmax(0,1fr)}
+.main[data-split=rows]{grid-template-rows:calc(var(--ratio,55%) - var(--divider-size) / 2) var(--divider-size) minmax(0,1fr)}
 .main[data-order=sg]>.vsource{order:1}.main[data-order=sg]>.vdivide{order:2}.main[data-order=sg]>.vgraph{order:3}
-/* the divider's buttons float over the views only while the pointer is on the divider or on them, or one of them has the keyboard focus: at rest they covered the top of the next view.
-   A click gives a button the focus but not the keyboard focus, so the buttons go with the pointer; on a touch screen, with no pointer to follow, any focus keeps them.
-   z-index 5: above the route of stages (3) and the sticky scenario summary (4) of the next view, which cut off their lower half. The Layout picker swaps and turns too. A short wait before they show lets a pointer cross the divider without a flash; a longer one before they hide lets it reach them */
 .dtools{position:absolute;z-index:5;display:flex;gap:4px;padding:3px;border:1px solid var(--line-2);border-radius:var(--r-sm);background:var(--surface);box-shadow:var(--shadow-2);
-  opacity:0;visibility:hidden;transition:opacity .12s ease .25s,visibility 0s linear .37s}
-.vdivide:hover+.dtools,.dtools:hover,.dtools:has(:focus-visible){opacity:1;visibility:visible;transition:opacity .12s ease .1s,visibility 0s linear .1s}
+  --wait-so-that-a-crossing-shows-no-flash:.1s;--wait-so-that-the-pointer-reaches-them:.25s;
+  opacity:0;visibility:hidden;transition:opacity .12s ease var(--wait-so-that-the-pointer-reaches-them),visibility 0s linear calc(var(--wait-so-that-the-pointer-reaches-them) + .12s)}
+.vdivide:hover+.dtools,.dtools:hover,.dtools:has(:focus-visible){opacity:1;visibility:visible;transition:opacity .12s ease var(--wait-so-that-a-crossing-shows-no-flash),visibility 0s linear var(--wait-so-that-a-crossing-shows-no-flash)}
 .vdivide:focus-visible+.dtools{opacity:1;visibility:visible;transition:none}
 @media (hover:none){.vdivide:focus+.dtools,.dtools:focus-within{opacity:1;visibility:visible;transition:none}}
 .main.dragging>.dtools{opacity:0;visibility:hidden;transition:none}
@@ -938,7 +903,7 @@ main.main,.view,.stage,.viewport,.srchead{position:static;overflow:visible}
 .dtools .icon-btn{width:26px;height:26px}
 .main[data-split=cols]>.dtools{flex-direction:column;left:var(--ratio,55%);top:50%;transform:translate(-50%,calc(-50% + 64px))}
 .main[data-split=rows]>.dtools{top:var(--ratio,55%);left:50%;transform:translate(calc(-50% + 72px),-50%)}
-@media (pointer:coarse){.main[data-split]{--dw:24px}.dtools .icon-btn{width:40px;height:40px}}
+@media (pointer:coarse){.main[data-split]{--divider-size:24px}.dtools .icon-btn{width:40px;height:40px}}
 .vdivide{position:relative;background:var(--line);cursor:col-resize;touch-action:none;transition:background-color .12s ease .1s}
 .vdivide:hover{background:var(--line-2)}
 .vdivide[hidden]{display:none}
@@ -947,7 +912,7 @@ main.main,.view,.stage,.viewport,.srchead{position:static;overflow:visible}
 .vdivide:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .main.dragging{user-select:none}
 .main.dragging>.vdivide{background:var(--accent);transition:none}.main.dragging>.vdivide::after{background:var(--surface);opacity:1}
-@media (max-width:760px){.main[data-split=cols]{grid-template-columns:none;grid-template-rows:calc(var(--ratio,55%) - var(--dw) / 2) var(--dw) minmax(0,1fr)}.main[data-split=cols]>.vdivide{cursor:row-resize}.main[data-split=cols]>.vdivide::after{width:36px;height:2px}
+@media (max-width:760px){.main[data-split=cols]{grid-template-columns:none;grid-template-rows:calc(var(--ratio,55%) - var(--divider-size) / 2) var(--divider-size) minmax(0,1fr)}.main[data-split=cols]>.vdivide{cursor:row-resize}.main[data-split=cols]>.vdivide::after{width:36px;height:2px}
 .main[data-split=cols]>.dtools{flex-direction:row;top:var(--ratio,55%);left:50%;transform:translate(calc(-50% + 72px),-50%)}.dturn{display:none}}
 .panel-hide{display:none}.panel-show{position:absolute;z-index:1;top:8px;right:8px;width:34px;height:34px;border:1px solid color-mix(in srgb,var(--line) 75%,transparent);border-radius:var(--r-md);background:var(--surface);box-shadow:var(--shadow-1)}
 @media (max-width:760px){.panel-show{display:none}}
@@ -967,7 +932,6 @@ main.main,.view,.stage,.viewport,.srchead{position:static;overflow:visible}
 .node.sfx-new{animation:sfxNew 2.2s ease-out}.node.sfx-chg{animation:sfxChg 2.2s ease-out}
 @keyframes sfxNew{0%,30%{box-shadow:0 0 0 4px var(--code)}100%{box-shadow:0 0 0 0 transparent}}
 @keyframes sfxChg{0%,30%{box-shadow:0 0 0 4px var(--ask)}100%{box-shadow:0 0 0 0 transparent}}
-/* with reduced motion the ring stays still, until the next draw removes the class */
 @media (prefers-reduced-motion:reduce){.node.sfx-new{animation:none;box-shadow:0 0 0 4px var(--code)}.node.sfx-chg{animation:none;box-shadow:0 0 0 4px var(--ask)}}
 @media print{.vdivide,.dtools,.panel-show,.tip,.main[data-split]>.vsource{display:none!important}.main[data-split]{display:block}}
 .tip{position:fixed;inset:auto;margin:0;max-width:min(300px,calc(100vw - 16px));padding:5px 9px;border:0;border-radius:var(--r-sm);background:var(--ink);color:var(--surface);font:500 var(--fs-sm)/1.4 var(--sans);box-shadow:var(--shadow-2);white-space:pre-line;overflow-wrap:break-word;overflow:hidden;opacity:1;transition:opacity .12s}

@@ -1,12 +1,12 @@
   // Owns the Source view: its toolbar (block path, comment stepper), line selection for line comments, comment pins, copy and Select all.
   // ---------- source view ----------
   var proseBtn = null, sourceBuilt = false, srcLines = [], srcCode = null, srcHead = null, crumbs = null, cnav = null, navPos = null;
-  // SANDBOX: a rendered page with the editor in its head (scripts/edit-page.mjs sandboxHead). Its Edit starts the editor, which draws the page again as its host
-  var modeSeg = null, modeBtns = [], editBox = null, slideModes = null, SANDBOX = !host && !!document.getElementById('sf-editor'), starting = false;
+  var modeSeg = null, modeBtns = [], editBox = null, slideModes = null, RENDERED_PAGE_WITH_AN_EDITOR = !host && !!document.getElementById('sf-editor'),
+    editorIsStarting = !!(carry && carry.editorIsStarting && host && !host.over), LINE_STOPS_BELOW_THE_BAR_PX = 8, ROUNDING_OF_A_SCROLL_PX = 2;
   function startSandbox() {
-    if (starting) return;
-    starting = true;
-    import('sf/assets/editor/main.mjs').catch(function (e) { starting = false; toast('The editor did not start: ' + e.message, true); });
+    if (editorIsStarting) return;
+    editorIsStarting = true;
+    import('sf/assets/editor/main.mjs').catch(function (e) { editorIsStarting = false; toast('The editor did not start: ' + e.message, true); });
   }
   function setSrcMode(mode, quiet) {
     if (!host) {
@@ -22,16 +22,16 @@
     if (mode === 'edit') { host.toolbar.insertBefore(modeSeg, host.toolbar.firstChild); host.mount(editBox); if (keptTopLine) host.topLine(keptTopLine); }
     else {
       host.park(); buildSource(); srcHead.insertBefore(modeSeg, srcHead.firstChild);
-      // Read shows the last valid text, which may be shorter; a folded line gives its place to the line that holds it
-      for (keptTopLine = Math.min(keptTopLine, srcLines.length - 1); keptTopLine > 1 && srcLines[keptTopLine].classList.contains('fh'); keptTopLine--);
-      if (keptTopLine) vSource.scrollTop = keptTopLine > 1 ? vSource.scrollTop + srcLines[keptTopLine].getBoundingClientRect().top - srcHead.getBoundingClientRect().bottom - 8 : 0;
+      var lastLineOfTheLastValidText = srcLines.length - 1;
+      for (keptTopLine = Math.min(keptTopLine, lastLineOfTheLastValidText); keptTopLine > 1 && srcLines[keptTopLine].classList.contains('fh'); keptTopLine--);
+      if (keptTopLine) vSource.scrollTop = keptTopLine > 1 ? vSource.scrollTop + srcLines[keptTopLine].getBoundingClientRect().top - srcHead.getBoundingClientRect().bottom - LINE_STOPS_BELOW_THE_BAR_PX : 0;
     }
     slideModes();
     if (!quiet) { keepPrefs(); modeBtns.filter(function (b) { return b.dataset.mode === mode; })[0].focus(); }
   }
   function buildModes() {
     modeSeg = el('div', 'seg srcmode'); modeSeg.setAttribute('role', 'group'); modeSeg.setAttribute('aria-label', 'Source mode');
-    pageParts.push(modeSeg);  // in Edit mode it sits in the editor's own bar, outside the app
+    pageParts.push(modeSeg);
     modeBtns = [['read', 'eye', 'Read', 'Read the flow as the graph shows it, and comment on its lines'], ['edit', 'edit', 'Edit', host ? 'Edit the text of the flow file' : 'Try changes to the flow in this tab. The page stays as it is: a reload shows its text again']].map(function (m) {
       var b = tipped(button('opt', [glyph(m[1]), m[2]], function () { if (state.srcMode !== m[0]) setSrcMode(m[0]); }), m[3]);
       b.dataset.mode = m[0]; modeSeg.appendChild(b); return b;
@@ -41,12 +41,10 @@
     setSrcMode(state.srcMode, true);
   }
   function buildSource() {
-    if ((host || SANDBOX) && !modeSeg) buildModes();
-    // the read view is built when the reader first asks for it: while they edit, each new text draws the page again
+    if ((host || RENDERED_PAGE_WITH_AN_EDITOR) && !modeSeg) buildModes();
     if (sourceBuilt || state.srcMode === 'edit') return;
     sourceBuilt = true;
     var src = String(M.sourceText || '');
-    // the text is the name; on a narrow screen CSS hides the text and the name stays
     function tool(g, text, fn, tip) { return tipped(button('btn', [glyph(g), el('span', 'lbl', text)], fn, text), tip); }
     notesBtn = tipped(button('btn', null, function () {
       if (editingNote()) return;
@@ -114,19 +112,17 @@
     code.onFold = function () { levelv.textContent = 'level ' + code.level + '/' + code.levels; paintFoldPins(); crumbsLater(); };
     vSource.addEventListener('scroll', crumbsLater, { passive: true });
     crumbs.addEventListener('focusout', crumbsLater);
-    sized(function () { vSource.style.scrollPaddingTop = head.offsetHeight + 8 + 'px'; crumbsLater(); }).observe(head);
+    sized(function () { vSource.style.scrollPaddingTop = head.offsetHeight + LINE_STOPS_BELOW_THE_BAR_PX + 'px'; crumbsLater(); }).observe(head);
     cursorTo(1, false);
     paintSource();
   }
   var crumbKey = null, crumbFrame = 0;
-  // the first line with more than a sliver below the bar: a line that scrolls to the top stops 8px under it, and the rest of the line before shows there
   function topLine() {
-    var edge = srcHead.getBoundingClientRect().bottom + 10;
+    var edge = srcHead.getBoundingClientRect().bottom + LINE_STOPS_BELOW_THE_BAR_PX + ROUNDING_OF_A_SCROLL_PX;
     for (var l = 1; l < srcLines.length; l++) if (!srcLines[l].classList.contains('fh') && srcLines[l].getBoundingClientRect().bottom > edge) return l;
     return 1;
   }
   function crumbsLater() { if (!crumbFrame) crumbFrame = requestAnimationFrame(function () { crumbFrame = 0; paintCrumbs(); }); }
-  // the keyword and the name of the node that opens a block; a block whose brace ends a multi-line string is named by the card that owns the line
   function crumbOf(l) {
     var w = srcLines[l].querySelector('.sc').textContent.trim().split(/\s+/), endsAString = /^"/.test(w[0]), t = endsAString ? anchors[ownerOf(l)] : null;
     if (t) return { line: t.line, text: t.kind + (t.name ? ' ' + t.name : '') };
@@ -134,7 +130,7 @@
   }
   function paintCrumbs() {
     if (!sourceBuilt || state.view !== 'source' || crumbs.contains(document.activeElement)) return;
-    var path = srcCode.pathOf(topLine()), key = path.join(' ');
+    var path = srcCode.linesOfBlocksAround(topLine()), key = path.join(' ');
     if (key === crumbKey) return;
     crumbKey = key; crumbs.replaceChildren();
     path.forEach(function (l, i) {
@@ -152,7 +148,6 @@
   }
   function stepComment(d) {
     var list = places(), i = list.indexOf(navLine); if (!list.length || editingNote()) return;
-    // from no comment: the first one at or below the top line, or the last one above it
     if (i < 0) { var top = topLine(), above = list.filter(function (l) { return l < top; }).length; i = d > 0 ? above - 1 : above; }
     navLine = list[(i + d + list.length) % list.length];
     notesOpen[navLine] = true; paintSource();
@@ -163,7 +158,7 @@
   function snOf(l) { return srcLines[l] ? srcLines[l].querySelector('.sn') : null; }
   function cursorTo(l, focus) {
     var old = snOf(cursor), now = snOf(l); if (!now) return;
-    srcCode.show(l);  // arrows can reach a line inside a folded block
+    srcCode.show(l);
     if (old) old.tabIndex = -1;
     now.tabIndex = 0; cursor = l;
     ringLine(l);
@@ -186,7 +181,6 @@
     if (pendingRefresh) refreshReview();
     if (l) cursorTo(l, true);
   }
-  // the comment field opens under the selected lines at once; a wider selection moves the same field, so typed words stay
   function paintPick(write) {
     if (pick && M.paused) { pick = null; pickFrom = null; if (host && host.reset) toast('New comments wait while the text differs from the page.', 'info', ['Reset', host.reset]); else toast(PAUSED, 'info'); }
     markPick();
@@ -227,7 +221,7 @@
     if (!s) { if (selBtn) selBtn.hidden = true; return; }
     if (!selBtn) {
       selBtn = button('btn primary selbtn', null, function () { selBtn.hidden = true; pickLines(selBtn.lines); });
-      selBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });  // the press keeps the selection and the focus where they are
+      selBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });
       srcCode.appendChild(selBtn);
     }
     selBtn.lines = s; selBtn.hidden = false;
@@ -247,7 +241,6 @@
     var s = selLines(), b = e.target.closest ? e.target.closest('.code .sn') : null, l = b ? +b.parentNode.dataset.line : 0;
     if (!s && !pick && !l) return;
     e.preventDefault();
-    // a focused line number outside the picked lines starts a new pick; the words typed so far stay in the field
     if (s) pickLines(s); else { if (!pick || l && (l < pick.from || l > pick.to)) { pickFrom = l; pick = { from: l, to: l }; } paintPick(true); }
   });
   listen(document, 'keydown', function (e) {
@@ -295,14 +288,14 @@
     notesBtn.setAttribute('aria-pressed', String(!!allOpen));
     notesBtn.setAttribute('aria-label', plural(total, 'comment') + ' on ' + plural(list.length, 'line'));
     var pos = (at < 0 ? '–' : at + 1) + ' / ' + list.length;
-    if (navPos.textContent !== pos) navPos.textContent = pos;  // a live region: the same text written again would be read again
+    if (navPos.textContent !== pos) navPos.textContent = pos;
     paintFoldPins();
   }
   function paintFoldPins() {
     if (!sourceBuilt) return;
     Array.prototype.forEach.call(vSource.querySelectorAll('.cpin.in'), function (x) { x.remove(); });
     var by = {};
-    Object.keys(noted).forEach(function (l) { var o = srcCode.hiddenBy(+l); if (o) (by[o] = by[o] || []).push(+l); });
+    Object.keys(noted).forEach(function (l) { var o = srcCode.lineOfOutermostFoldOver(+l); if (o) (by[o] = by[o] || []).push(+l); });
     Object.keys(by).forEach(function (o) {
       var lines = by[o], n = lines.reduce(function (sum, l) { return sum + noted[l].length; }, 0), count = el('span', 'n');
       count.dataset.n = n;
@@ -313,7 +306,6 @@
       }, 'Unfold and show ' + plural(n, 'review comment') + ' inside this block'));
     });
   }
-  // copying code keeps blank lines and drops line numbers: take each selected row's text
   listen(document, 'copy', function (e) {
     var sel = window.getSelection(); if (!sel.rangeCount) return;
     var range = sel.getRangeAt(0), box = range.commonAncestorContainer;
@@ -324,14 +316,13 @@
     e.preventDefault();
     e.clipboardData.setData('text/plain', Array.prototype.map.call(parts, function (p) { return p.textContent; }).join('\n'));
   });
-  // Select all inside Source or Help selects that view's code, not the whole page
   listen(document, 'keydown', function (e) {
     if (!(e.key === 'a' || e.key === 'A') || !(e.metaKey || e.ctrlKey) || e.altKey) return;
     var t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-    var box = dlg.open ? dlg.querySelector('.rvpre') : state.view === 'source' ? vSource.querySelector('.code') : null;
-    if (!box) return;
+    var textInFront = dlg.open ? dlg.querySelector('.rvpre') : state.view === 'source' ? vSource.querySelector('.code') : null;
+    if (!textInFront) return;
     e.preventDefault();
-    var r = document.createRange(); r.selectNodeContents(box);
+    var r = document.createRange(); r.selectNodeContents(textInFront);
     var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
   });
   function markHit(line, last) {

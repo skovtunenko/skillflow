@@ -1,14 +1,8 @@
   // Owns saving the page with its comments to an HTML file, and autosave. Assigns comment-store.js's copyId,
   // fileVersion, savedRev and savedAt.
-  // ---------- saved page: the page writes itself, with the comments embedded, to an HTML file ----------
-  // The first save asks where (File System Access API); later changes save to the same
-  // file about 4 s after each change while this tab stays open. Without the API, each save downloads a copy.
-  // downloaded: the last save handed the file to the browser's download, which the reader can still cancel
-  var AUTOSAVE_MS = 4000, saveHandle = carry ? carry.saveHandle : null, saveError = '', downloaded = carry ? carry.downloaded : false, autosaveTimer = null;
+  var AUTOSAVE_MS = 4000, THE_DOWNLOAD_READS_THE_URL_MS = 1000, saveHandle = carry ? carry.saveHandle : null, saveError = '', downloaded = carry ? carry.downloaded : false, autosaveTimer = null;
   var saveAction = EXPORTS ? 'Export review page' : 'Save';
   function dirty() { return rev > savedRev; }
-  // state: none (no file yet, nothing to save), warn (changes not in a file), busy, ok, err; the long text goes in the
-  // header on wide screens, the short one on phones, and the long one is always the tooltip and the accessible name
   function renderSaveStatus() {
     var d = dirty(), state, long, short;
     if (saveError) { state = 'err'; long = saveError; short = 'Save failed'; }
@@ -23,16 +17,14 @@
     var tip = downloaded && !d ? 'The browser downloaded the page; check that the file is in your downloads.' : saveHandle ? 'Autosave keeps ' + saveHandle.name + ' current while this tab is open.' : d && savedAt ? 'Press ' + saveAction + ' to save again and resume autosave.' : '';
     sstat.dataset.tip = long + (tip ? '. ' + tip : '');
     saveBtn.classList.toggle('primary', state === 'warn' || state === 'err');
-    saveBtn.setAttribute('aria-label', saveLabel + '. ' + long);  // the label is hidden on narrow screens, so the name is set here
+    saveBtn.setAttribute('aria-label', saveLabel + '. ' + long);
   }
+  function decodedOrAsWritten(path) { try { return decodeURIComponent(path); } catch (e) { return path; } }
   function fileName() {
-    var path = location.pathname || '';
-    try { path = decodeURIComponent(path); } catch (e) { /* keep the encoded name */ }
-    var m = /([^\/]+\.html?)$/i.exec(path);
+    var m = /([^\/]+\.html?)$/i.exec(decodedOrAsWritten(location.pathname || ''));
     return m ? m[1] : (M.title + '-flow.html').replace(/[^\w.-]+/g, '-');
   }
   function buildSavedHtml(r, t, id) {
-    // the edit page of the editor server saves the page of its last valid text, without the editor; a rendered page saves itself
     var copy = EXPORTS ? new DOMParser().parseFromString(host.page(), 'text/html').documentElement : PRISTINE.cloneNode(true), box = copy.querySelector('#sf-comments');
     if (!box) throw new Error('this page has no comment block; render it again');
     box.textContent = JSON.stringify(envelope(r, t, id)).replace(/</g, '\\u003c');
@@ -40,14 +32,11 @@
   }
   function markSaved(r, t, id) {
     if (id && id !== copyId) {
-      // the comments move to the new file's slot; the old slot was this tab's, and a tab still on it writes it again
-      var old = slot(); copyId = id; remember(0);
-      try { window.localStorage.removeItem(old); } catch (e) { /* the browser keeps nothing anyway */ }
+      var old = slot(); copyId = id; remember(0); removeSlotIfAllowed(old);
     }
-    fileVersion = t;  // the file now holds this version; the slot continues it
+    fileVersion = t;
     savedRev = r; savedAt = t; saveError = ''; downloaded = false; persist(); renderSaveStatus();
   }
-  // an edit page saves the page of its last valid text: while the editor's text has errors, the saved flow is an older one
   function behind() { var n = EXPORTS ? host.errors() : 0; return n ? ' The page holds the last valid flow: the editor\'s text has ' + plural(n, 'error') + ' and is not in it.' : ''; }
   function failSave(text) { saveError = text; renderSaveStatus(); toast(text, true); }
   function writeTo(h, html) { return h.createWritable().then(function (w) { return w.write(html).then(function () { return w.close(); }); }); }
@@ -74,16 +63,13 @@
     try {
       var url = URL.createObjectURL(new Blob([html], { type: 'text/html' })), a = el('a');
       a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-      // revoke later, not at once: click() only starts the download, which still reads the URL; 1 s leaves room for that and frees the page soon after
-      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      setTimeout(function () { URL.revokeObjectURL(url); }, THE_DOWNLOAD_READS_THE_URL_MS);
       ok = true;
     } catch (e) { ok = false; }
     if (!ok) { failSave('Save failed: the browser blocked the download'); return; }
     markSaved(r, t, id); downloaded = true; renderSaveStatus();
     toast((after ? 'Could not write the file, so the browser downloaded ' : 'Downloaded ') + name + ' with ' + plural(comments.length, 'comment') + '.' + behind());
   }
-  // Each new file gets a new copy id, so two files never claim the same browser copy; a save to the file this tab
-  // already writes keeps its id. The id is taken only when the write succeeds.
   function saveHtml() {
     var id = saveHandle ? copyId : newId(), r = rev, t = Date.now(), html;
     try { html = buildSavedHtml(r, t, id); } catch (e) { failSave('Save failed: ' + e.message); return; }
@@ -111,8 +97,6 @@
     });
   }
   if (autosaving) track(autosaving);
-  // The browser's own leave dialog cannot be styled, so it is kept for the one case where closing loses comments: this
-  // browser keeps no copy. A file that is behind is shown in the page itself (the status and the dot on Save).
   listen(window, 'beforeunload', function (e) {
     if (comments.length && dirty() && !stored) { e.preventDefault(); e.returnValue = ''; }
   });

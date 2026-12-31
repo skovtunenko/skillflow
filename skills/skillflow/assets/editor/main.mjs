@@ -18,7 +18,7 @@ import {prefsPair, readPrefs} from "./layout.mjs";
 import {outline} from "./outline.mjs";
 import {byLine, problemAt, problemList, stepProblem} from "./problems.mjs";
 import {flowHash, LINK_LIMIT, readFlowHash} from "./flow-link.mjs";
-import {canLink, download, linkFile, serverStore} from "./store.mjs";
+import {canWriteToAPickedFile, download, linkFile, serverStore} from "./store.mjs";
 import {changedLines, isDirty, opened, outside, toDisk, toEditor} from "./sync.mjs";
 import {vimMode} from "./vim-adapter.mjs";
 
@@ -27,9 +27,6 @@ const root = document.documentElement;
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const clock = (date) => date.toLocaleTimeString();
 
-// The editor's elements never move in the page: a move of the text field ends the browser's Undo history, and each new text draws the viewer again.
-// They are in one box of the body. The box lies over the place that the viewer gives (the Source view in Edit mode) and follows its size;
-// with no place, or a place that is not shown, the box is not shown.
 const park = Object.assign(document.createElement("div"), {id: "sf-park"});
 park.append($("sf-editor-ui").content.cloneNode(true));
 document.body.append(park);
@@ -40,24 +37,20 @@ const inView = () => { fit(); return editor.checkVisibility({visibilityProperty:
 const state = {sync: opened(boot.files[boot.flow]), store: boot.server ? serverStore : null, serverStopped: false, changedOutside: false, conflict: null, savedAt: null, saving: false, saveError: null,
   problems: [], shownIndex: -1, lastValid: null, lastCheck: null, fileCheck: null, changes: [], viewer: null, note: null, timer: null, pendingSource: "typed", history: noEdits(), scrubbing: false, renders: 0};
 
-// the page that the server sent holds the model of an empty flow: the viewer draws it until the text is valid. A rendered page holds the model of its text
-const empty = JSON.parse($("flow-model").textContent);
+const modelOfThePage = JSON.parse($("flow-model").textContent);
 const sandbox = !boot.server, pageText = toEditor(boot.files[boot.flow]);
 let fromLink = null, linkError = null;
 if (sandbox) try { fromLink = await readFlowHash(location.hash); } catch (error) { linkError = error; }
 if (fromLink !== null) { fromLink = toEditor(fromLink); state.sync = opened(fromLink); }
 const helpViewFlows = helpFlows();
 
-const storeIfAllowed = (key, value) => { try { localStorage.setItem(key, value); } catch { /* storage is off: the choice lasts for this page */ } };
-const stored = () => { try { return localStorage.getItem("skillflow-editor"); } catch { return null; } };
+const storeIfAllowed = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
 let slot = null;
 function fit() {
   const box = slot?.isConnected ? slot.getBoundingClientRect() : {width: 0};
   park.classList.toggle("on", box.width > 0);
   if (!box.width) return;
   let {top, height} = box;
-  // A phone can pan the visual viewport without resizing the layout viewport.
-  // Borrow space from the graph only while the keyboard covers the editor.
   const view = window.visualViewport;
   const keyboard = view && view.scale === 1 && innerHeight - view.height > 100;
   const dialog = $("block-list");
@@ -81,19 +74,23 @@ window.visualViewport?.addEventListener("resize", () => {
 });
 editor.addEventListener("focusin", fit);
 editor.addEventListener("focusout", () => queueMicrotask(fit));
-/** The viewer's place for the editor; null: none. A viewer that draws a new text takes its place away and the next one gives its own at once. */
+const hideUnlessTheNextViewerGaveAPlace = () => { if (!slot) fit(); };
 function mount(place) {
   fitted.disconnect();
   slot = place;
-  if (!place) return queueMicrotask(() => { if (!slot) fit(); }); // the box stays in view between two viewers: the text field keeps its focus
-  place.setAttribute("aria-owns", editor.id); // for a screen reader the editor is inside the Source view
+  if (!place) return queueMicrotask(hideUnlessTheNextViewerGaveAPlace);
+  place.setAttribute("aria-owns", editor.id);
   fitted.observe(place);
   fit();
 }
 
+const errorCount = () => state.problems.filter((problem) => problem.kind === "error").length;
 const CHOICES_FORGOTTEN_AFTER_A_YEAR_UNUSED_S = 31536000;
+function rememberForEditorServersOnOtherPorts(prefs) {
+  if (prefs.view !== "help") document.cookie = `${prefsPair(prefs)}; max-age=${CHOICES_FORGOTTEN_AFTER_A_YEAR_UNUSED_S}; path=/; samesite=strict`;
+}
 const host = {
-  start: readPrefs(document.cookie || stored(), matchMedia("(max-width: 760px)").matches),
+  start: readPrefs(document.cookie, matchMedia("(max-width: 760px)").matches),
   over: fromLink !== null && {view: "graph", split: "", srcMode: "edit"},
   toolbar: $("sfe-bar"),
   mount,
@@ -103,18 +100,14 @@ const host = {
   onCard: (line) => code.jumpTo(line, false),
   topLine: (line) => code.topLine(line),
   readNote(place) { state.note = place; showReadModeNote(); },
-  /** The page of the last valid text, as `render` writes it: Export review page saves this one, without the editor. A rendered page saves itself. */
-  ...(sandbox ? {reset} : {page: () => page(state.lastValid?.model ?? {...empty, edit: undefined, copy: undefined})}),
-  errors: () => errorCount(),
-  remember(prefs) {
-    if (prefs.view === "help") return;
-    // a cookie belongs to the host, not the port, so the next editor server finds it; a rendered page from disk has only localStorage
-    document.cookie = `${prefsPair(prefs)}; max-age=${CHOICES_FORGOTTEN_AFTER_A_YEAR_UNUSED_S}; path=/; samesite=strict`;
-    storeIfAllowed("skillflow-editor", prefsPair(prefs));
-  },
+  ...(sandbox ? {reset} : {page: () => page(state.lastValid?.model ?? {...modelOfThePage, edit: undefined, copy: undefined}), remember: rememberForEditorServersOnOtherPorts}),
+  errors: errorCount,
 };
-// the first viewer: it gives the editor its highlighter and its toast before the first check
-window.skillflow.boot(structuredClone(empty), host);
+function firstViewer() {
+  window.skillflow.boot(structuredClone(modelOfThePage), host);
+  return state.viewer;
+}
+const {tokenize} = firstViewer();
 const toast = (text, bad = false, action) => state.viewer.toast(text, bad, action);
 
 const storedSwitch = (key, fallback) => { try { return (localStorage.getItem(key) ?? fallback) === "on"; } catch { return fallback === "on"; } };
@@ -126,8 +119,7 @@ function listFiles(paths) {
 }
 listFiles(Object.keys(boot.files));
 
-// a node has the mark and the colour of its card (assets/viewer/layout.js)
-function nodeIcon({kind, by}) {
+function markAndColourOfItsCard({kind, by}) {
   const [glyph, tone] = {phase: ["phase", "track"], when: ["decide", "track"], end: ["end", "track"], catch: ["loop", "fail"], context: ["info", "track"], invariant: ["lock", "track"],
     input: ["input", "input"], output: ["output", "output"]}[kind] ?? (EXECUTORS.includes(by) ? [by, by] : ["step", "track"]);
   return state.viewer.glyph(glyph, `c-${tone}`);
@@ -135,8 +127,8 @@ function nodeIcon({kind, by}) {
 
 const navigation = blockNavigation($("src"), () => code.reveal());
 const TYPING_PAUSE_MS = 150;
-const code = codePane(state.viewer.tokenize, {
-  grammar, opensWhileTyping: () => $("auto").checked, iconHtml: nodeIcon, onFix: takeFix,
+const code = codePane(tokenize, {
+  grammar, opensWhileTyping: () => $("auto").checked, iconHtml: markAndColourOfItsCard, onFix: takeFix,
   onInput(event) {
     navigation.pending();
     showSync();
@@ -156,8 +148,7 @@ function checkText(text) {
   if (result.report.errors.length && result.report.gaps === result.report.errors.length) result = check(boot.flow, boot.skill, true, options);
   if (result.report.errors.length) return {report: result.report, doc: null, model: null};
   const doc = parseFlow(text);
-  // the places of ref= labels: the skill folder's, else the ones that render found for the page
-  return {report: result.report, doc, model: pageModel(doc, text, boot.title, boot.name, helpViewFlows, result.anchors ?? empty.anchors, draftGaps(result.report))};
+  return {report: result.report, doc, model: pageModel(doc, text, boot.title, boot.name, helpViewFlows, result.anchors ?? modelOfThePage.anchors, draftGaps(result.report))};
 }
 function run(how = "set") {
   clearTimeout(state.timer);
@@ -175,7 +166,6 @@ function run(how = "set") {
     report = {errors: [[null, `the check stopped: ${error.message}`, "this is a defect in SkillFlow, not in the flow; the last valid graph stays"]], todos: [], warnings: [], draft: false};
   }
   const problems = problemList(report), ok = !report.errors.length;
-  // the page takes no command-line flag and reads no other folder: the way to the skill's files is a new editor
   for (const problem of problems) if (problem.hint === SKILL_HINT) problem.hint = EDITOR_SKILL_HINT;
   Object.assign(state, {problems, lastCheck: {text, model}});
   code.mark(byLine(problems));
@@ -197,9 +187,8 @@ function run(how = "set") {
 function draw(model, text) {
   const before = state.lastValid?.model, started = performance.now();
   state.lastValid = {model, text};
-  // the viewer writes into its model: it gets a copy, and the editor's own stays as render.mjs built it. An edit page is one copy for its comments.
-  // In the sandbox, the comments wait while the text is not the page's: a saved page holds the page's text
-  window.skillflow.boot({...structuredClone(model), edit: true, copy: empty.copy, paused: sandbox && text !== pageText}, host);
+  const modelTheViewerMayWriteInto = structuredClone(model), savedPageWouldHoldAnotherText = sandbox && text !== pageText;
+  window.skillflow.boot({...modelTheViewerMayWriteInto, edit: true, paused: savedPageWouldHoldAnotherText}, host);
   const {added, changed} = before ? changes(before, model) : {added: [], changed: []};
   const card = (id) => document.querySelector(`.canvas .node[data-id="${id}"]`);
   for (const id of added) card(id)?.classList.add("sfx-new");
@@ -225,9 +214,6 @@ function showReadModeNote() {
   edit.addEventListener("click", () => state.viewer.edit());
   state.note.replaceChildren(...(errors ? [nextProblemButton("", "bad", `The last valid text · ${plural(errors, "error")} in the editor`)] : root.hasAttribute("data-dirty") ? [edit] : []));
 }
-
-// a declaration, not a const: a page that opens in Read mode asks for the count while the first viewer boots, before this line runs
-function errorCount() { return state.problems.filter((problem) => problem.kind === "error").length; }
 
 function showStale(errors) {
   $("sf-live")?.remove();
@@ -316,7 +302,6 @@ function toEdit(index) {
   try { replaceText(next.edits[index].text); run(); } finally { state.scrubbing = false; }
   drawHistory();
 }
-/** Put a whole new text in as typing does, so the browser's Undo and Redo stay right. The control that has the focus keeps it. */
 function replaceText(text) {
   const held = document.activeElement;
   code.setText(text, true);
@@ -342,8 +327,7 @@ function showSync() {
 function fileStatus(dirty) {
   if (state.saving) return "saving…";
   if (state.saveError) return `not saved: ${state.saveError}`;
-  // no server: the conflict is with a file the page cannot reach, so Save goes elsewhere
-  if (state.serverStopped) return `no connection to the editor server${state.changedOutside ? " · the file changed on disk" : ""} · Save ${canLink() ? "picks a file" : "downloads the text"}`;
+  if (state.serverStopped) return `no connection to the editor server${state.changedOutside ? " · the file changed on disk" : ""} · Save ${canWriteToAPickedFile() ? "picks a file" : "downloads the text"}`;
   if (state.changedOutside) return "changed on disk · Save to compare";
   if (!state.store) return dirty ? "not saved" : "no file linked";
   return dirty ? "unsaved changes" : state.savedAt ? `saved ${clock(state.savedAt)}` : "no changes";
@@ -357,7 +341,6 @@ function showChanges(dirty) {
     state.changes = changeList(state.fileCheck, state.lastCheck);
     $("chg").firstElementChild.textContent = plural(state.changes.length, "change");
   }
-  // the lines of the text come from the file's \r\n too: a file that differs in its line ends alone has no change to list
   $("chg").hidden = !dirty || !state.changes.length;
   if ($("changes").matches(":popover-open")) { if ($("chg").hidden) $("changes").hidePopover(); else listChanges(); }
 }
@@ -379,7 +362,6 @@ $("chg-list").addEventListener("click", (event) => {
   $("changes").hidePopover();
   code.jumpTo(Math.min(change.line, code.area.value.split("\n").length));
 });
-/** Put a popover under its button, inside the window: over the button when the room under it is small. A phone shows it at the bottom (editor.css). */
 function underButton(popover, button) {
   const box = button.getBoundingClientRect(), under = innerHeight - box.bottom - 14, over = box.top - 14, up = under < 320 && over > under;
   popover.style.top = up ? "auto" : `${box.bottom + 6}px`;
@@ -389,12 +371,11 @@ function underButton(popover, button) {
 }
 $("sfe-more").addEventListener("beforetoggle", (event) => { if (event.newState === "open") underButton($("sfe-more"), $("more")); });
 for (const [menu, button] of [["sfe-more", "more"], ["block-list", "block-path"]]) $(menu).addEventListener("beforetoggle", (event) => $(button).classList.toggle("open", event.newState === "open"));
-// a file action closes the menu; a switch leaves it open, to set another one
 $("sfe-more").addEventListener("click", (event) => { if (event.target.closest(".sfe-file button")) $("sfe-more").hidePopover(); });
 
 let saving = Promise.resolve();
 function save() {
-  if (!state.store) return canLink() ? link() : downloadFlow();
+  if (!state.store) return canWriteToAPickedFile() ? link() : downloadFlow();
   return (saving = saving.then(saveNow, saveNow));
 }
 async function saveNow() {
@@ -402,23 +383,20 @@ async function saveNow() {
   if (text === state.sync.base) return toast("No changes to save");
   Object.assign(state, {saving: true, saveError: null});
   showSync();
-  // the place this save writes: a lost connection or a newly linked file changes state.store while the save is on its way
-  const store = state.store;
+  const storeOfThisSave = state.store;
   let result;
-  try { result = await store.save(state.sync.base, text); } catch (error) {
-    // the reason stays in the status until the next save; the message stays until it is dismissed
+  try { result = await storeOfThisSave.save(state.sync.base, text); } catch (error) {
     state.saveError = error.message;
     return toast(`Not saved: ${error.message}. The text is still here.`, true, ["Save again", save]);
   } finally { state.saving = false; showSync(); }
-  const anotherFileLinkedMeanwhile = state.store && state.store !== store;
+  const anotherFileLinkedMeanwhile = state.store && state.store !== storeOfThisSave;
   if (anotherFileLinkedMeanwhile) return;
-  // the file already holds this text: a second press of Save while the first was on its way
-  if (result.saved || result.disk === text) {
+  const fileAlreadyHoldsThisText = result.disk === text, fileWasRemoved = result.disk === null;
+  if (result.saved || fileAlreadyHoldsThisText) {
     Object.assign(state, {sync: opened(text), changedOutside: false, savedAt: new Date()});
-    toast(`Saved ${store.name ?? boot.name}`);
+    toast(`Saved ${storeOfThisSave.name ?? boot.name}`);
     showSync();
-  } else if (result.disk === null) {
-    // the file was removed after the page loaded it: nothing on disk to overwrite, so the save writes it again
+  } else if (fileWasRemoved) {
     state.sync = {...state.sync, base: null};
     if (state.store) await saveNow();
   } else askWhich(result.disk);
@@ -449,11 +427,9 @@ function decide(choice) {
   run();
   toast("Loaded the version on disk. Undo brings your text back.");
 }
-// the choice is taken from the button press itself, and the dialog is closed first so the text field can take the focus:
-// the dialog's own close event comes later, in a tab that is not in view much later
 $("conflict").addEventListener("submit", (event) => { event.preventDefault(); $("conflict").close(); decide(event.submitter.value); });
-// Escape closes the dialog with no choice made
-$("conflict").addEventListener("cancel", () => decide("later"));
+const decideLaterOnEscape = () => decide("later");
+$("conflict").addEventListener("cancel", decideLaterOnEscape);
 
 function fromOutside(disk) {
   const {sync, action} = outside(state.sync, code.area.value, disk);
@@ -489,9 +465,8 @@ async function link() {
 }
 
 function offline(serverStopped) {
-  // a failure of the old way to the file says nothing about the next Save
   Object.assign(state, {store: null, serverStopped, saveError: null});
-  $("link").hidden = !canLink();
+  $("link").hidden = !canWriteToAPickedFile();
   $("dl-flow").hidden = false;
   showSync();
 }
@@ -503,10 +478,11 @@ function reset() {
   toast("The text of the page is back. The history bar goes back to your edits.");
 }
 
+const showInAddressIfAllowed = (link) => { try { history.replaceState(null, "", link); } catch {} };
 async function copyLink() {
   const link = location.href.split("#")[0] + await flowHash(code.area.value);
   if (link.length > LINK_LIMIT) return toast(`The link would have ${link.length} characters, more than ${LINK_LIMIT}: some browsers and chats cut it. Download the flow instead.`, true, ["Download flow", downloadFlow]);
-  try { history.replaceState(null, "", link); } catch { /* no address in this host */ }
+  showInAddressIfAllowed(link);
   try { await navigator.clipboard.writeText(link); } catch { return toast("The clipboard is blocked here. The link is in the address bar: copy it from there.", true); }
   toast(`Copied a link to this text (${link.length} characters). It opens the editor on the text; nothing goes to a server.`);
 }
@@ -562,20 +538,18 @@ function commands() {
     ...["link", "dl-flow", "reset", "share"].filter(shown).map((id) => ({name: label(id), icon: {link: "source", "dl-flow": "down", reset: "loop", share: "copy"}[id], run: press(id)})),
   ].map((command) => ({...command, icon: symbol(command.icon)}));
 }
-// the text must be in view before it takes the focus
 function toText() { state.viewer.edit(); fit(); }
 const search = finder({
-  blocks: () => outline(code.area.value, state.viewer.tokenize), commands, iconHtml: nodeIcon,
+  blocks: () => outline(code.area.value, state.viewer.tokenize), commands, iconHtml: markAndColourOfItsCard,
   go({kind, name, line}) {
     const {view, split} = state.viewer.view();
-    // from the graph alone the card opens; a text with errors can hold a block that the graph does not have yet
-    if (view === "graph" && !split && state.viewer.card(kind, name)) return;
+    const graphAlone = view === "graph" && !split, openedItsCard = graphAlone && state.viewer.card(kind, name);
+    if (openedItsCard) return;
     toText();
     code.jumpTo(line);
   },
 });
 $("find-close").addEventListener("click", () => $("finder").close());
-// before Vim mode, whose Ctrl+K takes no part in the editor: the search opens from the text too. On a Mac, Ctrl+K stays the system's own key of a text field
 document.addEventListener("keydown", (event) => {
   if (event.key.toLowerCase() !== "k" || event.altKey || event.shiftKey || !(MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return;
   if (document.querySelector("#sf-keys:popover-open")) return;
@@ -586,8 +560,9 @@ document.addEventListener("keydown", (event) => {
 
 document.addEventListener("keydown", (event) => {
   const command = event.metaKey || event.ctrlKey;
-  // F8 as in other editors; Alt+. and Alt+, for a keyboard whose F8 is a media key
-  const step = command ? 0 : event.key === "F8" && !event.altKey ? (event.shiftKey ? -1 : 1) : event.altKey && !event.shiftKey ? {Period: 1, Comma: -1}[event.code] ?? 0 : 0;
+  const stepOfTheUsualKey = event.key === "F8" && !event.altKey ? (event.shiftKey ? -1 : 1) : 0;
+  const stepWhereF8IsAMediaKey = event.altKey && !event.shiftKey ? {Period: 1, Comma: -1}[event.code] ?? 0 : 0;
+  const step = command ? 0 : stepOfTheUsualKey || stepWhereF8IsAMediaKey;
   const action = command && event.key.toLowerCase() === "s" ? save : command && event.key === "Enter" ? run : event.altKey && event.shiftKey && event.code === "KeyF" ? format : step ? () => goProblem(step) : null;
   if (!action) return;
   event.preventDefault();
@@ -612,24 +587,22 @@ else if (linkError) toast(`The link holds no flow text (${linkError.message}). T
 if (boot.server) {
   fileChanges = new EventSource("events");
   fileChanges.addEventListener("flow", (event) => fromOutside(JSON.parse(event.data).text));
-  // a file of the skill changed: the `file=` and `ref=` checks read the new files. Each connection starts with the files as
-  // they are (scripts/edit.mjs); the same files as the page has draw nothing again.
   let skillFiles = JSON.stringify({files: Object.fromEntries(Object.entries(boot.files).filter(([path]) => path.startsWith(`${boot.skill}/`) && path !== boot.flow))});
   fileChanges.addEventListener("files", (event) => {
-    if (event.data === skillFiles) return;
+    const sameFilesAsAtEachConnection = event.data === skillFiles;
+    if (sameFilesAsAtEachConnection) return;
     skillFiles = event.data;
     const {files} = JSON.parse(event.data); fs.replaceFolder(boot.skill, files); listFiles(Object.keys(files)); run();
   });
-  // The browser tries again by itself after a lost connection (a sleep, a network change). Until it answers, Save goes to a file the person
-  // picks or to a download. A server that stopped for good never answers: a new one has another port and token.
   fileChanges.onerror = () => {
-    if (state.store !== serverStore) return; // the next tries fail too, or the person linked a file
+    const anotherFailedTry = state.store !== serverStore;
+    if (anotherFailedTry) return;
     offline(true);
     toast("No connection to the editor server. The text is still here. The editor connects again by itself; until then Save picks a file or downloads the text.", true);
   };
-  // the stream starts with the file as it is now (scripts/edit.mjs): a change while the connection was lost comes as a change from outside
   fileChanges.onopen = () => {
-    if (!state.serverStopped) return; // the first connection, or the person linked a file meanwhile
+    const firstConnection = !state.serverStopped;
+    if (firstConnection) return;
     Object.assign(state, {store: serverStore, serverStopped: false});
     $("link").hidden = $("dl-flow").hidden = true;
     showSync();

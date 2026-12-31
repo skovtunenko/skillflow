@@ -30,7 +30,7 @@ SkillFlow keeps one flow file (`<skill>.kdl`) per skill: a short, checkable desc
 | `skillflow review` (or paste **Copy for agent** from a page) | proposes one change per review comment; applies the rows you choose | a table of proposals, then edits to the flow file or the skill |
 | `skillflow help` | this page | — |
 
-After an agent changes a skill that has a flow file, it runs check on its own and offers sync.
+The agent runs check automatically only before a release for each included skill with a flow file. You can request check at any time.
 
 ## Run it yourself
 
@@ -40,7 +40,7 @@ The file `skillflowctl` next to SkillFlow's `SKILL.md` runs the script for a per
 <skillflow-dir>/skillflowctl page <skill>   # format, validate, write the page; prints its path
 <skillflow-dir>/skillflowctl lint <skill>   # check the format and validate; writes nothing
 <skillflow-dir>/skillflowctl edit <skill>   # edit the flow in the browser; the graph follows the text
-<skillflow-dir>/skillflowctl                # in a terminal: a menu of the flows, then page, lint, or edit
+<skillflow-dir>/skillflowctl                # in a terminal: a menu of the flows, then page, lint, or edit; elsewhere: the number of flows and the broken ones
 <skillflow-dir>/skillflowctl help           # every command, with examples from this repository
 ```
 
@@ -102,7 +102,7 @@ node <skillflow-dir>/scripts/skillflow.mjs rules <target-skill-dir>
 
 When the flow file does not sit next to the skill's `SKILL.md` or one folder below it, pass `--skill` or write `skill="<path>"` on its first line, so `file=` paths and `ref=` labels can be checked.
 
-`--draft` is for a sketch: what a finished flow needs and a draft may leave out (an executor, a question, prose, a sentence, a script, a data path) is a `todo` line instead of an error, and the last line, `next:`, says what is left. `render --draft` then draws the page, with the gaps in its header. Run `validate` without `--draft` before check or sync.
+`--draft` is for a sketch: what a finished flow needs and a draft may leave out (an executor, a question, prose, a sentence, a script, a data path, a step that only an approval permits) is a `todo` line instead of an error, and the last line, `next:`, says what is left. `render --draft` then draws the page, with the gaps in its header. Run `validate` without `--draft` before check or sync.
 
 `render` writes one offline interactive HTML page: graph, source with a Copy button, help, and the sandbox editor. A reviewer can open a card or an invariant on the page and add, edit, resolve, reopen, or delete comments: a tag (Wrong, Confusing, Missing, Simplify, Remove), words, or both. Each comment keeps the UTC times when it was added, last changed, and resolved; the page shows them in local time.
 
@@ -202,7 +202,7 @@ Build a flow for an imagined skill `release-notes` in seven small steps. Run `va
    }
    ```
 
-   An approval checkpoint for a person is a `gate`: a name, a question, no `by=`. Its outcomes `approved` (continue) and `revise` (redo the work before it, then ask again) are implied. Add `when` only for other outcomes.
+   An approval checkpoint for a person is a `gate`: a name, a question, no `by=`. Its outcomes `approved` (continue) and `revise` (redo the work before it, then ask again) are implied. Add `when` only for other outcomes, and let each one change the path: it ends the flow, or `when approved` holds the step that only an approval permits.
 
    ```kdl
    gate approved "Did the user approve the draft?" {
@@ -275,6 +275,7 @@ A fact becomes a node only when a reviewer or the skill's user would notice its 
 | `… has no description` (warning) | say what the data is where it first appears: `output <name> "…"` or `input <name> "…"` |
 | `output … exists already: an update is not written` (warning) | drop the line and say the change in the node's prose |
 | `decide forks no path: no when holds a node or an end` (warning) | a `decide` is a fork of the path; write a user's answer as `input <name> "…"` on the node that asks, and a choice of the model or a script as prose of a step |
+| `gate forks no path: approved and … go on to the same node` | the answer changes nothing: put the step that the approval permits into `when approved { … }`, or stop the other outcome with `end` |
 | `input … exists already: reading is prose` (warning) | drop the line and say in the node's prose what it reads; a node `input` names only what the skill asks the user for |
 | `the flow without its` … `lines has` … `characters; the limit is` (warning) | cut about the number of characters it gives, starting with the longest prose its hint names; keep each node's intent, details stay in the skill |
 | `prose of … is long` (warning) | keep the intent; leave details and result rules in the skill |

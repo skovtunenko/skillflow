@@ -1,23 +1,25 @@
   // Owns where the reader is: card activation, the route's current stop, the panel stack (go, back), and paint, which
   // marks highlights, selection and comment badges. Writes state.stack, state.override, state.scale and state.moved.
-  // ---------- card interaction ----------
   canvas.addEventListener('click', function (e) {
     var lab = e.target.closest('.elabel[data-k]');
     if (lab && scenarioOn() && scenarioRun().forks[lab.dataset.k]) { pickOutcome(lab.dataset.k, lab.dataset.o); return; }
     var d = e.target.closest('.node'); if (!d || d.classList.contains('k-start') || d.classList.contains('k-done')) return;
     activate(d.dataset.id, false);
   });
-  // a click on the empty canvas lets the selected card go; the click that ends a pan never comes here (canvas-input.js)
   viewport.addEventListener('click', function (e) {
     if (cur().kind === 'node' && !e.target.closest('.node,.elabel,button,a')) go({ kind: 'overview' }, true);
   });
   canvas.addEventListener('keydown', function (e) {
-    var d = e.target.closest('.node'); if (!d || e.key !== 'Enter' || e.target.closest('button,a')) return;  // Space activates on release, see the canvas keys
+    var d = e.target.closest('.node'); if (!d || e.key !== 'Enter' || e.target.closest('button,a')) return;
     e.preventDefault(); activate(d.dataset.id, true);
   });
   function activate(id, fromKey) {
     var n = byId[id];
-    if (n && (n.kind === 'phase' || n.kind === 'when') && n._depth && isCollapsed(n)) { state.override[id] = false; relayout(); focusLater(n.kind === 'when' && n.children.length ? n.children[0].id : id); return; }  // an open branch has no card: focus its first one
+    if (n && (n.kind === 'phase' || n.kind === 'when') && n._depth && isCollapsed(n)) {
+      var openBranchWithoutACard = n.kind === 'when' && n.children.length > 0;
+      state.override[id] = false; relayout(); focusLater(openBranchWithoutACard ? n.children[0].id : id);
+      return;
+    }
     go({ kind: 'node', id: id }, false, fromKey);
     if (n && n.line) { if (host && state.srcMode === 'edit') host.onCard(n.line); else followCard(n.line); }
     requestAnimationFrame(function () { ensureVisible(id); });
@@ -49,20 +51,18 @@
   }
   function frameStation(i, zoom) {
     var b = stationBox(stations[i]); if (!b) return;
-    state.moved = true;  // a later resize, such as the panel opening on a phone, keeps this place instead of the first view
+    state.moved = true;
     if (zoom) { state.scale = clampScale(Math.min(1, (viewport.clientWidth - 48) / (b.r - b.x), (viewport.clientHeight - TOOLBAR_ROOM - 48) / (b.d - b.y))); applyZoom(); }
-    // the floating toolbar covers the canvas top: a stop that fits sits in the room below it, a long one starts just under it
-    var room = gtop.offsetHeight + 16, fits = (b.d - b.y) * state.scale < viewport.clientHeight - room - 24;
-    centerOn((b.x + b.r) / 2, fits ? (b.y + b.d) / 2 : b.y, true, fits ? (room + viewport.clientHeight) / 2 / viewport.clientHeight : room / viewport.clientHeight);
+    var underTheToolbar = gtop.offsetHeight + 16, fits = (b.d - b.y) * state.scale < viewport.clientHeight - underTheToolbar - 24;
+    centerOn((b.x + b.r) / 2, fits ? (b.y + b.d) / 2 : b.y, true, fits ? (underTheToolbar + viewport.clientHeight) / 2 / viewport.clientHeight : underTheToolbar / viewport.clientHeight);
   }
   function pickStation(i) {
     showView('graph');
     stopEls.forEach(function (b, j) { b.tabIndex = i === j ? 0 : -1; });
     go({ kind: 'station', key: i }, true);
     frameStation(i, false);
-    // the picked stop is current at once; the line does not run through the stops the graph passes on its way
     var SMOOTH_SCROLL_MS = 900;
-    setHere(i); spyHold = Date.now() + SMOOTH_SCROLL_MS;  // 900 ms: the scroll spy waits out the smooth scroll to the stop
+    setHere(i); spyHold = Date.now() + SMOOTH_SCROLL_MS;
   }
   var hereIx = -1, spyQueued = false, spyHold = 0;
   function queueSpy() { if (!spyQueued && !route.hidden) { spyQueued = true; requestAnimationFrame(spy); } }
@@ -100,8 +100,8 @@
       var top = cur();
       if (!(top.kind === v.kind && top.id === v.id && top.key === v.key)) state.stack.push(v);
       openSheet();
-      // a hidden panel comes back for what the reader asked to see; beside the editor a card leads to its lines, and the panel stays away
-      if (state.panelShut && !(state.split && state.srcMode === 'edit')) setPanel(true, true);
+      var besideTheEditor = state.split && state.srcMode === 'edit';
+      if (state.panelShut && !besideTheEditor) setPanel(true, true);
     }
     renderPanel(focus);
     paint();
@@ -155,7 +155,7 @@
       hits = Object.keys(vis).filter(function (id) { return pos[id]; }).sort(function (a, b) { return pos[a].y - pos[b].y || pos[a].x - pos[b].x; });
       var key = h.kind + ':' + h.key, by = {};
       if (key !== hlKey) { hlKey = key; hlAt = -1; }
-      Object.keys(map).forEach(function (id) { by[map[id]] = (by[map[id]] || 0) + 1; });  // a folded phase stands for several cards; count them all
+      Object.keys(map).forEach(function (id) { by[map[id]] = (by[map[id]] || 0) + 1; });
       var counts = ROLES_STRONGEST_FIRST.filter(function (r) { return by[r]; }).map(function (r) { return r === 'uses' ? plural(by[r], 'card') : r === 'mentions' ? plural(by[r], 'mention') : by[r] + ' ' + r; });
       hltext.textContent = hlLabel(h) + ' · ' + (counts.join(' · ') || 'no card names it');
       hlStep.hidden = !hits.length;
@@ -174,7 +174,6 @@
       if (n && n.by && state.hidden[n.by]) d.classList.add('faded');
       if (sel === id) d.classList.add('sel');
     });
-    // comment badges sit outside the cards, so card measurement and sfCheck never see them; a folded card counts what it hides
     Array.prototype.forEach.call(canvas.querySelectorAll('.cbadge'), function (b) { b.remove(); });
     var counts = {}, worst = {}, tags = {};
     comments.forEach(function (c) {
@@ -197,7 +196,6 @@
     Object.keys(groupEls).forEach(function (id) { groupEls[id].classList.toggle('dim', (lit && !(h.kind === 'station' && stations[h.key].phases[id])) || !!(run && !run.phases[id])); });
     paintRoute(top);
     if (!run) labelEls.forEach(function (l) { l.el.classList.toggle('dim', lit); });
-    // the outcome labels of the open decision stand out; a hover mark from a panel that is gone is cleared
     labelEls.forEach(function (l) { l.el.classList.remove('lit'); l.el.classList.toggle('grp-on', top.kind === 'node' && l.el.dataset.k === top.id && l.el.classList.contains('branch')); });
     Array.prototype.forEach.call(svg.querySelectorAll('.lit'), function (p) { p.classList.remove('lit'); });
     svg.classList.toggle('dim', lit);

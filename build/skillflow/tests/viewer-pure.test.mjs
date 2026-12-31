@@ -1,5 +1,3 @@
-// Tests for the viewer's DOM-free files in assets/viewer-lib/ of the skill, each run alone in a vm
-// context as the page runs it (node:test). Expected values were recorded from the viewer code before these functions left it.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";

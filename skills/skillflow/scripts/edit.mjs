@@ -11,10 +11,10 @@ import {editorPage, places, tree} from "./edit-page.mjs";
 import {readText, real, saveFlow} from "./flow-file.mjs";
 import {load, LARGEST_SCANNED_FILE_BYTES, reason} from "./validate.mjs";
 
-// a save sends the loaded text and the new text, each at most a flow file's size, as JSON
-const BODY_LIMIT = 4 * LARGEST_SCANNED_FILE_BYTES;
+const TEXTS_IN_A_SAVE = 2, BYTES_OF_AN_ESCAPED_CHAR_IN_JSON = 2;
+const BODY_LIMIT = TEXTS_IN_A_SAVE * BYTES_OF_AN_ESCAPED_CHAR_IN_JSON * LARGEST_SCANNED_FILE_BYTES;
 
-const MS_UNTIL_AN_EDITOR_ENDS_ITS_WRITE = 60;
+const MS_UNTIL_AN_EDITOR_ENDS_ITS_WRITE = 60, MS_UNTIL_NEW_WATCHERS_REPORT_CHANGES = 1000;
 
 async function bodyOf(request) {
   const chunks = [];
@@ -38,21 +38,19 @@ export function startEditor(flow, skill) {
   const sent = {flow: readText(flow), files: JSON.stringify(skillFilesWithoutFlow()), timer: null, poll: null};
   const sendToEveryPage = (event, data) => { for (const client of clients) client.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
 
-  // shortcut: every change reads the whole skill folder again; fine for a skill's few hundred small files, compare by mtime when a folder is slow
-  function look() {
+  function rereadFlowAndSkillFolder() {
     try {
       const text = readText(flow), files = skillFilesWithoutFlow(), json = JSON.stringify(files);
       if (text !== sent.flow) { sent.flow = text; sendToEveryPage("flow", {text}); }
       if (json !== sent.files) { sent.files = json; sendToEveryPage("files", {files}); }
-    } catch { /* a file in the middle of a write: the next change event looks again */ }
+    } catch {}
   }
-  // the folder, not the file: a rename over the flow file gives it a new inode, and a watch on the old one goes silent
   const folders = [[dirname(real(flow)), false], ...(skill ? [[realpathSync(skill), true]] : [])];
   const watchers = folders.map(([folder, recursive]) => watch(folder, {recursive}, () => {
     clearTimeout(sent.timer);
-    sent.timer = setTimeout(look, MS_UNTIL_AN_EDITOR_ENDS_ITS_WRITE);
-    // a system that cannot watch (no free watch handles, some network disks): look once a second instead
-  }).on("error", () => { sent.poll ??= setInterval(look, 1000); }));
+    sent.timer = setTimeout(rereadFlowAndSkillFolder, MS_UNTIL_AN_EDITOR_ENDS_ITS_WRITE);
+  }).on("error", () => { sent.poll ??= setInterval(rereadFlowAndSkillFolder, 1000); }));
+  sent.timer = setTimeout(rereadFlowAndSkillFolder, MS_UNTIL_NEW_WATCHERS_REPORT_CHANGES);
 
   async function handle(request, response) {
     const path = new URL(request.url, "http://127.0.0.1").pathname;
@@ -60,8 +58,6 @@ export function startEditor(flow, skill) {
     if (route === "GET ") return reply(response, 200, "text/html; charset=utf-8", editorPage(flow, skill));
     if (route === "GET events") {
       response.writeHead(200, {"content-type": "text/event-stream", "cache-control": "no-store"});
-      // the flow and the skill's files as they are now: they may have changed after the page was sent or while it was cut off;
-      // a page ignores a text it already has; `retry: 1000`: a page whose stream is cut connects again after one second
       response.write(`retry: 1000\n\nevent: flow\ndata: ${JSON.stringify({text: readText(flow)})}\n\n`);
       if (skill) response.write(`event: files\ndata: ${JSON.stringify({files: skillFilesWithoutFlow()})}\n\n`);
       clients.add(response);
@@ -92,10 +88,9 @@ export function startEditor(flow, skill) {
   const close = () => new Promise((done) => {
     unwatch();
     server.close(done);
-    server.closeAllConnections(); // the event streams stay open until the server ends them
+    server.closeAllConnections();
   });
   return new Promise((started, failed) => {
-    // a server that cannot listen ends its watchers too: open ones keep the process alive after the error
     server.once("error", (error) => { unwatch(); failed(error); });
     server.listen(0, "127.0.0.1", () => started({url: `http://127.0.0.1:${server.address().port}${tokenPath}`, close}));
   });

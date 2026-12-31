@@ -2,8 +2,6 @@
 var sfText = (function () {
   'use strict';
   function plain(text) { return String(text || '').replace(/\s+/g, ' ').trim(); }
-  // prose Markdown subset (authoring.md "Prose"): paragraphs split by a blank line; list items that start with `-`, `*`, `+`,
-  // `1.` or `1)`; a deeper indent opens a list inside the item above it (`subs`: item index -> list); inline marks are parseInline's
   function parseProse(text) {
     var out = [];
     String(text || '').replace(/\s+$/, '').split(/\n[ \t]*\n/).forEach(function (chunk) {
@@ -49,9 +47,7 @@ var sfText = (function () {
     return out;
   }
   function bare(text) { return plain(parseInline(String(text || '').replace(/^\s*([-*+]|\d+[.)])\s+/, '')).map(function (p) { return p.text; }).join('')); }
-  // [first sentence, rest] of one paragraph, or null when it has no sentence to set apart: an empty text, or a first sentence
-  // of more than 140 characters, which is about four lines of a phase's note. A sentence ends at . ! ? or … before a space and a
-  // capital, a digit or a code mark, so `flow.kdl` and `v1.2` stay whole; it never ends inside an inline mark.
+  var ABOUT_FOUR_LINES_OF_A_PHASE_NOTE = 140;
   function leadSentence(text) {
     var s = plain(text), re = /[.!?…]+["'”’»)\]*_`]*(?=\s+["'“‘«(\[*_]*[\p{Lu}\p{N}`])/gu, m, cut = s.length;
     function words(t) { return parseInline(t).map(function (p) { return p.text; }).join(''); }
@@ -62,7 +58,7 @@ var sfText = (function () {
       if (insideCodeMark) continue;
       if (words(head) + words(s.slice(end)) === words(s)) { cut = end; break; }
     }
-    return !s || cut > 140 ? null : [s.slice(0, cut), s.slice(cut).trim()];
+    return !s || cut > ABOUT_FOUR_LINES_OF_A_PHASE_NOTE ? null : [s.slice(0, cut), s.slice(cut).trim()];
   }
   function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
   function countIn(list) {

@@ -1,4 +1,3 @@
-// The vendored libraries, offline: the files on disk are the pinned ones, and what vendor-outdated.mjs reports.
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import fs from "node:fs";

@@ -1,18 +1,16 @@
   // Owns the Scenario run as data: the walk that the picked outcomes (state.scn) give, and the #scenario address, which readScnAddress writes to state.scn.
-  // ---------- scenario: one run of the flow, by the outcome the reader picks at each branch point ----------
   function scenarioOn() { return state.stack.some(function (v) { return v.kind === 'scenario'; }); }
   function firstLine(text) { return sfText.bare(String(text || '').split('\n').filter(function (l) { return l.trim(); })[0] || ''); }
-  // the outcomes of a branch point in the order the graph draws them: {o, ends, w (the written when), revise}
   function outcomesOf(n) {
-    if (n.kind === 'step') return [{ o: 'ok', ends: false }, { o: 'fails', ends: !!n.catch.ends }];
-    var imp = (n.implied || []).map(function (x) { return { o: x.outcome, ends: false, revise: x.outcome === 'revise' }; });
-    var wr = n.whens.map(function (w) { return { o: w.outcome, ends: !!w.ends, w: w }; });
+    if (n.kind === 'step') return [{ outcome: 'ok', ends: false }, { outcome: 'fails', ends: !!n.catch.ends }];
+    var imp = (n.implied || []).map(function (x) { return { outcome: x.outcome, ends: false, revise: x.outcome === 'revise' }; });
+    var wr = n.whens.map(function (w) { return { outcome: w.outcome, ends: !!w.ends, writtenWhen: w }; });
     return n.kind === 'gate' ? imp.concat(wr) : wr.concat(imp);
   }
   function chosen(id, opts, scn) {
     var c = (scn || state.scn)[id];
-    if (opts.some(function (o) { return o.o === c; })) return c;
-    return (opts.filter(function (o) { return !o.ends && !o.revise; })[0] || opts[0]).o;
+    if (opts.some(function (o) { return o.outcome === c; })) return c;
+    return (opts.filter(function (o) { return !o.ends && !o.revise; })[0] || opts[0]).outcome;
   }
   function scenarioRun(scn) {
     var r = { rows: [], taken: {}, passed: {}, forks: {}, vis: {}, phases: {}, cards: 0, asks: 0, repeats: 0, by: {}, stop: null }, num = 0;
@@ -27,8 +25,8 @@
     function branch(row, id, n) {
       var opts = outcomesOf(n), pick = chosen(id, opts, scn);
       row.fork = { id: id, opts: opts, pick: pick }; r.forks[id] = row.fork;
-      r.taken[id + '=' + pick] = true;
-      return opts.filter(function (o) { return o.o === pick; })[0];
+      r.taken[outcomeKey(id, pick)] = true;
+      return opts.filter(function (o) { return o.outcome === pick; })[0];
     }
     function end(n, text, kind) { r.rows.push({ t: 'end', n: n, text: text, kind: kind }); r.stop = { n: n, text: text, kind: kind }; return true; }
     function walk(list, failing) {
@@ -43,19 +41,19 @@
           var row = card(n);
           if (!n.catch) continue;
           var o = branch(row, n.catch.id, n);
-          r.passed[n.catch.id + '=' + o.o] = true;
-          if (o.o === 'ok') continue;
+          r.passed[outcomeKey(n.catch.id, o.outcome)] = true;
+          if (o.outcome === 'ok') continue;
           card(n.catch, 'fail');
           if (walk(n.catch.children, true)) return true;
           if (n.catch.ends) return end(n.catch, firstLine(n.catch.prose) || 'the flow stops after the failure', 'stop');
         } else if (n.kind === 'decide' || n.kind === 'gate') {
-          var head = card(n), pick = branch(head, n.id, n), key = n.id + '=' + pick.o;
+          var head = card(n), pick = branch(head, n.id, n), key = outcomeKey(n.id, pick.outcome);
           if (pick.revise) {
             r.rows.push({ t: 'repeat', n: n }); r.repeats++; r.asks++;
-            pick = outcomesOf(n).filter(function (x) { return x.o === 'approved'; })[0] || { o: 'approved' };
-            key = n.id + '=approved'; r.taken[key] = true;
+            pick = outcomesOf(n).filter(function (x) { return x.outcome === 'approved'; })[0] || { outcome: 'approved' };
+            key = outcomeKey(n.id, 'approved'); r.taken[key] = true;
           }
-          if (pick.w && walk(pick.w.children, failing)) return true;
+          if (pick.writtenWhen && walk(pick.writtenWhen.children, failing)) return true;
           r.passed[key] = true;
         }
       }
@@ -92,20 +90,19 @@
     if (!scnAddressRead || flowAddress()) return;
     var want = scenarioOn() ? scnAddress() : '';
     if (want === location.hash || (!want && !/^#scenario(=|$)/.test(location.hash))) return;
-    // replaceState: picking outcomes does not fill the browser history; a page opened where history is blocked keeps working
-    try { history.replaceState(null, '', want || location.pathname + location.search); } catch (e) { /* no address in this host */ }
+    try { history.replaceState(null, '', want || location.pathname + location.search); } catch (noAddressInThisHost) {}
   }
   function readScnAddress() {
     var m = /^#scenario(?:=(.*))?$/.exec(location.hash);
     if (!m) return false;
-    var cards = scnCards(), byName = Object.create(null); // names come from the address: no inherited keys
+    var cards = scnCards(), byName = Object.create(null);
     Object.keys(cards).forEach(function (k) { byName[cards[k].name] = k; });
     (m[1] || '').split(',').forEach(function (pair) {
       var i = pair.indexOf('='), name, o;
       if (i < 1) return;
       try { name = decodeURIComponent(pair.slice(0, i)); o = decodeURIComponent(pair.slice(i + 1)); } catch (e) { return; }
       var k = byName[name];
-      if (k && outcomesOf(cards[k]).some(function (x) { return x.o === o; })) state.scn[k] = o;
+      if (k && outcomesOf(cards[k]).some(function (x) { return x.outcome === o; })) state.scn[k] = o;
     });
     return true;
   }
