@@ -1,5 +1,4 @@
   // Owns three graph-view keys: C writes a comment on the open card, N and P step through the Scenario, Escape goes back or closes the panel (zoom, Space and arrows: canvas-input.js; Enter: navigation.js).
-  // C: comment on the open card or invariant
   listen(document, 'keydown', function (e) {
     if ((e.key !== 'c' && e.key !== 'C') || e.metaKey || e.ctrlKey || e.altKey || state.view !== 'graph' || dlg.open || editable(e.target)) return;
     var ta = pfoot.hidden ? null : pfoot.querySelector('.composer textarea');
@@ -39,7 +38,8 @@
   var keysTry = el('p', 'ktry', 'Press a key to find it here; nothing runs while this card is open.');
   var keysBody = el('div', 'kgroups');
   add(keysMenu, add(el('div', 'khead'), keysH, el('kbd', null, '?')), keysTry, keysBody);
-  onBody(keysMenu, aboutMenu.nextSibling);  // beside the other header popover: the parts that come later keep their place at the end of the body
+  var besideTheOtherHeaderPopover = aboutMenu.nextSibling;
+  onBody(keysMenu, besideTheOtherHeaderPopover);
   function keyRow(r) {
     var k = el('span', 'kk');
     r[0].split(/(\[[^\]]+\])/).forEach(function (p) { if (p) k.appendChild(/^\[.+\]$/.test(p) ? el('kbd', null, p.slice(1, -1)) : document.createTextNode(p)); });
@@ -67,7 +67,6 @@
     var name = KEY_NAME[e.key] || (e.key.length === 1 ? e.key.toUpperCase() : e.key);
     Array.prototype.forEach.call(keysBody.querySelectorAll('kbd'), function (k) { if (k.textContent === name) k.classList.toggle('lit', on); });
   }
-  // capture: while the card is open a key only lights its chips; ? and Escape close the card
   listen(document, 'keydown', function (e) {
     var open = keysMenu.matches(':popover-open');
     if (!open) {
@@ -75,12 +74,11 @@
       return;
     }
     if (e.key === '?') { e.preventDefault(); keysMenu.hidePopover(); return; }
-    if (e.key === 'Escape' || e.key === 'Tab') return;  // the popover closes on Escape; Tab moves inside it
+    if (e.key === 'Escape' || e.key === 'Tab') return;
     e.stopPropagation(); lightKeys(e, true);
-    // the keys that scroll keep scrolling the card when it is taller than the window
-    if (!(/^(Arrow(Up|Down)|Page(Up|Down)|Home|End)$/.test(e.key) && keysMenu.contains(e.target))) e.preventDefault();
+    var scrollsTheCard = /^(Arrow(Up|Down)|Page(Up|Down)|Home|End)$/.test(e.key) && keysMenu.contains(e.target);
+    if (!scrollsTheCard) e.preventDefault();
   }, true);
   listen(document, 'keyup', function (e) { if (keysMenu.matches(':popover-open')) { e.stopPropagation(); lightKeys(e, false); } }, true);
-  // a Space held when the card opened must not press a card when it is released
   keysMenu.addEventListener('toggle', function (e) { if (e.newState === 'open') releaseSpace(); });
   keysMenu.addEventListener('toggle', function (e) { if (e.newState === 'closed') Array.prototype.forEach.call(keysBody.querySelectorAll('kbd.lit'), function (k) { k.classList.remove('lit'); }); });

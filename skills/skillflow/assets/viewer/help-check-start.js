@@ -26,35 +26,33 @@
     function spy() {
       var edge = toc.getBoundingClientRect().bottom + 24, on = parts[0];
       parts.forEach(function (p) { if (p[1] && p[1].getBoundingClientRect().top <= edge) on = p; });
-      if (vHelp.scrollTop + vHelp.clientHeight >= vHelp.scrollHeight - 2) on = parts[parts.length - 1];  // the last section may be shorter than the view
+      var atTheEnd = vHelp.scrollTop + vHelp.clientHeight >= vHelp.scrollHeight - 2;
+      if (atTheEnd) on = parts[parts.length - 1];
       parts.forEach(function (p) { if (p === on) p[0].setAttribute('aria-current', 'true'); else p[0].removeAttribute('aria-current'); });
       slideToc();
-      var left = on[0].offsetLeft + on[0].offsetParent.offsetLeft;  // the links sit in a row of their own inside the bar
+      var rowOfLinks = on[0].offsetParent, left = on[0].offsetLeft + rowOfLinks.offsetLeft;
       if (left < toc.scrollLeft || left + on[0].offsetWidth > toc.scrollLeft + toc.clientWidth) toc.scrollLeft = left - 16;
     }
     vHelp.addEventListener('scroll', spy, { passive: true });
     spy();
-    // a section link writes the address, except over a flow address, and scrolls Help itself: the browser's own jump would also scroll a page that holds this one in a frame
     toc.addEventListener('click', function (e) {
       var a = e.target.closest('a[href^="#h-"]');
       if (!a) return;
       e.preventDefault();
-      if (!flowAddress()) try { history.replaceState(null, '', a.getAttribute('href')); } catch (err) { /* no address in this host */ }
+      if (!flowAddress()) try { history.replaceState(null, '', a.getAttribute('href')); } catch (hostWithoutAnAddress) {}
       helpTo(a.getAttribute('href').slice(1));
     });
-    // the example graphs take their size after the jump and push the section down, and the browser's own jump to the
-    // address on load can land after ours: Help holds the section until the reader moves
     sized(holdHelp).observe(vHelp.querySelector('.help-in') || vHelp);
     vHelp.addEventListener('scroll', holdHelp, { passive: true });
     ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (t) { vHelp.addEventListener(t, function () { heldHeading = null; }, { passive: true }); });
   }
   var HELP_ADDRESS = /^#(help|h-[a-z0-9-]+)$/;
-  var heldHeading = null;
+  var heldHeading = null, SMALLEST_STEP_OF_A_SCROLL_PX = 1;
   function holdHelp() {
     if (!heldHeading || !vHelp.offsetHeight) return;
     var toc = vHelp.querySelector('.help-toc');
     var off = heldHeading.getBoundingClientRect().top - vHelp.getBoundingClientRect().top - (toc ? toc.offsetHeight : 0) - 8;
-    if (Math.abs(off) >= 1) vHelp.scrollTop += off;  // under a pixel: a fractional position, and the scroll it causes would come back here
+    if (Math.abs(off) >= SMALLEST_STEP_OF_A_SCROLL_PX) vHelp.scrollTop += off;
   }
   function helpTo(id) {
     heldHeading = id === 'help' ? null : vHelp.querySelector('#' + id);
@@ -87,9 +85,9 @@
     canvas = saved[0]; svg = saved[1]; els = saved[2]; pos = saved[3]; groupEls = saved[4]; labelEls = saved[5];
     var exCanvas = inner.firstChild;
     function fitGraph() {
-      if (!graphBox.offsetWidth) return;  // Help is hidden: the next size change comes when it shows
-      // the outer width: a scale from the inner width would change when its own result adds or removes the scrollbar
-      var SCROLLBAR_ROOM = 24, sc = Math.min(1, Math.max(0.5, (graphBox.offsetWidth - SCROLLBAR_ROOM) / all.W));
+      var widthWithAnyScrollbar = graphBox.offsetWidth, helpIsHidden = !widthWithAnyScrollbar;
+      if (helpIsHidden) return;
+      var SCROLLBAR_ROOM = 24, sc = Math.min(1, Math.max(0.5, (widthWithAnyScrollbar - SCROLLBAR_ROOM) / all.W));
       exCanvas.style.transform = 'scale(' + sc + ')';
       inner.style.width = all.W * sc + 'px'; inner.style.height = all.H * sc + 'px';
     }
@@ -101,12 +99,11 @@
       Object.keys(rows).forEach(function (l) { rows[l].classList.remove('hit'); });
       ids.forEach(function (id) { linesOf(id).forEach(function (l) { if (rows[l]) rows[l].classList.add('hit'); }); });
     }
-    // Several targets come into view together when the pane can hold them; else the first one does.
     function reveal(pane, targets) {
       var boxes = targets.filter(Boolean).map(function (t) { return t.getBoundingClientRect(); });
       if (!boxes.length) return;
       var p = pane.getBoundingClientRect(), all = boxes.reduce(function (a, b) { return { top: Math.min(a.top, b.top), bottom: Math.max(a.bottom, b.bottom), left: Math.min(a.left, b.left), right: Math.max(a.right, b.right) }; });
-      var r = all.bottom - all.top <= p.height - 48 && all.right - all.left <= p.width - 48 ? all : boxes[0];
+      var paneHoldsThemAll = all.bottom - all.top <= p.height - 48 && all.right - all.left <= p.width - 48, r = paneHoldsThemAll ? all : boxes[0];
       if (r.top < p.top || r.bottom > p.bottom) pane.scrollTop += r.top - p.top - 24;
       if (r.left < p.left || r.right > p.right) pane.scrollLeft += r.left - p.left - 24;
     }
@@ -162,17 +159,17 @@
       }
     });
     r.textClipped = [];
+    var SUB_PIXEL_ROUNDING_OF_A_LINE = 0.05;
     function over(e) { return e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1; }
     Array.prototype.forEach.call(canvas.querySelectorAll('.node'), function (d) { if (over(d)) r.textClipped.push('card ' + d.dataset.id); });
     Array.prototype.forEach.call(canvas.querySelectorAll('.cl'), function (e) {
       var cs = getComputedStyle(e), lines = e.clientHeight / parseFloat(cs.lineHeight);
-      // 3: the line clamp of .cl in viewer.css; 0.05 of a line absorbs sub-pixel rounding of the measured height
-      if (parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) > 0 || Math.abs(lines - Math.round(lines)) > 0.05 || Math.round(lines) > 3) r.textClipped.push('prose ' + e.closest('.node').dataset.id + ' ' + lines.toFixed(2) + ' lines');
+      if (parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) > 0 || Math.abs(lines - Math.round(lines)) > SUB_PIXEL_ROUNDING_OF_A_LINE || Math.round(lines) > MOST_PROSE_LINES_ON_A_CARD) r.textClipped.push('prose ' + e.closest('.node').dataset.id + ' ' + lines.toFixed(2) + ' lines');
     });
     Array.prototype.forEach.call(canvas.querySelectorAll('.node'), function (d) {
       var total = 0;
       Array.prototype.forEach.call(d.querySelectorAll('.cl'), function (e) { total += Math.round(e.clientHeight / parseFloat(getComputedStyle(e).lineHeight)); });
-      if (total > 3) r.textClipped.push('card ' + d.dataset.id + ' prose ' + total + ' lines');
+      if (total > MOST_PROSE_LINES_ON_A_CARD) r.textClipped.push('card ' + d.dataset.id + ' prose ' + total + ' lines');
     });
     Array.prototype.forEach.call(canvas.querySelectorAll('.elabel,.gname,.ginfo,.gtoggle,.nh>*'), function (e) { if (over(e)) r.textClipped.push(e.className + ' ' + e.textContent.slice(0, 30)); });
     Array.prototype.forEach.call(canvas.querySelectorAll('.ghead'), function (h) {
@@ -192,15 +189,13 @@
     return r;
   };
 
-  // a phase keeps its anchor and a branch its place in its decision when the flow changes: a fold by hand lives on
-  function unitKey(u) { return u.kind === 'when' ? u._decide._anchor + '>' + u._decide.whens.indexOf(u) : u._anchor; }
-  if (carry) units.forEach(function (u) { var k = unitKey(u); if (k in carry.override) state.override[u.id] = carry.override[k]; });
+  function keyThatOutlivesANewText(u) { return u.kind === 'when' ? u._decide._anchor + '>' + u._decide.whens.indexOf(u) : u._anchor; }
+  if (carry) units.forEach(function (u) { var k = keyThatOutlivesANewText(u); if (k in carry.override) state.override[u.id] = carry.override[k]; });
   showView('graph');
   updateReview();
   renderSaveStatus();
   renderPanel();
   relayout();
-  // a reader who moved or zoomed the graph keeps that place; until then each new flow gets its own first view
   if (carry && carry.scale && carry.moved) {
     state.scale = carry.scale; state.moved = true; applyZoom();
     viewport.scrollLeft = carry.left; viewport.scrollTop = carry.top; updateMini();
@@ -211,18 +206,14 @@
     if (carry.sheet) openSheet(); else closeSheet();
   }
   if (prefs.view && prefs.view !== 'graph') showView(prefs.view);
-  // #help, or #h-<section> of Help, opens Help at that section: a link from another page can point at one section.
-  // The address wins over the view kept for this page; it is not kept itself. A viewer that takes over from another one (the edit
-  // page draws each valid text anew) reads it too: the address stays only while Help is in view, and Help is built anew at its top.
   readHelpAddress();
   listen(window, 'hashchange', readHelpAddress);
-  if (SANDBOX && (location.hash === '#edit' || flowAddress())) startSandbox();
+  if (RENDERED_PAGE_WITH_AN_EDITOR && (location.hash === '#edit' || flowAddress())) startSandbox();
   var openScn = carry ? false : readScnAddress();
   scnAddressRead = true;
   if (openScn) go({ kind: 'scenario' }, true);
-  // an edit page draws an empty flow before its first valid text: the offer of this browser's other comments waits for the flow
-  var blankEdit = !!host && !M.flow.length, asked = !!(carry && carry.asked) || !blankEdit;
-  if (extra.length && !(carry && carry.asked) && !blankEdit && !M.paused) showDialog('extra');
+  var beforeTheFirstValidText = !!host && !M.flow.length, offerMade = !!(carry && carry.offerMade) || !beforeTheFirstValidText;
+  if (extra.length && !(carry && carry.offerMade) && !beforeTheFirstValidText && !M.paused) showDialog('extra');
 
   function ringLine(line) {
     var old = canvas.querySelector('.node.sfx-cur'); if (old) old.classList.remove('sfx-cur');
@@ -232,17 +223,19 @@
     if (viewport.clientWidth) ensureVisible(t.id);
   }
   function showEdit() {
+    var readerWentToHelpMeanwhile = editorIsStarting && state.view === 'help';
+    editorIsStarting = false;
+    if (readerWentToHelpMeanwhile) { state.srcMode = 'edit'; if (modeSeg) setSrcMode('edit', true); return; }
     if (state.split && state.view !== 'help') buildSource();
     else if (state.view === 'graph' && window.matchMedia('(min-width:761px)').matches) { state.split = state.dir; showView('graph'); }
     else showView('source');
     if (state.srcMode !== 'edit') setSrcMode('edit', true);
-    keepPrefs();
+    if (host.remember) keepPrefs();
   }
-  // the card of a named node, for the editor's search; false when the graph has none
   function openCard(kind, name) {
-    var id = Object.keys(byId).filter(function (k) { return byId[k].kind === kind && byId[k].name === name; })[0];
-    if (id) { reveal(id); go({ kind: 'node', id: id }); }
-    return !!id;
+    var id = Object.keys(byId).filter(function (k) { return byId[k].kind === kind && byId[k].name === name; })[0], isInTheGraph = !!id;
+    if (isInTheGraph) { reveal(id); go({ kind: 'node', id: id }); }
+    return isInTheGraph;
   }
   if (host) host.booted({ ring: ringLine, edit: showEdit, card: openCard, toast: toast, tokenize: tokenize, head: bhead, stage: stage, glyph: function (name, cls) { return glyph(name, cls).outerHTML; },
     view: function () { return { view: state.view, split: state.split, srcMode: state.srcMode }; } });
@@ -250,10 +243,10 @@
   function carryOver() {
     var selected = null, override = {};
     for (var i = state.stack.length - 1; i > 0 && !selected; i--) if (state.stack[i].kind === 'node' && byId[state.stack[i].id]) selected = byId[state.stack[i].id]._anchor || null;
-    units.forEach(function (u) { if (state.override[u.id] != null) override[unitKey(u)] = state.override[u.id]; });
+    units.forEach(function (u) { if (state.override[u.id] != null) override[keyThatOutlivesANewText(u)] = state.override[u.id]; });
     return { scale: viewport.clientWidth ? state.scale : 0, left: viewport.scrollLeft, top: viewport.scrollTop, moved: state.moved, levelDown: maxDepth - state.level, override: override, hidden: state.hidden,
       descriptions: state.descriptions, failPaths: state.failPaths, selected: selected, sheet: panel.classList.contains('open'),
-      asked: asked, view: state.view, split: state.split, dir: state.dir, order: state.order, ratio: state.ratio, srcMode: state.srcMode, panelShut: !!state.panelShut,
+      offerMade: offerMade, editorIsStarting: editorIsStarting, view: state.view, split: state.split, dir: state.dir, order: state.order, ratio: state.ratio, srcMode: state.srcMode, panelShut: !!state.panelShut,
       comments: comments, rev: rev, updatedAt: updatedAt, savedRev: savedRev, savedAt: savedAt, extra: extra, copyId: copyId, freshKey: freshKey, pristine: PRISTINE, fileVersion: fileVersion, saveHandle: saveHandle, pendingSave: pendingSave, autosaving: autosaving, downloaded: downloaded,
       draft: footDraft() || carriedDraft };
   }
@@ -263,7 +256,10 @@
     pageParts.forEach(function (n) { n.remove(); }); app.remove();
   }
 
-  // the page's only global: a read-only API for tests, and for copying the review by hand when the clipboard is blocked.
-  // boot draws another model in this page, in place of this viewer, and keeps the reader's place. The layout that a new host asks for (over) wins once.
-  window.skillflow = Object.freeze({ route: sfRoute, review: reviewText, saved: sfSaved, saveTo: sfSaveTo, copyId: function () { return copyId; }, check: sfCheck,
-    boot: function (model, nextHost) { var c = Object.assign(carryOver(), nextHost && nextHost !== host && nextHost.over); if (host) host.park(); dispose(); sfStart(model, nextHost === undefined ? host : nextHost, c); } });
+  function drawInPlaceOfThisViewer(model, nextHost) {
+    var layoutOfANewHost = nextHost && nextHost !== host && nextHost.over, c = Object.assign(carryOver(), layoutOfANewHost);
+    if (host) host.park();
+    dispose(); sfStart(model, nextHost === undefined ? host : nextHost, c);
+  }
+  var forTestsAndForCopyingByHand = { route: sfRoute, review: reviewText, saved: sfSaved, saveTo: sfSaveTo, copyId: function () { return copyId; }, check: sfCheck, boot: drawInPlaceOfThisViewer };
+  window.skillflow = Object.freeze(forTestsAndForCopyingByHand);

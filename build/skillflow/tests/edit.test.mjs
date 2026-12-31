@@ -1,4 +1,3 @@
-// `edit`: the local editor server, its save and conflict rules, the change events, and the removed offline page.
 import assert from "node:assert/strict";
 import {spawn, spawnSync} from "node:child_process";
 import fs from "node:fs";
@@ -27,28 +26,24 @@ const put = (url, body) => fetch(url + "flow", {method: "PUT", body: typeof body
 const saveAsEditorsDo = (file, text) => { fs.writeFileSync(file + ".swap", text); fs.renameSync(file + ".swap", file); };
 const everyFile = (dir) => fs.readdirSync(dir, {recursive: true}).sort();
 
-/**
- * The next `count` events of the server's event stream as [[event, data]]; `ready` resolves when the stream is open.
- * A repeat of the last event of its kind is left out: a slow watcher may send again what the stream started with, and a page ignores it.
- */
-function listen(url, count) {
+function nextEventsWithoutRepeats(url, count) {
   const stop = new AbortController(), state = {}, silentStreamTimeout = AbortSignal.timeout(10000), signal = AbortSignal.any([stop.signal, silentStreamTimeout]);
-  const ready = new Promise((open) => { state.open = open; });
+  const streamIsOpen = new Promise((open) => { state.open = open; });
   const events = (async () => {
-    const response = await fetch(url + "events", {signal}), out = [], last = {};
+    const response = await fetch(url + "events", {signal}), out = [], lastOfItsKind = {};
     state.open();
     let text = "";
     for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
       text += chunk;
       for (let end; (end = text.indexOf("\n\n")) >= 0; text = text.slice(end + 2)) {
-        const event = /^event: (\w+)\ndata: (.*)$/m.exec(text.slice(0, end));
-        if (event && last[event[1]] !== event[2]) { last[event[1]] = event[2]; out.push([event[1], JSON.parse(event[2])]); }
+        const [, kind, data] = /^event: (\w+)\ndata: (.*)$/m.exec(text.slice(0, end)) ?? [], repeatFromASlowWatcher = lastOfItsKind[kind] === data;
+        if (kind && !repeatFromASlowWatcher) { lastOfItsKind[kind] = data; out.push([kind, JSON.parse(data)]); }
         if (out.length === count) { stop.abort(); return out; }
       }
     }
     return out;
   })();
-  return {ready, events};
+  return {streamIsOpen, events};
 }
 
 test("replaceFile writes in one step, keeps the mode, writes through a symlink, and leaves no temporary file; a read-only file stays", () => {
@@ -176,8 +171,8 @@ test("the event stream starts with the files as they are now, then tells of a ch
     fs.writeFileSync(flow, FLOW + "// early\n");
     fs.writeFileSync(path.join(skill, "SKILL.md"), "# demo, early\n");
     await new Promise((done) => setTimeout(done, 400));
-    const stream = listen(url, 5);
-    await stream.ready;
+    const stream = nextEventsWithoutRepeats(url, 5);
+    await stream.streamIsOpen;
     saveAsEditorsDo(flow, FLOW + "// outside\n");
     await new Promise((done) => setTimeout(done, 400));
     fs.mkdirSync(path.join(skill, "scripts"));

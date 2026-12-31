@@ -1,4 +1,3 @@
-// Ban on global and module-level mutable state in SkillFlow's own code (not _vendor/): such state makes one call change the next.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

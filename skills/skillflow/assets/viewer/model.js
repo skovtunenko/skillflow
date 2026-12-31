@@ -8,17 +8,13 @@
   var INTENTS = sfComments.INTENTS, INTENT_NAMES = sfComments.INTENT_NAMES, newId = sfComments.newId, readEnvelope = sfComments.readEnvelope, hash = sfComments.hash;
   var tokenize = sfKdl.tokenize;
   var blank = sfGeom.blank, merge = sfGeom.merge, normalize = sfGeom.normalize, placeEnd = sfGeom.placeEnd, bounds = sfGeom.bounds, n1 = sfGeom.n1, rounded = sfGeom.rounded;
-  // M is the flow model. `host` is the editor of an edit page, else null; `carry` is what the viewer before this one, in this page, hands over, else null.
-  // The page's ties to the browser go through these three, so that the next viewer in this page can end them (dispose, in help-check-start.js)
   var life = new AbortController(), pageParts = [], sizers = [];
   function listen(target, type, fn, opts) { target.addEventListener(type, fn, opts === true ? { capture: true, signal: life.signal } : Object.assign({ signal: life.signal }, opts)); }
   function onBody(node, before) { pageParts.push(node); document.body.insertBefore(node, before || null); return node; }
   function sized(fn) { var o = new ResizeObserver(fn); sizers.push(o); return o; }
-  // the page as rendered, before the viewer draws into it: Save writes a copy of it with the comments embedded. The first viewer takes it,
-  // and each next one in this page gets it (a rendered page with its sandbox editor open). EXPORTS: the editor server's page saves the page its editor gives
-  var PRISTINE = carry ? carry.pristine : host ? null : document.documentElement.cloneNode(true), EXPORTS = !!(host && host.page);
-  // M.paused: the sandbox editor draws another text than the page's. The saved page holds the page's text, so a new comment waits for it;
-  // the comments that the page has keep their place in that text, so they can still change or go
+  var firstViewerInThePage = !carry, onAnEditPage = !!host;
+  function pageAsRendered() { return document.documentElement.cloneNode(true); }
+  var PRISTINE = !firstViewerInThePage ? carry.pristine : onAnEditPage ? null : pageAsRendered(), EXPORTS = onAnEditPage && !!host.page;
   var PAUSED = 'New comments wait while the text differs from the page. Reset in the editor to add one.';
   var EXEC = { llm: 'LLM', code: 'code', human: 'human' };
   var NODE_W = 288, PIN_W = 120, END_W = 216, FAIL_W = 236, PHASE_W = 288, GAP_Y = 32, GAP_BETWEEN_COLUMNS = sfGeom.GAP_BETWEEN_COLUMNS, PAD = 16, HEAD = 36, INNER_TOP = 60,
@@ -85,28 +81,27 @@
     return s;
   }
 
-  // lineTo: line -> ids of the cards whose keyword is on that line, in source order (KDL allows `phase p { step a; step b }`)
   var byId = {}, flowOrder = [], lineTo = {};
+  function outcomeKey(id, outcome) { return id + '=' + outcome; }
   function inMainFlow(id) { return id.charAt(0) === 'n'; }
-  function at(lt, line, id) { if (line) (lt[line] = lt[line] || []).push(id); }
-  // a unit is what a lower depth folds: a phase, or a branch (`when`) that holds a card besides its end; _unit is the nearest enclosing unit
-  function index(list, lt, order, units, unit, depth) {
+  function addCardOfLine(cardsByLine, line, id) { if (line) (cardsByLine[line] = cardsByLine[line] || []).push(id); }
+  function index(list, cardsByLine, order, foldable, nearestFoldableAround, depth) {
     list.forEach(function (n) {
-      byId[n.id] = n; n._unit = unit; order.push(n);
-      at(lt, n.line, n.id);
-      if (n.kind === 'phase') { n._depth = depth + 1; units.push(n); index(n.children, lt, order, units, n, depth + 1); }
+      byId[n.id] = n; n._unit = nearestFoldableAround; order.push(n);
+      addCardOfLine(cardsByLine, n.line, n.id);
+      if (n.kind === 'phase') { n._depth = depth + 1; foldable.push(n); index(n.children, cardsByLine, order, foldable, n, depth + 1); }
       if (n.catch) {
-        byId[n.catch.id] = n.catch; n.catch._unit = unit;
-        at(lt, n.catch.line, n.catch.id);
+        byId[n.catch.id] = n.catch; n.catch._unit = nearestFoldableAround;
+        addCardOfLine(cardsByLine, n.catch.line, n.catch.id);
         n.catch.children.forEach(function (c) { c._fail = n.catch; });
-        index(n.catch.children, lt, order, units, unit, depth);
+        index(n.catch.children, cardsByLine, order, foldable, nearestFoldableAround, depth);
       }
       (n.whens || []).forEach(function (w) {
-        w.kind = 'when'; w._decide = n; w._unit = unit; byId[w.id] = w;
-        at(lt, w.line, n.id);
+        w.kind = 'when'; w._decide = n; w._unit = nearestFoldableAround; byId[w.id] = w;
+        addCardOfLine(cardsByLine, w.line, n.id);
         var c = countIn(w.children), tallerThanItsFoldCard = c.step + c.decide > 1;
-        if (tallerThanItsFoldCard) { w._depth = depth + 1; units.push(w); }
-        index(w.children, lt, order, units, tallerThanItsFoldCard ? w : unit, tallerThanItsFoldCard ? depth + 1 : depth);
+        if (tallerThanItsFoldCard) { w._depth = depth + 1; foldable.push(w); }
+        index(w.children, cardsByLine, order, foldable, tallerThanItsFoldCard ? w : nearestFoldableAround, tallerThanItsFoldCard ? depth + 1 : depth);
       });
     });
   }
@@ -117,27 +112,21 @@
   var maxDepth = units.reduce(function (m, u) { return Math.max(m, u._depth); }, 0);
   var state = { descriptions: !carry || carry.descriptions, scale: 1, level: 0, override: {}, hidden: {}, stack: [{ kind: 'overview' }], view: 'graph', W: 0, H: 0, offX: 0, open: {}, scn: {} };
   state.level = maxDepth;
-  // the reader's choices live on when the page draws a changed flow: the fold level counts from the deepest one, which may change
   if (carry) { state.level = Math.max(0, maxDepth - carry.levelDown); state.hidden = carry.hidden; state.failPaths = carry.failPaths; }
-  // The page shows Graph and Source side by side (split: 'cols') or one above the other ('rows'); dir is the way the split was
-  // last turned, kept while one view is alone; order 'sg' puts Source first, and ratio is the first view's share. An edit page's
-  // Source view has two modes: 'read', with comments, and 'edit'. The choices come from the viewer before this one, else from
-  // the editor's memory, else, on a rendered page, from this browser: a convenience that a blocked storage only drops.
-  var LAYOUT_KEY = 'skillflow-layout';
+  var LAYOUT_KEY = 'skillflow-layout', GRAPH_A_LITTLE_OVER_HALF = 55;
   function storedLayout() {
     var p = null;
-    try { p = JSON.parse(window.localStorage.getItem(LAYOUT_KEY)); } catch (e) { /* blocked or not JSON: the defaults */ }
+    try { p = JSON.parse(window.localStorage.getItem(LAYOUT_KEY)); } catch (blockedOrNotJson) { return null; }
     if (!p || typeof p !== 'object') return null;
-    return { view: p.view === 'source' ? 'source' : 'graph', split: p.split, dir: p.dir, order: p.order, ratio: typeof p.ratio === 'number' ? p.ratio : 55 };
+    return { view: p.view === 'source' ? 'source' : 'graph', split: p.split, dir: p.dir, order: p.order, ratio: typeof p.ratio === 'number' ? p.ratio : GRAPH_A_LITTLE_OVER_HALF };
   }
   var prefs = carry || (host ? host.start : storedLayout()) || {};
   state.split = prefs.split === 'cols' || prefs.split === 'rows' ? prefs.split : ''; state.dir = state.split || (prefs.dir === 'rows' ? 'rows' : 'cols');
   state.order = prefs.order === 'sg' ? 'sg' : 'gs';
-  // ratio 55: by default the graph gets a little more than half the room, as its cards and lanes need more width than lines of text; editor/layout.mjs has the same default
-  state.ratio = Math.max(20, Math.min(80, Number(prefs.ratio) || 55)); state.srcMode = host ? prefs.srcMode || 'edit' : 'read';
+  state.ratio = Math.max(20, Math.min(80, Number(prefs.ratio) || GRAPH_A_LITTLE_OVER_HALF)); state.srcMode = host ? prefs.srcMode || 'edit' : 'read';
   function keepPrefs() {
-    if (host) return host.remember({ view: state.view, split: state.split, dir: state.dir, order: state.order, ratio: state.ratio, srcMode: state.srcMode, panelShut: !!state.panelShut });
-    try { window.localStorage.setItem(LAYOUT_KEY, JSON.stringify({ view: state.view === 'source' ? 'source' : 'graph', split: state.split, dir: state.dir, order: state.order, ratio: state.ratio })); } catch (e) { /* kept for this visit only */ }
+    if (host && host.remember) return host.remember({ view: state.view, split: state.split, dir: state.dir, order: state.order, ratio: state.ratio, srcMode: state.srcMode, panelShut: !!state.panelShut });
+    try { window.localStorage.setItem(LAYOUT_KEY, JSON.stringify({ view: state.view === 'source' ? 'source' : 'graph', split: state.split, dir: state.dir, order: state.order, ratio: state.ratio })); } catch (keptForThisVisitOnly) {}
   }
   function isCollapsed(u) { var o = state.override[u.id]; return u._open ? false : o != null ? o : u._depth > state.level; }
   function footable(f) { return !!f && f.kind === 'catch' && (!f.children.length || (f.children.length === 1 && f.children[0].kind === 'end')); }

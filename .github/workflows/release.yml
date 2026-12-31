@@ -1,7 +1,7 @@
 name: release
 
 # The squash commit of a release pull request gets the tag and the GitHub Release of its version.
-# Its title is "Release v<YYYY.MM.DD.N>" or "Fieldcraft v<YYYY.MM.DD.N> — <what changed>" (or SkillFlow, or D2 Workbench).
+# Its title is "<Product> v<YYYY.MM.DD.N> — <what changed>", where each word of the product starts with a capital letter, or "Release v<YYYY.MM.DD.N>".
 # The release takes its title and notes from the pull request. Another commit gets no release, so it fails when it
 # changes a file that users install.
 on:
@@ -22,7 +22,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MESSAGE: ${{ github.event.head_commit.message }}
         run: |
-          version=$(printf '%s\n' "$MESSAGE" | head -n1 | sed -nE 's/^(Release|Fieldcraft|SkillFlow|D2 Workbench) (v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]+)( — .+)?( \(#[0-9]+\))?$/\2/p')
+          number='v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]+'
+          product='[A-Z][A-Za-z0-9]*( [A-Z][A-Za-z0-9]*)*'
+          version=$(printf '%s\n' "$MESSAGE" | head -n1 | sed -nE "s/^Release ($number)( — .+)?( \(#[0-9]+\))?$/\1/p; s/^$product ($number) — .+$/\2/p")
           if [ -z "$version" ]; then
             files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.files[].filename')
             if grep -qE '^(skills|\.claude-plugin|\.codex-plugin)/' <<<"$files"; then
@@ -32,11 +34,9 @@ jobs:
             echo "Not a release commit."; exit 0
           fi
           if gh release view "$version" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "$version already exists."; exit 0; fi
-          # Read the pull request, not the commit: a merge can replace the commit title and body.
           pull=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0] // {}')
           title=$(jq -r '.title // ""' <<<"$pull")
           notes=$(jq -r '.body // ""' <<<"$pull")
           case "$title" in *" $version — "*) ;; *) title=$version ;; esac
           if [ -z "$notes" ]; then echo "::warning::No pull request description: $version gets generated notes only."; fi
-          # With both flags, gh puts the notes above the generated list of pull requests.
           gh release create "$version" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$title" --notes "$notes" --generate-notes

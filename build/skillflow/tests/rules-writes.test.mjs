@@ -1,4 +1,3 @@
-// `rules` marks a script line `[write]` only when it writes a file: a shutil lookup is not a write, a temporary file is.
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import fs from "node:fs";

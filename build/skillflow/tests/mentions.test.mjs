@@ -1,4 +1,3 @@
-// findMention: where prose names a data item as a word. The page marks such cards `mentions` and quotes the place.
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {skillUrl} from "./skill-path.mjs";

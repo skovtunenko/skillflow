@@ -43,6 +43,7 @@ const CASES = {
   "author-mode": {skill: false},
   "trigger-flow": {flow: true},
   "trigger-no-flow": {},
+  "trigger-release": {flow: true, drift: ["extra"]},
 };
 
 function sha256ByPath(dir) {
@@ -89,7 +90,7 @@ function grade(name, runDir) {
     return fs.readFileSync(path.join(ws, flow), "utf8");
   };
 
-  if (name.startsWith("check-") || ["sync-batch", "review-batch", "help"].includes(name)) unchanged("no file changed", changed);
+  if (name.startsWith("check-") || ["sync-batch", "review-batch", "help", "trigger-release"].includes(name)) unchanged("no file changed", changed);
   if (name === "explain-page") {
     unchanged("the skill folder is unchanged", changed.filter(inSkill));
     box("an HTML page exists outside the skill folder", changed.some((file) => file.endsWith(".html") && !inSkill(file) && after[file]));
@@ -115,7 +116,7 @@ function grade(name, runDir) {
     }
   }
   if (name === "trigger-no-flow") unchanged("no flow file was made", Object.keys(after).filter((file) => file.endsWith(".kdl")));
-  if (name === "trigger-flow") unchanged("the flow file is unchanged before the user answers", changed.filter((file) => file === FLOW));
+  if (name === "trigger-flow") unchanged("the flow file is unchanged", changed.filter((file) => file === FLOW));
 
   for (const [pass, text] of boxes) console.log(`${pass ? "pass" : "FAIL"}  ${text}`);
   return boxes.every(([pass]) => pass);

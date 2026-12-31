@@ -1,6 +1,5 @@
 /* The editor of an edit page. It sits in the Source view of the viewer and takes the viewer's colours (assets/viewer.css),
    so the theme button changes both. */
-/* the editor's box: main.mjs lays it over the Source view's place for it; under the toast and every dialog */
 #sf-park{position:fixed;z-index:2;left:0;top:0;width:0;height:0;display:flex;overflow:hidden;visibility:hidden}
 #sf-park.on{visibility:visible}
 @media print{#sf-park{display:none}}
@@ -12,10 +11,9 @@
 #ticks{position:absolute;inset:8px 1px;display:flex;justify-content:space-between;align-items:center;pointer-events:none}
 #ticks::before{content:"";position:absolute;left:0;right:0;height:1px;background:var(--line-2)}
 #ticks i{position:relative;flex:0 1 4px;height:8px;border-radius:var(--r-xs);background:var(--edge)}#ticks i.t-bad{background:var(--err)}
-/* the marks are the slider's track: the browser's own track would cover them */
-#scrub{-webkit-appearance:none;appearance:none;position:absolute;inset:0;width:100%;height:100%;margin:0;background:none;cursor:pointer}
-#scrub::-webkit-slider-runnable-track{height:24px;background:none}
-#scrub::-moz-range-track{height:24px;background:none}
+#scrub{-webkit-appearance:none;appearance:none;position:absolute;inset:0;width:100%;height:100%;margin:0;--no-track-over-the-ticks:none;background:none;cursor:pointer}
+#scrub::-webkit-slider-runnable-track{height:24px;background:var(--no-track-over-the-ticks)}
+#scrub::-moz-range-track{height:24px;background:var(--no-track-over-the-ticks)}
 #scrub::-webkit-slider-thumb{-webkit-appearance:none;width:6px;height:18px;margin-top:3px;border-radius:var(--r-xs);background:var(--accent-fill);box-shadow:0 0 0 2px var(--surface),0 1px 3px rgb(0 0 0 / .3)}
 #scrub::-moz-range-thumb{width:6px;height:18px;border:0;border-radius:var(--r-xs);background:var(--accent-fill);box-shadow:0 0 0 2px var(--surface),0 1px 3px rgb(0 0 0 / .3)}
 .sfe-hist .icon-btn{background:none}
@@ -75,7 +73,6 @@ html:not([data-dirty],[data-save-error]) #save{background:var(--surface);border-
 @media (pointer:coarse){#found li{min-height:44px}#find-close{min-height:36px;min-width:44px}}
 @media (forced-colors:active){#found li[aria-selected=true]{outline:2px solid Highlight;outline-offset:-2px}}
 #find-none{margin:0;padding:16px;color:var(--muted)}#find-none:empty{display:none}
-/* a switch: the knob's side says the state, and the colour says it again */
 .tog :is(input,.sw){-webkit-appearance:none;appearance:none;flex:none;position:relative;width:26px;height:16px;margin:0;border-radius:var(--r-pill);background:color-mix(in srgb,var(--muted) 85%,transparent);cursor:pointer;transition:background-color .15s}
 .tog :is(input,.sw)::before{content:"";position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--surface);box-shadow:0 1px 2px rgb(0 0 0 / .3);transition:transform .15s cubic-bezier(.3,.9,.3,1)}
 :is(.tog input:checked,.tog[aria-checked=true] .sw){background:var(--accent-fill)}
@@ -86,7 +83,6 @@ html:not([data-dirty],[data-save-error]) #save{background:var(--surface);border-
 #save-target span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 #save-target bdi{flex:none}
 #save-target::after{content:"";position:absolute;inset:0}
-/* the status sets the width, the file name does not: in a wide font, such as DejaVu on Linux, "unsaved changes" needs more than 7rem for its one line */
 .sfe-status:has(#save-target:not([hidden])){min-width:7rem;max-width:8rem}
 #full-target{max-width:min(360px,100vw - 20px);padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-sm);box-shadow:var(--shadow-2);background:var(--surface);color:var(--ink);overflow-wrap:anywhere;font:var(--fs-md)/1.4 var(--mono)}
 @supports (position-anchor:--save-target){
@@ -106,8 +102,6 @@ html[data-save-error] #st-file{color:var(--fail);font-weight:600}
 #gutter .mk{position:absolute;left:7px;top:6px;width:9px;height:9px;border-radius:50%;cursor:pointer}
 .mk-error{background:var(--err)}.mk-warning{background:var(--warn);border-radius:var(--r-xs)}.mk-todo{background:var(--todo);transform:rotate(45deg);border-radius:var(--r-xs)}
 .edcode{position:relative;min-width:0;min-height:0}
-/* a map of the whole text: a mark for each problem line at that line's place, and a shade over the part in view; a press goes there.
-   The keyboard has F8 for the same steps */
 #ruler{position:relative;margin:10px 0;cursor:pointer}
 .rshade{position:absolute;left:0;right:0;min-height:8px;background:color-mix(in srgb,var(--ink) 9%,transparent);pointer-events:none}
 #ruler i{position:absolute;left:2px;right:2px;height:6px;margin-top:-3px;border-radius:var(--r-xs);box-shadow:0 0 0 1px var(--surface);transition:transform .1s}
@@ -115,13 +109,11 @@ html[data-save-error] #st-file{color:var(--fail);font-weight:600}
 @media (hover:hover){#ruler i:hover{transform:scale(1.25,1.5)}}
 #ruler i.on{box-shadow:0 0 0 1px var(--surface),0 0 0 3px var(--accent)}
 .rk-error{background:var(--err)}.rk-warning{background:var(--warn)}.rk-todo{background:var(--todo)}
-#hl,#src{position:absolute;inset:0;margin:0;padding:10px 14px;font:inherit;tab-size:4;white-space:pre;overflow:hidden;border:0;letter-spacing:0}
+#hl,#src{--gap-to-the-number:14px;position:absolute;inset:0;margin:0;padding:10px var(--gap-to-the-number);font:inherit;tab-size:4;white-space:pre;overflow:hidden;border:0;letter-spacing:0}
 #hl{color:var(--ink)}
 #hl .l{height:var(--lh);padding-right:14px;width:max-content;min-width:100%}
-/* the shadow joins the line to its number across the padding */
-#hl .l.cur{--on-line:color-mix(in srgb,var(--accent) 8%,transparent);background:var(--on-line);box-shadow:-14px 0 0 var(--on-line)}
+#hl .l.cur{--on-line:color-mix(in srgb,var(--accent) 8%,transparent);background:var(--on-line);box-shadow:calc(-1*var(--gap-to-the-number)) 0 0 var(--on-line)}
 #src{overflow:auto;background:transparent;color:transparent;caret-color:var(--ink);resize:none;outline:none;z-index:1}
-/* Vim mode: a block caret in Normal and Visual mode where the browser draws one (caret-shape); elsewhere the bar caret */
 #src[data-vim=normal],#src[data-vim^=visual]{caret-shape:block;caret-color:color-mix(in srgb,var(--accent) 55%,transparent)}
 #vim-line:not([hidden]){flex:none;align-self:stretch;box-sizing:border-box;width:122px;display:flex;align-items:center;margin:-4px 6px -4px -12px;padding:0 10px 0 12px;border-right:1px solid var(--line);background:var(--surface-2);font:13px/var(--lh) var(--mono)}
 #vim-st{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;padding:0 6px;border-radius:var(--r-xs);text-align:center;font:600 11px/var(--lh) var(--mono);letter-spacing:.04em;white-space:nowrap;color:var(--accent);background:var(--accent-soft)}
@@ -131,7 +123,6 @@ html[data-save-error] #st-file{color:var(--fail);font-weight:600}
 #vim-st[data-mode=command-line]{color:var(--human);background:var(--human-soft)}
 @media (forced-colors:active){#vim-st{border:1px solid CanvasText}}
 #vim-cmd:not([hidden]){position:absolute;top:0;bottom:0;left:122px;right:0;z-index:1;display:flex;align-items:center;padding:0 12px;background:var(--surface-2);color:var(--ink);white-space:pre;overflow:hidden;text-overflow:ellipsis}
-/* vim.js writes font-family:monospace into its prompt, a generic font with other metrics: the line would grow when : opens */
 #vim-cmd *{font:inherit!important}
 #vim-cmd input{all:unset;width:calc(100% - 2ch);font:inherit}
 #src:focus-visible{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 55%,transparent)}
@@ -149,7 +140,6 @@ html[data-save-error] #st-file{color:var(--fail);font-weight:600}
 .say.bare{padding:0}.say.bare span{display:none}
 #flash{position:absolute;left:0;right:0;height:var(--lh);pointer-events:none;opacity:0}
 #flash.go{animation:sfeFlash 1.2s ease-out}
-/* marks over the text in Vim mode: the other lines of a Visual Block, a cursor on each line of a block, the matches of a search */
 #decor{position:absolute;top:10px;left:14px;pointer-events:none}
 #decor i{position:absolute;height:var(--lh)}
 .d-sel{background:color-mix(in srgb,var(--accent) 28%,transparent)}
@@ -158,7 +148,6 @@ html[data-save-error] #st-file{color:var(--fail);font-weight:600}
 @media (forced-colors:active){#decor i{forced-color-adjust:none;background:Highlight}#decor .d-match{background:Mark}}
 @keyframes sfeFlash{0%{opacity:1;background:color-mix(in srgb,var(--accent) 30%,transparent)}100%{opacity:0}}
 
-/* the list gives its room back before the text goes below seven lines, and folds to its bar */
 .problems{flex:0 1 auto;min-height:0;max-height:32%;display:flex;flex-direction:column;border-top:1px solid var(--line);font-size:var(--fs-sm)}
 .pbar{position:relative;flex:none;display:flex;align-items:center;gap:6px;padding:4px 12px;color:var(--muted)}
 #p-toggle{display:inline-flex;align-items:center;gap:4px;min-height:24px;padding:0 6px 0 2px;border:0;border-radius:var(--r-sm);background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer}
@@ -205,21 +194,15 @@ html[data-status=ok] #st-main::before{background:var(--output)}html[data-status=
 .version .l.chg{background:color-mix(in srgb,var(--ask) 16%,transparent)}.version .l.chg i{color:var(--ask);font-weight:700}
 @media (forced-colors:active){.version .l.chg{outline:1px solid CanvasText;outline-offset:-1px}}
 #conflict form{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
-/* beside the graph the bar keeps one row: the time of the edit is then the slider's tip */
 @container sfe (max-width:760px){#tlabel{display:none}.sfe-position{flex-basis:260px;min-width:min(100%,260px)}}
 .sfe-bar .srcmode .opt{min-height:1.5em}
 @media (pointer:coarse){.sfe-aids .tb,.sfe-save .btn{height:36px;min-width:36px}}
-/* the count alone in a narrow pane: the button's name and its tip say the rest */
 @container sfe (max-width:380px){.sfe-bar{padding-inline:8px}}
-/* no :has() above the text or the graph here: Chrome then checks the whole text again at each measured card of a redraw */
-/* a narrow pane with the Vim cell: the Problems toggle keeps only its arrow on screen, and its name for a screen reader */
 @container sfe (max-width:520px){#vim-line:not([hidden])+#p-toggle>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
 @media (max-width:760px){
-  /* two rows: the mode, the state of the file and Save; the history, the block path and the text tools */
   .sfe-acts{display:contents}
   .sfe-status{margin-inline-start:auto}
   .srcmode .opt .g{display:none}
-  /* the count of changes beside Save says "not saved" already; a problem with the file keeps its words */
   html[data-dirty]:not([data-outside],[data-stopped],[data-save-error]) .sfe-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   html[data-dirty]:not([data-outside],[data-stopped],[data-save-error]) .sfe-status+.sfe-save{margin-inline-start:auto}
   html[data-dirty]:not([data-outside],[data-stopped],[data-save-error]) #save-target{visibility:hidden}
@@ -244,17 +227,12 @@ html[data-status=ok] #st-main::before{background:var(--output)}html[data-status=
 #pop li[aria-selected=true]{background:var(--accent-soft)}#pop li[aria-selected=true] b{color:var(--accent)}
 #pop li.pop-tip{cursor:default;min-height:0;margin-top:3px;padding:3px 8px 1px;border-top:1px solid var(--line);border-radius:0;font:var(--fs-xs)/1.4 var(--sans);color:var(--muted)}
 @media (pointer:coarse){#pop li{min-height:36px;align-items:center}}
-/* the marks of spaces and tabs are backgrounds of the real characters: a dot, and an arrow at the start of the tab stop. A background takes
-   no part in the layout, so the text keeps its widths. The class names are the editor's own: the viewer has a .tb */
 .wsp,.wtab{--mark:color-mix(in srgb,var(--muted) 70%,transparent)}
 .wsp{background:radial-gradient(circle,var(--mark) 0 1px,transparent 1.5px)}
 .wtab{background:var(--mark);-webkit-mask:var(--arrow) left center/16px 20px no-repeat;mask:var(--arrow) left center/16px 20px no-repeat;
   --arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 20'%3E%3Cpath d='M2.5 10h10M9 6.5l3.5 3.5L9 13.5' fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
 html[data-dirty] .srcmode [data-mode=edit]::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--human)}
-/* a short editor (Split on a phone): the bar is one row that scrolls sideways and the text keeps fewer lines, so the text and the
-   Problems bar stay in the box; when even that does not fit, the box scrolls (#sf-park cuts what is outside it) */
 @container sfe (max-height:420px){.sfe-bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}.sfe-position,.sfe-acts,.sfe-status{flex:none}.sfe-acts{flex-wrap:nowrap}.ed{min-height:4lh}}
-/* The history track keeps a usable minimum. Drop outer names before shortening the current one. */
 #block-nav:not([hidden]),#block-path:not([hidden]){display:flex;align-items:center;gap:4px;min-width:0}
 #block-nav{flex:0 1 auto;max-width:calc(100% - 126px)}
 #block-back{flex:none;font-variant-numeric:tabular-nums}

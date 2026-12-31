@@ -21,7 +21,6 @@
     if (c.on === 'lines' && r.from) { openSource(r.from, r.to); return; }
     if (r.anchor) { showView('graph'); openTarget(anchors[r.anchor]); }
   }
-  // another tab's change waits while the reader writes a comment: rebuilding the panel would drop the draft
   var pendingRefresh = false;
   var keptDraft = null;
   var carriedDraft = carry ? carry.draft : null;
@@ -72,7 +71,6 @@
     ta.value = value; ta.rows = 1; ta.placeholder = onCancel ? 'Comment' : 'Add a comment…'; ta.setAttribute('aria-label', onCancel ? 'Edit comment' : 'New comment');
     function sync() { box.classList.toggle('open', !!onCancel || !!ta.value || picked.length > 0 || box.contains(document.activeElement)); }
     function save() { var v = ta.value.trim(); if (v || picked.length) onSave(v, INTENT_NAMES.filter(function (x) { return picked.indexOf(x) >= 0; })); else ta.focus(); }
-    // on the whole box, so the keys also work while an intent button has focus; Alt+1…5 toggles an intent (e.code: Option changes e.key on a Mac)
     box.addEventListener('keydown', function (e) {
       var d = /^Digit([1-5])$/.exec(e.code || '');
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
@@ -113,7 +111,6 @@
   function stampEl(cls, word, iso) {
     var t = el('time', cls, word + ' ' + shortDate(iso)); t.dateTime = iso; t.title = word.charAt(0).toUpperCase() + word.slice(1) + ' ' + utc(iso); return t;
   }
-  // resolve and reopen change the comment, so another tab and a later merge take the newer state
   function setResolved(c, on) {
     var prev = c.resolved, now = new Date().toISOString();
     if (on) c.resolved = now; else delete c.resolved;
@@ -132,7 +129,6 @@
     var edited = c.at && created && Date.parse(c.at) - Date.parse(created) > 60000 && c.at !== c.resolved ? stampEl('cwhen', 'edited', c.at) : null;
     var done = c.resolved ? add(stampEl('cres', 'resolved', c.resolved)) : null;
     if (done) { done.prepend(glyph('check')); row.classList.add('resolved'); }
-    // Resolve, Edit and Delete float in the row's top corner, so a long meta line never pushes them onto a line of their own
     add(row, mark, add(el('div', 'cbody'), head, commentView(c), add(el('div', 'cacts'), done, intentNames(c), when, edited, note ? add(el('span', 'cst'), note) : null)),
       add(el('div', 'ctools'),
         button('icon-btn resolve', glyph(c.resolved ? 'loop' : 'check'), function () { setResolved(c, !c.resolved); }, c.resolved ? 'Reopen this comment' : 'Resolve this comment'),
@@ -140,7 +136,8 @@
           row.classList.add('editing');
           row.replaceChildren(composer(c.words, c.intents, 'Save', function (v, tags) {
             c.words = v; c.intents = tags; c.at = new Date().toISOString();
-            if (comments.indexOf(c) < 0) comments.push(c);  // another tab deleted it meanwhile: the edit brings it back
+            var deletedInAnotherTab = comments.indexOf(c) < 0;
+            if (deletedInAnotherTab) comments.push(c);
             changed();
           }, refreshReview));
           row.querySelector('textarea').focus();
@@ -157,14 +154,13 @@
       box.appendChild(commentRow(c, c.on === 'lines' && r.from ? button('lnk id', linesLabel(r.from, r.to), function () { openSource(r.from, r.to); }, 'Show ' + linesLabel(r.from, r.to) + ' in Source') : null));
     });
     if (M.paused) {
-      // a draft carried from an earlier viewer stays in carriedDraft for the viewer of the page's text
       pfoot.replaceChildren(el('p', 'desc', PAUSED)); pfoot.hidden = false; pfoot.dataset.anchor = '';
       return commentGroup(box, n);
     }
     var keep = keptDraft && keptDraft.anchor === t.anchor ? keptDraft : carriedDraft && carriedDraft.anchor === t.anchor ? carriedDraft : null;
     if (keep === carriedDraft) carriedDraft = null;
     var c = composer(keep ? keep.words : '', keep ? keep.tags : [], 'Add comment', function (v, tags) {
-      pfoot.dataset.anchor = '';  // the sent text is no draft to carry over
+      pfoot.dataset.anchor = '';
       var now = new Date().toISOString();
       comments.push({ id: newId(), on: 'node', anchor: t.anchor, kind: t.kind, name: t.name, text: t.text, line: t.line, intents: tags, words: v, created: now, at: now });
       changed();
@@ -187,14 +183,12 @@
     if (n) g.querySelector('h3').appendChild(el('span', 'n', String(n)));
     return g;
   }
-  // the export escapes reviewer text and quoted lines the same way: & and < only, as references/review.md tells the agent
   function xml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
   function attr(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function reviewText() {
     var list = openComments().map(function (c) { return { c: c, r: R(c) }; });
     function at(x) { return x.r.status === 'lost' ? Infinity : x.r.line || 0; }
     list.sort(function (a, b) { return at(a) - at(b); });
-    // the skill's review mode (references/review.md) holds the steps and the intent rules, so the export carries data and one task line
     var out = [
       '# SkillFlow review: ' + M.title + ' / ' + M.source, '',
       '<review flow="' + attr(M.source) + '" skill="' + attr(M.title) + '"' + (M.skillVersion ? ' skill-version="' + attr(M.skillVersion) + '"' : '') + ' comments="' + list.length + '">'
@@ -261,7 +255,7 @@
           otherSlots().forEach(function (o) {
             var rest = o[1].comments.filter(function (c) { return !shown[c.id]; });
             o[1].comments = rest;
-            try { if (rest.length) window.localStorage.setItem(o[0], JSON.stringify(o[1])); else window.localStorage.removeItem(o[0]); } catch (err) { /* nothing more to remove */ }
+            try { if (rest.length) window.localStorage.setItem(o[0], JSON.stringify(o[1])); else window.localStorage.removeItem(o[0]); } catch (storageIsBlocked) {}
           });
           extra = []; others = []; dlg.close(); refreshReview(); renderSaveStatus(); exportBtn.focus(); toast('Removed ' + plural(n, 'comment') + ' from this browser. The page is unchanged.');
         }), el('span', 'sp'), button('btn', 'Decide later', function () { dlg.close(); }), addBtn));

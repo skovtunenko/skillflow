@@ -16,8 +16,7 @@ const named = (n) => String(argv(n)[0] ?? "");
 const items = (n, names) => kidsOf(n).filter((k) => names.includes(k.getName())).flatMap((k) => argv(k).map(String));
 const key = (set) => [...set].sort().join("\u0000");
 
-/** strict: a failed step whose catch continues has only what the handler path has (declared recovery, rule 5). */
-export function reference(text, strict = false) {
+export function reference(text, onlyWhatTheCatchRestores = false) {
   const doc = parse(text);
   const missing = new Set(), unreachable = new Set(), produced = new Set(), required = new Set(), reached = new Set();
   const terminates = {};
@@ -42,12 +41,12 @@ export function reference(text, strict = false) {
         made.forEach((m) => produced.add(m));
         const base = new Set([...s, ...made, ...asked]);
         if (kind === "step") {
-          next.push(base);
+          const withTheDataOfTheStep = base;
+          next.push(withTheDataOfTheStep);
           const fail = kidsOf(node).find((k) => k.getName() === "catch");
-          // the handler runs without the failed step's data, with what it declares it restores; a handler that continues
-          // counts as recovered: the step's data stays (lenient), or the path carries on with what the handler has (strict)
-          const handled = fail ? sub(`${named(node)}/catch`, kidsOf(fail), [new Set([...s, ...items(fail, MAKE)])]) : [];
-          if (handled.length) next.push(...(strict ? handled : [new Set(base)]));
+          const restoredByTheCatch = fail ? items(fail, MAKE) : [], withoutTheDataOfTheStep = new Set([...s, ...restoredByTheCatch]);
+          const statesAfterTheCatch = fail ? sub(`${named(node)}/catch`, kidsOf(fail), [withoutTheDataOfTheStep]) : [], catchContinues = statesAfterTheCatch.length > 0;
+          if (catchContinues) next.push(...(onlyWhatTheCatchRestores ? statesAfterTheCatch : [withTheDataOfTheStep]));
           continue;
         }
         const whens = kidsOf(node).filter((k) => k.getName() === "when");

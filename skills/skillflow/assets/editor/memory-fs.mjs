@@ -29,7 +29,6 @@ export function memoryFs(initial) {
       return options?.withFileTypes ? names.map((name) => ({name, ...stat(below(path) + name)})) : names;
     },
     writeFileSync(given, text) { files.set(normalize(given), String(text)); },
-    /** Put `tree` in the place of every file below `dir`: files that are gone from the tree are gone here. Not in node:fs. */
     replaceFolder(dir, tree) {
       for (const file of [...files.keys()]) if (file.startsWith(below(normalize(dir)))) files.delete(file);
       for (const [file, text] of Object.entries(tree)) files.set(file, text);

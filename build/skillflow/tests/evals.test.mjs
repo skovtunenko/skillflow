@@ -1,4 +1,3 @@
-// The eval kit builds what cases.md promises: every seeded difference applies, and the reference flow is clean.
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
 import fs from "node:fs";

@@ -4,18 +4,15 @@
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
     var r = viewport.getBoundingClientRect();
-    // 0.0025 per unit of deltaY: a wheel step of 100 zooms by about a quarter, and the small deltas of a trackpad pinch zoom in fine steps
-    zoomAt(state.scale * Math.exp(-e.deltaY * 0.0025), e.clientX - r.left, e.clientY - r.top);
+    var ZOOM_PER_WHEEL_UNIT = 0.0025;
+    zoomAt(state.scale * Math.exp(-e.deltaY * ZOOM_PER_WHEEL_UNIT), e.clientX - r.left, e.clientY - r.top);
   }, { passive: false });
   viewport.addEventListener('keydown', function (e) {
     if (e.target.closest('button')) return;
-    // zoom step 1.2 per press: four presses about double the scale, about 13 go from MIN_SCALE to MAX_SCALE; the zoom buttons in shell.js use the same step
     if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomCenter(state.scale * ZOOM_STEP); }
     else if (e.key === '-') { e.preventDefault(); zoomCenter(state.scale / ZOOM_STEP); }
     else if (e.key === '0') { e.preventDefault(); fit(); }
   });
-  // pinch with two fingers zooms the canvas around the point between them; one finger still scrolls natively,
-  // and CSS touch-action keeps the browser from zooming the whole page over the canvas
   var pinch = null;
   function touchMid(t) { var r = viewport.getBoundingClientRect(); return { x: (t[0].clientX + t[1].clientX) / 2 - r.left, y: (t[0].clientY + t[1].clientY) / 2 - r.top, d: Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) }; }
   viewport.addEventListener('touchstart', function (e) {
@@ -24,29 +21,27 @@
   }, { passive: true });
   viewport.addEventListener('touchmove', function (e) {
     if (!pinch || e.touches.length !== 2) return;
-    if (e.cancelable) e.preventDefault();  // no two-finger scroll while the pinch zooms
+    if (e.cancelable) e.preventDefault();
     var m = touchMid(e.touches);
     zoomAt(pinch.s * m.d / pinch.d, m.x, m.y);
   }, { passive: false });
   ['touchend', 'touchcancel'].forEach(function (t) { viewport.addEventListener(t, function (e) { if (e.touches.length < 2) pinch = null; }, { passive: true }); });
-  // a drag pans from anywhere but a real control, cards included; a press that stays within 4px is still a click
-  var drag = null, dragged = false;
+  var A_CLICK_MOVES_LESS_THAN_PX = 4, drag = null, dragged = false;
   viewport.addEventListener('pointerdown', function (e) {
     if (e.pointerType !== 'mouse' || e.button !== 0 || (!spaceHeld && e.target.closest('button,a,input,textarea,select'))) return;
-    if (spaceHeld) { e.preventDefault(); spacePanned = true; }  // keep focus where Space was pressed; the hold becomes a pan
+    if (spaceHeld) { e.preventDefault(); spacePanned = true; }
     drag = { x: e.clientX, y: e.clientY, l: viewport.scrollLeft, t: viewport.scrollTop, id: e.pointerId }; dragged = false;
-    // user-select:none must hold before the browser starts a text selection at mousedown
     viewport.classList.add('drag');
   });
   viewport.addEventListener('pointermove', function (e) {
     if (!drag) return;
     var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (!dragged) { if (Math.abs(dx) + Math.abs(dy) < 4) return; dragged = true; viewport.setPointerCapture(drag.id); }
+    if (!dragged) { if (Math.abs(dx) + Math.abs(dy) < A_CLICK_MOVES_LESS_THAN_PX) return; dragged = true; viewport.setPointerCapture(drag.id); }
     viewport.scrollLeft = drag.l - dx; viewport.scrollTop = drag.t - dy;
   });
   ['pointerup', 'pointercancel'].forEach(function (t) { viewport.addEventListener(t, function () { drag = null; viewport.classList.remove('drag'); }); });
-  // the click that ends a pan opens no card
-  viewport.addEventListener('click', function (e) { if (dragged) { dragged = false; e.stopPropagation(); } }, true);
+  function dropTheClickThatEndsAPan(e) { if (dragged) { dragged = false; e.stopPropagation(); } }
+  viewport.addEventListener('click', dropTheClickThatEndsAPan, true);
   var spaceHeld = false, spacePanned = false, spaceTarget = null, pointerIn = false;
   viewport.addEventListener('pointerenter', function () { pointerIn = true; });
   viewport.addEventListener('pointerleave', function () { pointerIn = false; });
@@ -57,7 +52,7 @@
     if (state.view !== 'graph' || dlg.open || editable(t) || e.metaKey || e.ctrlKey || e.altKey) return;
     var onStage = t === document.body || stage.contains(t);
     if (e.key === ' ' && (onStage || pointerIn || !clickable(t))) {
-      e.preventDefault();  // no page scroll and no native button press; the release decides
+      e.preventDefault();
       if (!spaceHeld) { spaceHeld = true; spacePanned = false; spaceTarget = clickable(t); viewport.classList.add('pan'); }
       return;
     }
@@ -65,9 +60,8 @@
     var dx = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0, dy = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
     if (dx || dy) {
       e.preventDefault(); state.moved = true;
-      // an arrow moves 64 px, a small step that keeps the reader's place; Shift moves 80 % of the view, so a strip of the last view stays in sight
-      var SMALL_STEP = 64;
-      viewport.scrollBy({ left: dx * (e.shiftKey ? viewport.clientWidth * PAGE_WITH_OVERLAP : SMALL_STEP), top: dy * (e.shiftKey ? viewport.clientHeight * PAGE_WITH_OVERLAP : SMALL_STEP) });
+      var STEP_THAT_KEEPS_THE_PLACE = 64;
+      viewport.scrollBy({ left: dx * (e.shiftKey ? viewport.clientWidth * PAGE_WITH_OVERLAP : STEP_THAT_KEEPS_THE_PLACE), top: dy * (e.shiftKey ? viewport.clientHeight * PAGE_WITH_OVERLAP : STEP_THAT_KEEPS_THE_PLACE) });
     } else if (e.key === 'Home') {
       e.preventDefault(); state.moved = true;
       var s = pos.__start;
@@ -84,8 +78,7 @@
     if (t.classList.contains('node')) activate(t.dataset.id, true); else t.click();
   });
   listen(window, 'blur', releaseSpace);
-  ['wheel', 'pointerdown', 'keydown'].forEach(function (t) { stage.addEventListener(t, function () { state.moved = true; }, { passive: true }); });
-  // printing resizes the viewport too: the print scale stays until afterprint
-  if (window.ResizeObserver) sized(function () { if (printKeep) return; if (state.moved || !pos.__start) applyZoom(); else initialView(); }).observe(viewport);
+  ['wheel', 'pointerdown', 'keydown', 'click'].forEach(function (t) { stage.addEventListener(t, function () { state.moved = true; }, { passive: true }); });
+  if (window.ResizeObserver) sized(function () { if (scrollPlaceBeforePrint) return; if (state.moved || !pos.__start) applyZoom(); else initialView(); }).observe(viewport);
   else listen(window, 'resize', applyZoom);
 

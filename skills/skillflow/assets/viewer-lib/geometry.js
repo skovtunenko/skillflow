@@ -21,16 +21,15 @@ var sfGeom = (function () {
     if (out.ex != null) res.ex = out.ex - minX;
     return res;
   }
-  // where an end card goes outside the box: {nx: card left, ax: where the arrow meets the card, y: the arrow's line}, or null
   function placeEnd(out, self, inc, att, boxW, columns) {
     var x = att[0], ym = self.y + self.h / 2, sides = self.x + self.w / 2 >= boxW / 2 ? [true, false] : [false, true];
-    function spot(right, k, y) {
-      var nx = right ? boxW + GAP_BOX_TO_END + k * (self.w + GAP_BETWEEN_COLUMNS) : -GAP_BOX_TO_END - self.w - k * (self.w + GAP_BETWEEN_COLUMNS);
-      return { nx: nx, ax: right ? nx : nx + self.w, y: y };
+    function spot(right, k, arrowLine) {
+      var cardLeft = right ? boxW + GAP_BOX_TO_END + k * (self.w + GAP_BETWEEN_COLUMNS) : -GAP_BOX_TO_END - self.w - k * (self.w + GAP_BETWEEN_COLUMNS);
+      var arrowMeetsCardAt = right ? cardLeft : cardLeft + self.w;
+      return { nx: cardLeft, ax: arrowMeetsCardAt, y: arrowLine };
     }
     function cardIn(x0, x1, y0, y1) { return out.nodes.some(function (q) { return q !== self && q.x < x1 && q.x + q.w > x0 && q.y < y1 && q.y + q.h > y0; }); }
-    // an edge segment that meets the line: running along it (same line, overlapping), or any crossing when `cross` is set
-    function meets(vertical, at, from, to, cross) {
+    function edgeRunsAlong(vertical, at, from, to, orCrosses) {
       var k = vertical ? 0 : 1, o = 1 - k;
       return out.edges.some(function (e) {
         return e !== inc && e.pts.some(function (a, i) {
@@ -38,19 +37,18 @@ var sfGeom = (function () {
           var overlaps = Math.max(a[o], b[o]) + 0.1 > from && Math.min(a[o], b[o]) - 0.1 < to;
           var parallel = Math.abs(a[k] - b[k]) < 0.5;
           if (parallel) return overlaps && Math.abs(a[k] - at) < 4;
-          return cross && overlaps && Math.min(a[k], b[k]) - 2 < at && Math.max(a[k], b[k]) + 2 > at;
+          return orCrosses && overlaps && Math.min(a[k], b[k]) - 2 < at && Math.max(a[k], b[k]) + 2 > at;
         });
       });
     }
-    // strict: the line crosses no edge (the first choice); otherwise it may cross an edge at a right angle
-    function clear(s, strict) {
+    function clear(s, ofCrossingsToo) {
       var x0 = Math.min(x, s.ax), x1 = Math.max(x, s.ax);
       return !cardIn(x0, x1, s.y - 8, s.y + 8) && !cardIn(s.nx - 8, s.nx + self.w + 8, s.y - self.h / 2 - 8, s.y + self.h / 2 + 8) &&
-        !meets(false, s.y, x0, x1, strict) &&
+        !edgeRunsAlong(false, s.y, x0, x1, ofCrossingsToo) &&
         !out.labels.some(function (l) { return l.x - l.w / 2 < x1 && l.x + l.w / 2 > x0 && Math.abs(l.y - s.y) < l.h / 2 + 4; }) &&
         !out.joins.some(function (j) { return j[0] > x0 - 6 && j[0] < x1 + 6 && Math.abs(j[1] - s.y) < 8; });
     }
-    function drop(y) { return y === att[1] || (!cardIn(x - 1, x + 1, att[1], y + 8) && !meets(true, x, att[1], y, false)); }
+    function drop(y) { return y === att[1] || (!cardIn(x - 1, x + 1, att[1], y + 8) && !edgeRunsAlong(true, x, att[1], y, false)); }
     for (var i = 0; i < 2; i++) if (clear(spot(sides[i], 0, ym), true)) return spot(sides[i], 0, ym);
     function crossings(s) {
       var x0 = Math.min(x, s.ax), x1 = Math.max(x, s.ax);
@@ -61,9 +59,6 @@ var sfGeom = (function () {
         });
       }).length;
     }
-    // 2. down the end's branch to a clear line inside the box. Each side and column gives its first clear line, at the
-    // middle of that clear stretch; the line that crosses the fewest edges wins, then the higher line, the nearer
-    // column, and the end's own side. So an end never runs across its sibling branches when the other side is free.
     function less(a, b) { for (var j = 0; j < a.length; j++) if (a[j] !== b[j]) return a[j] < b[j]; return false; }
     var best = null;
     for (var k = 0; k < columns; k++) for (i = 0; i < 2; i++) {
@@ -71,7 +66,8 @@ var sfGeom = (function () {
         if (!clear(spot(sides[i], k, y), false)) continue;
         var last = y;
         while (last + 2 <= out.h - 2 && drop(last + 2) && clear(spot(sides[i], k, last + 2), false)) last += 2;
-        var s = spot(sides[i], k, y + Math.floor((last - y) / 4) * 2), rank = [crossings(s), y, k, i];
+        var middleOfTheClearStretch = y + Math.floor((last - y) / 4) * 2, s = spot(sides[i], k, middleOfTheClearStretch);
+        var fewestCrossings = crossings(s), highestLine = y, nearestColumn = k, ownSideFirst = i, rank = [fewestCrossings, highestLine, nearestColumn, ownSideFirst];
         if (!best || less(rank, best.rank)) best = { s: s, rank: rank };
         break;
       }

@@ -37,18 +37,12 @@ function differingRuns(before, after) {
   return found;
 }
 
-/**
- * What a save writes: [{what, name, kind, line}] in line order. `what` is "added", "changed" or "removed"; `line` is a line of the new text,
- * for a removed step the place where it was. `before` and `after` are {text, model}; with a model of each, the rows are the steps, and
- * the lines that belong to no changed step. A text with errors has no model: then the rows are lines alone.
- */
 export function changeList(before, after) {
   if (before.text === after.text) return [];
   const rows = [], covered = [new Set(), new Set()], lines = differingRuns(before.text, after.text);
   if (before.model && after.model) {
     const sides = [before.model, after.model].map((model) => [...walk(model.flow)].map(([, node]) => node).sort((a, b) => a.line - b.line));
     const {added, changed, removed} = changes(before.model, after.model), keys = new Map(walk(after.model.flow));
-    // the lines of a listed node, up to the next node, are said with it; the comments and empty lines after its end are not its own
     const cover = (side, node) => {
       const all = [before, after][side].text.split("\n");
       let end = (sides[side].find((other) => other.line > node.line)?.line ?? all.length + 1) - 1;

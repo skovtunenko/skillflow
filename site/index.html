@@ -8,13 +8,12 @@
 <!--favicon-->
 <meta name="description" content="SkillFlow is a non-executable intent specification for the workflow of an agent skill. The skill implements the flow file; nothing executes it.">
 <script>
-// a chosen theme applies before the first paint; the flow page keeps its choice under the same key
-try { const t = localStorage.getItem("skillflow-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch { /* storage is off: the system theme */ }
+try { const t = localStorage.getItem("skillflow-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}
 </script>
 <style>
 <!--viewer-css-->
 *{box-sizing:border-box}
-:root{--gutter:clamp(16px,3.5vw,48px);--page:1440px;--measure:68ch;--top-h:60px}
+:root{--gutter:clamp(16px,3.5vw,48px);--page:1440px;--measure:68ch;--top-h:60px;--pressed-not-by-colour-alone:0 1px 2px rgb(0 0 0 / .14),0 0 0 1px var(--line-2)}
 html{scroll-padding-top:calc(var(--top-h) + 20px);-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:var(--fs-lg)/1.6 var(--sans);-webkit-font-smoothing:antialiased}
 a{color:var(--accent);text-underline-offset:2px}
@@ -28,6 +27,8 @@ code,pre{font-family:var(--mono)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 [hidden]{display:none!important}
 
+<!--works-css-->
+.works{--works-gutter:calc(max(0px,(100vw - var(--page))/2) + var(--gutter) - 6px)}
 .top{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--surface) 88%,transparent);-webkit-backdrop-filter:saturate(1.4) blur(12px);backdrop-filter:saturate(1.4) blur(12px);border-bottom:1px solid var(--line)}
 .bar{display:flex;align-items:center;gap:12px;min-height:var(--top-h)}
 .brand{display:inline-flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;font-weight:700;font-size:var(--fs-lg);letter-spacing:-.02em;white-space:nowrap}
@@ -37,16 +38,15 @@ code,pre{font-family:var(--mono)}
 .toc a{padding:7px 10px;border-radius:8px;color:var(--muted);font:500 var(--fs-md)/1 var(--sans);text-decoration:none}
 @media (hover:hover){.toc a:hover{color:var(--ink);background:var(--surface-2)}}
 .toc a[aria-current=true]{color:var(--accent);background:var(--accent-soft)}
-/* the section list needs about 1200px with a classic scrollbar; below that the bar keeps only its actions */
 @media (min-width:1200px){.toc{display:flex}}
-@media (min-width:1024px) and (max-width:1279px){.toc a{padding:7px 7px}.pages .lbl-t{display:none}.pages .tb{width:30px;padding:0}}
+@media (max-width:1339px){.toc a{padding:7px 6px}}
+@media (min-width:1024px) and (max-width:1279px){.pages .lbl-t{display:none}.pages .tb{width:30px;padding:0}}
 .acts{display:flex;align-items:center;gap:8px;margin-left:auto}
 .tray{display:inline-flex;align-items:center;gap:2px;flex:none;padding:3px;border:1px solid var(--line);border-radius:11px;background:color-mix(in srgb,var(--surface-2) 70%,transparent)}
 .tb{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;min-width:30px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--ink-2);font:500 var(--fs-md)/1 var(--sans);text-decoration:none;cursor:pointer;white-space:nowrap}
 .tb.icon{width:30px;padding:0}
 @media (hover:hover){.tb:hover{background:color-mix(in srgb,var(--surface) 60%,transparent);color:var(--ink)}}
-/* pressed: the raised thumb of a segmented control, so the state does not rest on colour alone */
-.tb[aria-pressed=true],.tb[aria-pressed=true]:hover{background:var(--surface);color:var(--accent);box-shadow:0 1px 2px rgb(0 0 0 / .14),0 0 0 1px var(--line-2)}
+.tb[aria-pressed=true],.tb[aria-pressed=true]:hover{background:var(--surface);color:var(--accent);box-shadow:var(--pressed-not-by-colour-alone)}
 .primary{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 14px 0 12px;border-radius:11px;background:var(--accent-fill);color:var(--accent-ink);font:600 var(--fs-md)/1 var(--sans);text-decoration:none;white-space:nowrap;box-shadow:inset 0 1px 0 rgb(255 255 255 / .18),0 1px 2px rgb(0 0 0 / .18),0 4px 14px color-mix(in srgb,var(--accent-fill) 35%,transparent)}
 .primary .go{transition:transform .15s}
 @media (hover:hover){.primary:hover{filter:brightness(1.08)}.primary:hover .go{transform:translateX(2px)}}
@@ -55,12 +55,11 @@ code,pre{font-family:var(--mono)}
 
 section{padding:clamp(56px,8vw,112px) 0 0}
 .sh{margin:0 0 28px}
-/* the section number comes from CSS: it is decoration, not prose */
-main{counter-reset:sec}
-.sh{counter-increment:sec}
+main{counter-reset:decorative-section-number}
+.sh{counter-increment:decorative-section-number}
 .num{display:flex;align-items:center;gap:10px;margin:0 0 12px;font:600 var(--fs-md)/1 var(--mono);letter-spacing:.08em;color:var(--accent)}
 .num::before{content:"";width:28px;border-top:1.5px solid currentColor}
-.num::after{content:counter(sec,decimal-leading-zero) " / 11"}
+.num::after{content:counter(decorative-section-number,decimal-leading-zero) " / 11"}
 h2{font-size:clamp(1.75rem,3vw,2.5rem);line-height:1.08;letter-spacing:-.035em;margin:0 0 14px;text-wrap:balance}
 h3{font-size:var(--fs-lg);margin:0;letter-spacing:-.01em}
 p{margin:0 0 12px;max-width:var(--measure);color:var(--ink-2);text-wrap:pretty}
@@ -68,12 +67,10 @@ p{margin:0 0 12px;max-width:var(--measure);color:var(--ink-2);text-wrap:pretty}
 .lead>p:last-child{margin-bottom:0}
 .lead p{font-size:clamp(1.0625rem,1.35vw,1.25rem);line-height:1.5;letter-spacing:-.008em;color:var(--ink-2)}
 .lead strong{display:block;margin-bottom:4px;font-size:clamp(1.25rem,1.9vw,1.625rem);line-height:1.25;letter-spacing:-.022em;font-weight:650;color:var(--ink);text-wrap:balance}
-/* a wide screen: the title on the left, its prose on the right, both on one baseline, so no half of the width stays empty */
 @media (min-width:1024px){
   .sh{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);column-gap:clamp(40px,6vw,96px);align-items:start}
   .sh>.num{grid-column:1/-1}
   .sh>h2{grid-column:1;margin:0}
-  /* level with the title, however long the prose is */
   .sh>.lead{grid-column:2;grid-row:2;padding:6px 0 0}
   .hh{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,4fr);column-gap:clamp(40px,5vw,80px);align-items:end}
   .hh h1{max-width:none;margin-bottom:0}
@@ -132,11 +129,10 @@ button.n{cursor:pointer}
 button.a{cursor:pointer}
 .pb>.a span{font:700 var(--fs-2xs)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2)}
 .z{display:flex;flex-direction:column;align-items:center;padding:12px 16px}
-.fork{position:relative;display:grid;grid-template-columns:repeat(var(--n,2),minmax(0,1fr));width:100%}
-/* the top bar joins the centers of the first and the last branch; the bottom bar joins only the branches that go on (--a to --b) */
-.fork::before,.fork::after{content:"";position:absolute;left:calc(50% / var(--n,2));right:calc(50% / var(--n,2));border-top:1.5px solid var(--edge)}
+.fork{position:relative;display:grid;grid-template-columns:repeat(var(--branches,2),minmax(0,1fr));width:100%;--half-a-branch:calc(50% / var(--branches,2))}
+.fork::before,.fork::after{content:"";position:absolute;left:var(--half-a-branch);right:var(--half-a-branch);border-top:1.5px solid var(--edge)}
 .fork::before{top:0}.fork.stop::after{display:none}
-.fork::after{bottom:0;left:calc((2 * var(--a,0) + 1) * 50% / var(--n,2));right:calc((2 * (var(--n,2) - 1 - var(--b,1)) + 1) * 50% / var(--n,2))}
+.fork::after{bottom:0;left:calc((2 * var(--first-going-on,0) + 1) * var(--half-a-branch));right:calc((2 * (var(--branches,2) - 1 - var(--last-going-on,1)) + 1) * var(--half-a-branch))}
 .br{display:flex;flex-direction:column;align-items:center;min-width:0;padding:0 4px}
 .br .ep{max-width:100%}
 .br .ed{flex:1 0 10px}
@@ -237,7 +233,6 @@ pre.prose{margin:0;padding:14px 16px;font-size:var(--fs-md);line-height:1.7;whit
 .mrows .mu{font-size:var(--fs-base);color:var(--ink)}
 .mrows .mt{font-size:var(--fs-md);color:var(--muted)}
 .mrows .mt b{margin-right:6px;font:650 var(--fs-2xs)/1 var(--sans);letter-spacing:.07em;text-transform:uppercase;color:var(--x)}
-/* the script lane ends on its own real output, so both lanes reach the same height */
 .term{margin:auto 24px 24px;border-radius:12px;background:color-mix(in srgb,var(--ink) 92%,var(--bg));overflow:hidden}
 .term-h{display:flex;align-items:center;gap:6px;padding:9px 12px;border-bottom:1px solid color-mix(in srgb,var(--bg) 14%,transparent);font:500 var(--fs-xs)/1 var(--mono);color:color-mix(in srgb,var(--bg) 78%,transparent)}
 .term-h i{width:9px;height:9px;border-radius:50%;background:color-mix(in srgb,var(--bg) 25%,transparent)}
@@ -274,7 +269,6 @@ pre.prose{margin:0;padding:14px 16px;font-size:var(--fs-md);line-height:1.7;whit
 .lc-h h3 a{display:inline-flex;align-items:center;gap:6px;color:var(--ink);text-decoration:none}
 .lc-h h3 a .g{width:14px;height:14px;color:var(--muted)}
 @media (hover:hover){.lc-h h3 a:hover{color:var(--accent);text-decoration:underline}.lc-h h3 a:hover .g{color:var(--accent)}}
-/* the last section sits close to the footer: no screen of empty space around the notices */
 #licenses{padding-top:clamp(48px,6vw,80px)}
 .lc-h .v{font:500 var(--fs-xs)/1 var(--mono);padding:4px 7px;border:1px solid var(--line);border-radius:999px;color:var(--muted)}
 .lc-h .spdx{margin-left:auto;display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--code-soft);color:var(--code);font:600 var(--fs-sm)/1 var(--sans)}
@@ -291,9 +285,7 @@ pre.prose{margin:0;padding:14px 16px;font-size:var(--fs-md);line-height:1.7;whit
 .cmd .tb{flex:none;height:28px;background:color-mix(in srgb,var(--bg) 14%,transparent);color:var(--bg);font-size:var(--fs-sm)}
 @media (hover:hover){.cmd .tb:hover{background:color-mix(in srgb,var(--bg) 26%,transparent);color:var(--bg);box-shadow:none}}
 
-/* hero: the right column holds the next step, so it is not empty space */
 .hside{display:grid;gap:14px;align-content:end}
-/* below 1024px the diagram sits under the buttons, so it needs its own gap */
 @media (max-width:1023px){.hside{margin-top:clamp(24px,5vw,32px)}}
 .hside .cmd{margin:0}
 .hmain .cmd{margin:24px 0 14px;max-width:34rem}
@@ -316,7 +308,6 @@ pre.prose{margin:0;padding:14px 16px;font-size:var(--fs-md);line-height:1.7;whit
 .uc-x code{padding:3px 9px;border-radius:7px;background:var(--xs);color:var(--x);font:650 var(--fs-md)/1.4 var(--mono);white-space:nowrap}
 .uc-x .ar{color:var(--muted);font-size:var(--fs-base)}
 @media (min-width:1024px){.hh{align-items:center}}
-/* Install: prose on the left; a terminal on the right, its tabs and Copy in the bar; a command breaks only at a slash or a space */
 .ig{display:grid;grid-template-columns:minmax(0,1fr);gap:20px 0}
 @media (min-width:1024px){.ig{grid-template-columns:minmax(0,4fr) minmax(0,7fr);column-gap:clamp(40px,5vw,72px);align-items:center}}
 .ig .sh{display:block}
@@ -380,7 +371,6 @@ pre.prose{margin:0;padding:14px 16px;font-size:var(--fs-md);line-height:1.7;whit
 @media (max-width:640px){.asks{grid-template-columns:minmax(0,1fr);gap:4px}.asks li>span{margin-bottom:8px}}
 .tb[aria-selected=true],.tb[aria-selected=true]:hover{background:var(--surface);color:var(--accent);box-shadow:0 1px 2px rgb(0 0 0 / .14),0 0 0 1px var(--line-2)}
 .tp{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
-/* with script, the panels share one grid cell: a tab switch does not change the height of the card */
 .tps{display:grid;min-width:0}.tps.js>.tp{grid-area:1/1}.tps.js>.tp[hidden]{display:grid!important;visibility:hidden}
 .tp p{margin:0;font-size:var(--fs-md);color:var(--muted)}
 :is(.inst,.hinst) .cmd{margin:0;padding:10px 10px 10px 14px;align-items:center;border-radius:12px}
@@ -403,7 +393,6 @@ pre.prose{margin:0;padding:14px 16px;font-size:var(--fs-md);line-height:1.7;whit
 .eq-t{flex:1 1 0;display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px 12px 12px;border-radius:12px;transition:background .15s,box-shadow .15s}
 .eq-t>.w{white-space:nowrap;font-size:clamp(1.5rem,2.7vw,2.6rem);font-weight:750;letter-spacing:-.045em;line-height:1.05;color:var(--x)}
 .eq-t>.era{font:600 var(--fs-xs)/1.3 var(--mono);letter-spacing:.03em;color:var(--muted)}
-/* a part with two folders shows two chips that wrap inside the part, so no chip runs past its frame */
 .eq-t>.pths{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
 .eq-t .pth{align-self:flex-start;max-width:100%;white-space:nowrap;padding:3px 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface);font:500 var(--fs-sm)/1.4 var(--mono);color:var(--ink-2);}
 .eq-t>.by{padding-top:8px;font-size:var(--fs-md);line-height:1.4;color:var(--ink-2)}
@@ -418,11 +407,9 @@ pre.prose{margin:0;padding:14px 16px;font-size:var(--fs-md);line-height:1.7;whit
   .eq-f{display:grid;grid-template-columns:auto 1fr;align-items:baseline;gap:10px 10px}
   .eq-g{grid-column:1/-1;display:grid;gap:12px;padding:0}
   .eq-g .op,.eq-g+.op{display:none}
-  /* a part keeps 10 to 12 px inside its frame, which the pointer draws; the label of the group lines up with the text of the parts */
   .eq-b{position:static;justify-items:start;order:-1;padding-left:12px}.eq-b::before{display:none}
   .eq-t{display:grid;grid-template-columns:minmax(6.5rem,auto) minmax(0,1fr);align-items:baseline;gap:2px 12px;padding:10px 12px}
   .eq-t>.w{grid-row:1/span 3;font-size:var(--fs-xl)}
-  /* the plus moves into the word, so a part reads as a term of the sum */
   .eq-g>.eq-t~.eq-t>.w::before,.run>.eq-t:first-of-type>.w::before{content:"+ ";font-weight:300;color:var(--muted)}
   .eq-t>.era,.eq-t>.pth,.eq-t>.pths{grid-column:2}
   .eq-t>.pth,.eq-t>.pths{justify-self:start}
@@ -467,7 +454,6 @@ pre.prose{margin:0;padding:14px 16px;font-size:var(--fs-md);line-height:1.7;whit
 .st.done .sn{border-color:transparent;background:var(--accent-soft);color:var(--accent)}
 .st[aria-selected=true]{background:var(--accent-soft);color:var(--ink);font-weight:600}
 .st[aria-selected=true] .sn{border-color:transparent;background:var(--accent-fill);color:var(--accent-ink)}
-/* a phone: the rail is a row of numbers; the title of the step is in its note */
 @media (max-width:1023px){.stt{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.st{padding:6px}}
 .tpanels{display:grid;gap:24px;min-width:0}
 .tpn{display:grid;gap:12px;min-width:0}
@@ -495,7 +481,6 @@ pre.prose{margin:0;padding:14px 16px;font-size:var(--fs-md);line-height:1.7;whit
 .tut.live .tpn:not([hidden]) :is(.new,.chg,.ln.add){animation:pop .45s cubic-bezier(.2,.8,.2,1.2) both}
 @keyframes pop{from{opacity:0;transform:translateY(4px) scale(.97)}}
 @media (prefers-reduced-motion:reduce){.tut.live .tpn:not([hidden]) :is(.new,.chg,.ln.add){animation:none}.sn{transition:none}}
-/* the controls sit above the step, so they stay in place while the steps change height */
 @media (min-width:1024px){.rail{grid-row:1/span 2}.tnav{grid-column:2;grid-row:1}.tpanels{grid-column:2;grid-row:2}}
 .tnav{display:flex;align-items:center;gap:10px}
 .tbar{flex:1;height:6px;margin-right:8px;border-radius:999px;background:var(--line);overflow:hidden}
@@ -509,7 +494,6 @@ pre.prose{margin:0;padding:14px 16px;font-size:var(--fs-md);line-height:1.7;whit
 .use{margin-top:clamp(28px,4vw,48px)}
 .use-h{margin:0 0 14px;font-size:clamp(1.25rem,1.9vw,1.6rem);line-height:1.2;letter-spacing:-.025em}
 
-/* the GitHub mark reads at 18px */
 .pages .g{width:18px;height:18px}
 
 footer{margin-top:clamp(40px,5vw,64px);border-top:1px solid var(--line)}
@@ -518,6 +502,7 @@ footer a{margin-left:auto;color:var(--muted)}
 </style>
 </head>
 <body>
+<!--works-->
 <header class="top"><div class="wrap bar">
 <a class="brand" href="#what"><span class="mark"><svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5h4v3H3zM9 10.5h4v3H9zM5 5.5V8h6v2.5"/></svg></span>SkillFlow</a>
 <nav class="toc" aria-label="Sections"><a href="#uses">Use cases</a><a href="#why">Why</a><a href="#compare">Compare</a><a href="#modes">Modes</a><a href="#start">Install</a><a href="#tutorial">Tutorial</a><a href="#playground">Playground</a><a href="#principles">Principles</a><a href="#language">Language</a><a href="#kdl">KDL</a><a href="#licenses">Licenses</a></nav>
@@ -831,7 +816,7 @@ const paintTheme = () => { const t = root.dataset.theme || "auto"; for (const b 
 for (const b of themeBtns) b.addEventListener("click", () => {
   const t = b.dataset.themeSet;
   if (t === "auto") delete root.dataset.theme; else root.dataset.theme = t;
-  try { localStorage.setItem("skillflow-theme", t); } catch { /* storage is off: the choice lasts for this page */ }
+  try { localStorage.setItem("skillflow-theme", t); } catch {}
   paintTheme();
 });
 themeTray.hidden = false;
@@ -845,7 +830,6 @@ const spy = new IntersectionObserver((entries) => {
 }, {rootMargin: "-40% 0px -55% 0px"});
 for (const s of document.querySelectorAll("main section[id]")) spy.observe(s);
 
-// install tabs: without script every panel shows; arrow keys move between tabs
 const tabs = [...document.querySelectorAll('.iterm [role="tab"]')];
 const pick = (tab) => {
   for (const t of tabs) {
@@ -875,7 +859,6 @@ for (const b of document.querySelectorAll("button.copy")) b.addEventListener("cl
   setTimeout(() => { b.textContent = "Copy"; }, 1600);
 });
 
-// tutorial: one step in view; without script every step shows, one under the other
 const tut = document.querySelector(".tut");
 if (tut) {
   const stepTabs = [...tut.querySelectorAll('[role="tab"]')], nav = tut.querySelector(".tnav"), done = document.querySelector(".tdone");
@@ -912,7 +895,6 @@ if (tut) {
   requestAnimationFrame(animateMarksOfTheStepsChosenLater);
 }
 
-// a link to a section of Help opens it in the playground of this page; the viewer reads the address of its frame
 const frame = document.querySelector(".pg iframe");
 const changeAddressWithoutScrollingThisPage = (w, hash) => { w.history.replaceState(null, "", hash); w.dispatchEvent(new HashChangeEvent("hashchange")); };
 for (const a of document.querySelectorAll("a[data-help]")) a.addEventListener("click", (e) => {
@@ -924,7 +906,7 @@ for (const a of document.querySelectorAll("a[data-help]")) a.addEventListener("c
   try {
     const w = frame.contentWindow, isLoaded = w.location.pathname.endsWith("/play/") && w.skillflow;
     if (isLoaded) { changeAddressWithoutScrollingThisPage(w, hash); return; }
-  } catch { /* another origin, as a file opened from disk: load the address */ }
+  } catch {}
   frame.src = "play/" + hash;
 });
 

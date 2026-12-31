@@ -3,7 +3,8 @@
 import {lstatSync, readdirSync, readFileSync, realpathSync, statSync} from "node:fs";
 import {dirname, isAbsolute, join, resolve, sep} from "node:path";
 import {getLocation, InvalidKdlError, parse} from "./_vendor/bgotink-kdl/index.js";
-import {T_COMMENT_SINGLE, tokenize} from "./_vendor/bgotink-kdl/parser/tokenize.js";
+import {resolveFlags} from "./_vendor/bgotink-kdl/flags.js";
+import {T_BOM, T_COMMENT_SINGLE, T_INLINE_WHITESPACE, T_NEWLINE, tokenize} from "./_vendor/bgotink-kdl/parser/tokenize.js";
 
 export const EXECUTORS = ["llm", "code", "human"];
 export const TOOL_KINDS = ["agent", "mcp"];
@@ -22,7 +23,7 @@ export const CHILDREN = {
 };
 export const PROPS = {skillflow: ["skill-version", "skillflow-version", "skill"], step: ["by", "file", "skill", "ref"], decide: ["by", "ref"],
   phase: ["ref"], gate: ["ref"], when: ["ref"], invariant: ["ref", "by"], input: ["ref"], output: ["ref"]};
-const REF_CHARS = 40; // grammar.md: a longer ref breaks when the label's tail is reworded
+const REF_CHARS_THAT_SURVIVE_A_REWORDED_LABEL_TAIL = 40;
 const NODES_WITH_OWN_DATA = new Set(["step", "decide", "gate", "when", "catch"]);
 const MOST_ARGS_AND_PROSE_INDEX = {skillflow: [1, null], context: [1, 0], phase: [2, 1], step: [2, 1], decide: [3, 2], gate: [3, 2],
   when: [2, 1], "catch": [1, 0], end: [1, 0], input: [2, 1], output: [2, 1], invariant: [1, 0]};
@@ -35,10 +36,8 @@ export const FAILURE = new RegExp(`(?<![${UNICODE_WORD}])(fail|die|error)\\s*\\(
 const STOPS = new RegExp(`(?<![${UNICODE_WORD}])(end|stop)(s|ed|ped)?[^${UNICODE_WORD}]*$`, "iu");
 const CONTINUES = new RegExp(`(?<![${UNICODE_WORD}])continu`, "iu");
 const SCRIPT = new RegExp(`(?<![${UNICODE_WORD}/.-])(?:scripts/)?((?:[${UNICODE_WORD}-]+/)*[${UNICODE_WORD}-]+\\.(?:py|sh|js|mjs|ts))(?![${UNICODE_WORD}])`, "gu");
-// shortcut: a product name with such an ending, such as Node.js, counts as a script; upgrade when a flow writes one in a by=code invariant
 const SCRIPT_FILE = new RegExp(`[${UNICODE_WORD}-]+\\.(?:py|sh|bash|zsh|js|mjs|cjs|ts|rb|pl|php|ps1)(?![${UNICODE_WORD}])`, "u");
-const LIST_ROW = /^\s*([-*+]|\p{Nd}+[.)])\s/u; // the list marks the page shows, see assets/viewer-lib/text.js
-// KDL v2 newlines, so line numbers match the parser's
+const LIST_ROW = /^\s*([-*+]|\p{Nd}+[.)])\s/u;
 export const KDL_LINES = /\r\n|[\n\r\v\f\x85\u2028\u2029]/;
 const UNCLEAR_MARK_OF_OLDER_FLOWS = "❓";
 const UNCLEAR = new RegExp(`^\\s*\\/\\/\\s*(?:\\?|${UNCLEAR_MARK_OF_OLDER_FLOWS})\\s*(.*)`, "u");
@@ -118,22 +117,21 @@ function proseItems(text) {
 }
 
 export function unclearLines(text) {
-  // shortcut: tracks multi-line strings by counting triple quotes per line; a triple quote inside a one-line string would confuse it
+  return unclearComments(text).filter(({aloneOnItsLine}) => aloneOnItsLine).map(({line, note}) => [line, note]);
+}
+const BEFORE_A_LINES_FIRST_WORD = new Set([T_BOM, T_INLINE_WHITESPACE, T_NEWLINE]);
+function unclearComments(text) {
   const found = [];
-  let inside = false;
-  text.split(KDL_LINES).forEach((line, index) => {
-    const match = !inside && UNCLEAR.exec(line);
-    if (match) found.push([index + 1, match[1].trim()]);
-    if (line.split('"""').length % 2 === 0) inside = !inside;
-  });
+  let aloneOnItsLine = true;
+  for (const token of tokenize(text, {flags: resolveFlags()})) {
+    const mark = token.type === T_COMMENT_SINGLE && UNCLEAR.exec(token.text);
+    if (mark) found.push({line: token.start.line, note: mark[1].trim(), aloneOnItsLine});
+    aloneOnItsLine = token.type === T_NEWLINE || (aloneOnItsLine && BEFORE_A_LINES_FIRST_WORD.has(token.type));
+  }
   return found;
 }
 
-const unclearCommentLines = (space, firstLine) => [...tokenize(space ?? "", {})].filter((token) => token.type === T_COMMENT_SINGLE && UNCLEAR.test(token.text)).map((token) => firstLine + token.start.line - 1);
-const firstLineOf = (space, lastLine) => lastLine - (space ?? "").split(KDL_LINES).length + 1;
-
 const realOrResolved = (path) => { try { return realpathSync(path); } catch { return resolve(path); } };
-// stat that never throws: a symlink loop (ELOOP) or a locked folder counts as no file
 export const statOrNull = (path) => { try { return statSync(path); } catch { return null; } };
 export const isFile = (path) => statOrNull(path)?.isFile() ?? false;
 const textOrNull = (path) => { try { return readFileSync(path, "utf8"); } catch { return null; } };
@@ -150,7 +148,7 @@ const skillAt = (flowPath, path) => resolve(dirname(realOrResolved(flowPath)), p
 
 export function findSkillDir(flowPath) {
   let named = null;
-  try { named = headerProp(load(flowPath).doc, "skill"); } catch { /* a flow that cannot be read or parsed fails in check */ }
+  try { named = headerProp(load(flowPath).doc, "skill"); } catch {}
   if (named !== null) return isFile(join(skillAt(flowPath, named), "SKILL.md")) ? skillAt(flowPath, named) : null;
   const folder = dirname(realOrResolved(flowPath));
   return [folder, dirname(folder)].find((candidate) => isFile(join(candidate, "SKILL.md"))) ?? null;
@@ -251,7 +249,7 @@ export function check(flowPath, skillDir, draft = false, {skillChecks = true} = 
     return {report, stats: null};
   }
 
-  const names = new Map(), tools = new Map(), written = new Map(), described = new Set(), used = new Set(), missingSkill = [], refs = new Map();
+  const names = new Map(), tools = new Map(), written = new Map(), described = new Set(), missingSkill = [], refs = new Map();
   const firstSpellings = new Map(), warnedCasePairs = new Set();
   const scriptsNamedByInvariants = new Set(doc.nodes.filter((node) => node.getName() === "context").flatMap(kids).filter((kid) => kid.getName() === "invariant")
     .flatMap((kid) => [...String(argsProps(kid)[0][0] ?? "").matchAll(SCRIPT)].map((match) => "scripts/" + match[1])));
@@ -284,7 +282,7 @@ export function check(flowPath, skillDir, draft = false, {skillChecks = true} = 
     else if (!realpathSync(join(skillDir, target)).startsWith(realpathSync(skillDir) + sep)) report.error(line, `\`file=${target}\` leads outside the skill folder`, "point at a file inside the skill");
   }
 
-  function walk(node, parent, level, failing = false) {
+  function walk(node, parent, level, isRecovery = false) {
     const line = lineOf(node), name = node.getName(), [args, props] = argsProps(node), children = kids(node);
     const local = NODES_WITH_OWN_DATA.has(parent) && (name === "input" || name === "output");
     if (!CHILDREN[parent].includes(name)) {
@@ -315,7 +313,7 @@ export function check(flowPath, skillDir, draft = false, {skillChecks = true} = 
       else if (refs.has(refKey(ref))) report.error(line, `ref "${ref}" is already used on line ${refs.get(refKey(ref))[1]}`, "a label of the skill links one element of the flow");
       else {
         refs.set(refKey(ref), [ref, line]);
-        if (chars(ref) > REF_CHARS) report.warn(line, `ref "${cutChars(ref, REF_CHARS)}…" is long (${chars(ref)} characters)`, "use the leading part of the label, such as the ID before ' — '");
+        if (chars(ref) > REF_CHARS_THAT_SURVIVE_A_REWORDED_LABEL_TAIL) report.warn(line, `ref "${cutChars(ref, REF_CHARS_THAT_SURVIVE_A_REWORDED_LABEL_TAIL)}…" is long (${chars(ref)} characters)`, "use the leading part of the label, such as the ID before ' — '");
       }
     }
     if (name === "step" && props.has("skill") && !isName(props.get("skill"))) report.error(line, `\`skill=${props.get("skill")}\` is not a skill name`, "skill=other-skill");
@@ -334,7 +332,7 @@ export function check(flowPath, skillDir, draft = false, {skillChecks = true} = 
     if (LEVELS.has(name)) {
       if (!(name === "phase" && parent === "")) level += 1;
       stats[name === "gate" ? "decide" : name] += 1;
-      if (level > 3 && !failing) report.warn(line, `\`${name}\` is nested ${level} levels deep`, "keep nesting within 3 levels inside top-level phases; a branch that continues can be left out of a one-`when` decide, with its nodes after the `decide` (grammar rule 3)");
+      if (level > 3 && !isRecovery) report.warn(line, `\`${name}\` is nested ${level} levels deep`, "keep nesting within 3 levels inside top-level phases; a branch that continues can be left out of a one-`when` decide, with its nodes after the `decide` (grammar rule 3)");
       needName(node, args, line);
     }
     if (name === "step" || name === "decide") {
@@ -370,6 +368,13 @@ export function check(flowPath, skillDir, draft = false, {skillChecks = true} = 
         report.warn(line, "`decide` forks no path: no `when` holds a node or an `end`", props.get("by") === "human"
           ? 'the answer is a value: write `input <name> "…"` on the node that asks, with the values in its description'
           : "say the choice in the prose of a step, with an `output <name>` when a later node needs it");
+      if (name === "gate") {
+        const changesPath = (outcome) => whens.some((when) => argsProps(when)[0][0] === outcome && [...descendants(when)].some((kid) => kid.getName() !== "phase" && FLOW.has(kid.getName())));
+        const same = [...new Set(outcomes.flat())].filter((outcome) => isName(outcome) && outcome !== "approved" && outcome !== "revise" && !changesPath(outcome));
+        if (same.length && !changesPath("approved"))
+          report.gap(line, `\`gate\` forks no path: \`approved\` and ${same.map((outcome) => `\`${outcome}\``).join(", ")} go on to the same node`,
+            `put the step that the approval permits into \`when approved { … }\`, or stop at \`when ${same[0]} { end "…" }\``);
+      }
       const seen = new Set();
       for (const outcome of outcomes) {
         if (outcome.length && seen.has(outcome[0])) report.error(line, `outcome \`${outcome[0]}\` appears twice`, "give each `when` its own outcome word");
@@ -421,8 +426,8 @@ export function check(flowPath, skillDir, draft = false, {skillChecks = true} = 
     }
     if (name === "invariant" && !String(args[0] ?? "").trim()) report.gap(line, `\`${name}\` takes one quoted sentence`, `${name} "…"`);
     if (name === "output" && !local) {
-      if (args.length === 2 && isName(args[0])) used.add(args[0]); // a named result counts as read: it leaves the flow
-      else if (args.length !== 1 || typeof args[0] !== "string") report.error(line, "`output` takes a sentence, or a name and a sentence", 'output notes "the release notes"');
+      const namedResult = args.length === 2 && isName(args[0]);
+      if (!namedResult && (args.length !== 1 || typeof args[0] !== "string")) report.error(line, "`output` takes a sentence, or a name and a sentence", 'output notes "the release notes"');
     }
     if (name === "tools") {
       if (!args.length) report.error(line, "`tools` lists nothing", "tools <name> …");
@@ -442,8 +447,7 @@ export function check(flowPath, skillDir, draft = false, {skillChecks = true} = 
         }
       }
     }
-    // a recovery is a side path: what a catch holds stays on its step's level, so its decide adds no depth warning
-    for (const kid of children) walk(kid, name, name === "catch" ? level - 1 : level, failing || name === "catch");
+    for (const kid of children) walk(kid, name, level, isRecovery || name === "catch");
   }
 
   const nodes = doc.nodes;
@@ -484,11 +488,11 @@ export function check(flowPath, skillDir, draft = false, {skillChecks = true} = 
   for (const [item, [line]] of written) if (!firstLineByName.has(item)) firstLineByName.set(item, line);
   const atEnd = follow(nodes, new Set(inputs), report, {results: resultNames, firstLineByName});
   const closingEnd = nodes.at(-1)?.getName() === "end" ? nodes.at(-1) : null;
-  const strict = new Report(flowPath), strictEnd = trace(nodes, {have: new Set(inputs), lost: new Map()}, {report: strict, results: resultNames, firstLineByName: new Map()});
+  const strict = new Report(flowPath), strictEnd = trace(nodes, {have: new Set(inputs), lostWhenStepFails: new Map()}, {report: strict, results: resultNames, firstLineByName: new Map()});
   const updated = new Set(results.map(([item]) => item).filter((item) => inputs.has(item)));
   const fresh = [...inputs].filter((item) => !updated.has(item));
   const freshEnd = updated.size ? follow(nodes, new Set(fresh), new Report(flowPath), {results: resultNames}) : atEnd;
-  const freshStrict = updated.size ? trace(nodes, {have: new Set(fresh), lost: new Map()}, {report: new Report(flowPath), results: resultNames, firstLineByName: new Map()}) : strictEnd;
+  const freshStrict = updated.size ? trace(nodes, {have: new Set(fresh), lostWhenStepFails: new Map()}, {report: new Report(flowPath), results: resultNames, firstLineByName: new Map()}) : strictEnd;
   let closingWarned = false;
   for (const [item, line] of results) {
     const end = updated.has(item) ? freshEnd : atEnd, endStrict = updated.has(item) ? freshStrict : strictEnd;
@@ -499,7 +503,7 @@ export function check(flowPath, skillDir, draft = false, {skillChecks = true} = 
         : "let one path reach the end of the flow, or drop the name from the output");
     }
     else if (!end.has(item)) report.gap(line, `flow output \`${item}\` is not produced on every path that reaches the end of the flow`, `add \`output ${item}\` to a node on every such path, or drop the name from the output`);
-    else if (!endStrict.have.has(item)) report.warn(line, `flow output \`${item}\` ${onlyWhen(endStrict.lost.get(item))}`, restoreHint(item));
+    else if (!endStrict.have.has(item)) report.warn(line, `flow output \`${item}\` ${onlyWhen(endStrict.lostWhenStepFails.get(item))}`, restoreHint(item));
   }
   if (closingEnd && !closingWarned)
     report.warn(lineOf(closingEnd), "closing top-level `end` is unnecessary", "drop it: the flow ends after its last node anyway; keep `end` for early exits");
@@ -511,16 +515,10 @@ export function check(flowPath, skillDir, draft = false, {skillChecks = true} = 
     report.warn(line, `ref "${ref}" has no defining place in the skill`, "write the label as the skill writes it at a heading, a first table cell, a list item, or a bold label; or remove the ref");
   stats.refs = refs.size;
   stats.refsFound = anchors && Object.values(anchors).filter((places) => places.length).length;
-  const counted = new Set(unclearLines(text).map(([line]) => line));
-  stats.unclear = counted.size;
-  // shortcut: a mark after a line continuation right before `{`, or after a slashdashed last node of the file, gets no warning; upgrade when a flow file writes one
-  for (const node of doc.nodes.flatMap((top) => [top, ...descendants(top)])) {
-    const at = getLocation(node);
-    const lines = [...unclearCommentLines(node.leading, firstLineOf(node.leading, at.start.line)), ...unclearCommentLines(node.trailing, at.end.line),
-      ...node.entries.flatMap((entry) => unclearCommentLines(entry.leading, firstLineOf(entry.leading, getLocation(entry).start.line)))];
-    for (const line of lines) if (!counted.has(line))
-      report.warn(line, "a `// ?` mark after a node on the same line is not counted as an unclear place", "move it to its own line directly above the node: // ? <what is unclear> (<file>:<line>)");
-  }
+  const unclear = unclearComments(text);
+  stats.unclear = unclear.filter(({aloneOnItsLine}) => aloneOnItsLine).length;
+  for (const {line, aloneOnItsLine} of unclear) if (!aloneOnItsLine)
+    report.warn(line, "a `// ?` mark after a node on the same line is not counted as an unclear place", "move it to its own line directly above the node: // ? <what is unclear> (<file>:<line>)");
   stats.tools = [...tools.keys()].sort();
   return {report, stats, anchors};
 }
@@ -568,24 +566,19 @@ const restoreHint = (item) => `add \`output ${item}\` to that catch when the rec
 
 function stateWherePathsMeet(states) {
   const have = states.map((state) => state.have).reduce((all, one) => all.intersection(one));
-  const lost = states[0].lost && new Map(states.flatMap((state) => [...state.lost]).filter(([item]) => !have.has(item)));
-  return {have, lost};
+  const lostWhenStepFails = states[0].lostWhenStepFails && new Map(states.flatMap((state) => [...state.lostWhenStepFails]).filter(([item]) => !have.has(item)));
+  return {have, lostWhenStepFails};
 }
 
+const A_CATCH_THAT_CONTINUES_LOSES_NOTHING = null;
 export const follow = (nodes, available, report, {results = new Set(), firstLineByName = new Map()} = {}) =>
-  trace(nodes, {have: available, lost: null}, {report, results, firstLineByName})?.have ?? null;
+  trace(nodes, {have: available, lostWhenStepFails: A_CATCH_THAT_CONTINUES_LOSES_NOTHING}, {report, results, firstLineByName})?.have ?? null;
 
 const firstAt = (firstLineByName, item, line) => (firstLineByName.has(item) && firstLineByName.get(item) !== line ? `line ${firstLineByName.get(item)} names it first, and it may be the mistake: fix that line, or ` : "");
 
-/**
- * follow() with path state {have, lost} and the run's {report, results}; returns the state after the block, or null when the block always ends.
- * A catch that continues counts as recovered: the step's data stays available after it (grammar rule 5).
- * In the strict pass `lost` is a Map: a step keeps only the data that its continuing catch also has, and `lost`
- * maps each dropped name to that step, along the paths that carry the drop. check() runs this pass for warnings.
- */
 function trace(nodes, at, run) {
   const {report, results, firstLineByName} = run;
-  const flow = nodes.filter((node) => FLOW.has(node.getName()));
+  const flow = nodes.filter((node) => FLOW.has(node.getName())), findsLosses = at.lostWhenStepFails !== A_CATCH_THAT_CONTINUES_LOSES_NOTHING;
   for (const [index, node] of flow.entries()) {
     const name = node.getName();
     let after;
@@ -595,27 +588,27 @@ function trace(nodes, at, run) {
       const written = new Set();
       for (const kid of kids(node)) {
         if (kid.getName() === "output") for (const item of firstArgumentAsDataName(kid)) {
-          if (at.have.has(item) && at.lost === null && !results.has(item)) report.warn(lineOf(kid), `output \`${item}\` exists already: an update is not written`, `${firstAt(firstLineByName, item, lineOf(kid))}drop this line and say the change in the node's prose`);
+          if (at.have.has(item) && !findsLosses && !results.has(item)) report.warn(lineOf(kid), `output \`${item}\` exists already: an update is not written`, `${firstAt(firstLineByName, item, lineOf(kid))}drop this line and say the change in the node's prose`);
           written.add(item);
         }
         if (kid.getName() === "input") for (const item of firstArgumentAsDataName(kid)) {
-          if (at.have.has(item) && at.lost === null) report.warn(lineOf(kid), `input \`${item}\` exists already: reading is prose`, `${firstAt(firstLineByName, item, lineOf(kid))}drop this line and say in the node's prose what it reads; a node \`input\` names what the skill asks the user for here`);
+          if (at.have.has(item) && !findsLosses) report.warn(lineOf(kid), `input \`${item}\` exists already: reading is prose`, `${firstAt(firstLineByName, item, lineOf(kid))}drop this line and say in the node's prose what it reads; a node \`input\` names what the skill asks the user for here`);
           written.add(item);
         }
       }
-      after = {have: at.have.union(written), lost: at.lost && new Map([...at.lost].filter(([item]) => !written.has(item)))};
+      after = {have: at.have.union(written), lostWhenStepFails: findsLosses ? new Map([...at.lostWhenStepFails].filter(([item]) => !written.has(item))) : at.lostWhenStepFails};
       for (const kid of kids(node)) if (kid.getName() === "catch") {
-        const handled = trace(kids(kid), {have: at.have.union(ownOutputs(kid)), lost: at.lost}, run);
-        if (after.lost && handled !== null) for (const item of after.have.difference(handled.have)) {
+        const handled = trace(kids(kid), {have: at.have.union(ownOutputs(kid)), lostWhenStepFails: at.lostWhenStepFails}, run);
+        if (findsLosses && handled !== null) for (const item of after.have.difference(handled.have)) {
           after.have.delete(item);
-          after.lost.set(item, String(argsProps(node)[0][0]));
+          after.lostWhenStepFails.set(item, String(argsProps(node)[0][0]));
         }
       }
       if (name === "decide" || name === "gate") {
         const whens = kids(node).filter((kid) => kid.getName() === "when");
-        const branches = whens.map((when) => trace(kids(when), {have: after.have.union(ownOutputs(when)), lost: after.lost}, run));
+        const branches = whens.map((when) => trace(kids(when), {have: after.have.union(ownOutputs(when)), lostWhenStepFails: after.lostWhenStepFails}, run));
         const impliedOutcomeContinues = name === "gate" ? !whens.some((when) => argsProps(when)[0][0] === "approved") : whens.length === 1;
-        if (impliedOutcomeContinues) branches.push({have: new Set(after.have), lost: after.lost});
+        if (impliedOutcomeContinues) branches.push({have: new Set(after.have), lostWhenStepFails: after.lostWhenStepFails});
         const live = branches.filter((branch) => branch !== null);
         after = live.length ? stateWherePathsMeet(live) : branches.length ? null : after;
       }

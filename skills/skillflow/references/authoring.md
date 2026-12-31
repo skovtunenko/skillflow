@@ -60,7 +60,7 @@ A condition that changes the form of the result (an empty or no-change result, a
 
 The flow waits for the human in three shapes:
 
-- approval of content the flow has shown: a `gate`;
+- approval of content the flow has shown, or of an action before it happens: a `gate`. The approved action is a node after the gate, never before it; when the flow also goes on without the approval, the action is a step in `when approved` (rule 12);
 - an answer that changes the path, so that at least one answer leads to other nodes or to `end`: a `decide by=human`. When a later node also needs the answer as a value, add an `output` to the `decide`;
 - material the skill asks the human for (answers, files, questions, missing facts), or a choice between values after which the flow continues the same way: an `input` with a description in the node where the skill asks, usually a `step by=llm`. For a choice, the description names the values and what each one means. The skill is the actor and the human replies, so this is not a `step by=human`.
 

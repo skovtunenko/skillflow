@@ -105,15 +105,12 @@
     }
     return code;
   }
-  // the text folds: a multi-line string or comment, and a run of three or more `//` lines; each keeps its first line.
-  // A last line that only closes the text (""" or */) folds with it; a last line with more on it, such as """ {, stays.
-  // depth: the blocks around the first line, the level at which Fold folds it, as a block opened on that line
   function textFolds(texts, spans, depthOf) {
     var out = [], l = 1;
     spans.forEach(function (s) {
-      var last = texts[s.end - 1].trim(), alone = s.str ? /^"""#*$/.test(last) : /^\*\/$/.test(last), close = alone ? s.end : s.end - 1;
-      var rows = close - s.open - (alone ? 1 : 0);
-      if (rows > 0) out.push({ open: s.open, close: close, depth: depthOf[s.open] || 0, text: true, label: '⋯ ' + plural(rows, 'line') + (alone ? ' ' + last : '') });
+      var last = texts[s.end - 1].trim(), onlyClosesTheText = s.str ? /^"""#*$/.test(last) : /^\*\/$/.test(last), close = onlyClosesTheText ? s.end : s.end - 1;
+      var rows = close - s.open - (onlyClosesTheText ? 1 : 0);
+      if (rows > 0) out.push({ open: s.open, close: close, depth: depthOf[s.open] || 0, text: true, label: '⋯ ' + plural(rows, 'line') + (onlyClosesTheText ? ' ' + last : '') });
     });
     while (l <= texts.length) {
       var e = l; while (e <= texts.length && /^\s*\/\//.test(texts[e - 1])) e++;
@@ -122,13 +119,10 @@
     }
     return out;
   }
-  // folding in Source: a block of two lines or more folds from the line that opens it; the text and its copy stay whole.
-  // A folded block hides its lines up to its closing brace, with the notes and the comment bar under them.
-  // Where the browser has hidden="until-found", find-in-page finds a hidden line and unfolds it; elsewhere a hidden line is display:none.
-  function addFolds(code, braces, rows, count, notes) {
+  function addFolds(code, braces, rows, count, textFoldsHoldNoBlock) {
     var folded = {}, blockAtLine = {};
-    var blocks = braces.concat(notes || []);  // the brace blocks keep their ids; the text folds come after them
-    var findable = 'onbeforematch' in code;
+    var blocks = braces.concat(textFoldsHoldNoBlock);
+    var findInPageCanUnfold = 'onbeforematch' in code;
     code.addEventListener('beforematch', function (e) { var r = e.target.closest && e.target.closest('.sl'); if (r) code.show(+r.dataset.line); });
     blocks.forEach(function (b, id) {
       if (b.close == null || b.close <= b.open || blockAtLine[b.open] != null) return;
@@ -149,7 +143,7 @@
         var hide = false;
         for (var id in folded) if (folded[id] && l > blocks[id].open && l <= blocks[id].close) { hide = true; break; }
         rows[l].classList.toggle('fh', hide);
-        if (findable) { if (hide) rows[l].setAttribute('hidden', 'until-found'); else rows[l].removeAttribute('hidden'); }
+        if (findInPageCanUnfold) { if (hide) rows[l].setAttribute('hidden', 'until-found'); else rows[l].removeAttribute('hidden'); }
       }
       Object.keys(blockAtLine).forEach(function (l) {
         var b = blocks[blockAtLine[l]], on = !!folded[blockAtLine[l]], f = rows[l].querySelector('.fold');
@@ -169,12 +163,11 @@
       paint();
     };
     code.foldText = function (on) { Object.keys(blockAtLine).forEach(function (l) { if (blocks[blockAtLine[l]].text) folded[blockAtLine[l]] = on; }); paint(); };
-    code.hasText = (notes || []).length > 0;
+    code.hasText = textFoldsHoldNoBlock.length > 0;
     code.foldAt = function (l, on) { if (blockAtLine[l] == null) return false; folded[blockAtLine[l]] = on; paint(); return true; };
     code.show = function (l) { var hit = false; for (var id in folded) if (folded[id] && l > blocks[id].open && l <= blocks[id].close) { folded[id] = false; hit = true; } if (hit) paint(); };
-    // hiddenBy: the line of the outermost folded block that hides a line (0 when the line shows); pathOf: the lines that open the blocks around a line, outermost first
-    code.hiddenBy = function (l) { for (var id = 0; id < blocks.length; id++) if (folded[id] && l > blocks[id].open && l <= blocks[id].close) return blocks[id].open; return 0; };
-    code.pathOf = function (l) { return braces.filter(function (b) { return b.close > b.open && l >= b.open && l <= b.close; }).map(function (b) { return b.open; }); };
+    code.lineOfOutermostFoldOver = function (l) { for (var id = 0; id < blocks.length; id++) if (folded[id] && l > blocks[id].open && l <= blocks[id].close) return blocks[id].open; return 0; };
+    code.linesOfBlocksAround = function (l) { return braces.filter(function (b) { return b.close > b.open && l >= b.open && l <= b.close; }).map(function (b) { return b.open; }); };
     paint();
   }
 

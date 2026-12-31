@@ -1,0 +1,10 @@
+scope: project
+agent:
+  - claude-code
+  - codex
+skills:
+  - source: https://github.com/mattpocock/skills
+    ref: 558baad362af1352fb24c7998d758ba15ed8d581
+    skills:
+      - name: pr
+        path: skills/engineering

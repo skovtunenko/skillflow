@@ -68,11 +68,8 @@ export function reads(source) {
     return codeWithBlankStrings.length;
   };
   const enclosingBracket = (to) => { let depth = 0; for (let i = to - 1; i >= 0; i--) if (")}]".includes(codeWithBlankStrings[i])) depth++; else if ("({[".includes(codeWithBlankStrings[i]) && --depth < 0) return i; return -1; };
-  // a test and the text that it guards:
-  // `if (cm.X) A`, `if (a && cm.X) {A}`: A; `if (!cm.X) return;`, `if (!cm.X || b) { return; }`: the rest of the block; `cm.X ? A : b`, `cm.X && A`: A.
-  // Not optional chaining (`cm.X?.y`) or `??`, and not the branch of a negative test that does not leave
-  const spans = new Map();
-  for (const found of code.matchAll(/(?:\bif\s*\(|\|\||&&)\s*(!?)\s*\b(cm|CM)\.([\w$]+)\s*(?=\)|&&|\|\|)|\b(cm|CM)\.([\w$]+)\s*\?(?![.?])/g)) {
+  const endOfTheTextThatATestGuards = new Map();
+  for (const found of code.matchAll(/(?:\bif\s*\(|\|\||&&|(?<=(?:[;{}(,?:]|[^=!<>]=|=>|\breturn)\s*)(?=!?\s*(?:cm|CM)\.[\w$]+\s*&&))\s*(!?)\s*\b(cm|CM)\.([\w$]+)\s*(?=\)|&&|\|\|)|\b(cm|CM)\.([\w$]+)\s*\?(?![.?])/g)) {
     const name = `${found[2] ?? found[4]}.${found[3] ?? found[5]}`, test = found.index + found[0].indexOf(name), open = enclosingBracket(test);
     add(tests, name, test);
     let span = null;
@@ -80,10 +77,10 @@ export function reads(source) {
       const body = codeWithBlankStrings.slice(closingBracketOrStop(open + 1) + 1).match(/^\s*/)[0].length + closingBracketOrStop(open + 1) + 1;
       if (found[1]) span = /^(?:\{\s*)?(?:return|throw)\b/.test(codeWithBlankStrings.slice(body)) ? closingBracketOrStop(body) : null;
       else span = codeWithBlankStrings[body] === "{" ? closingBracketOrStop(body + 1) : closingBracketOrStop(body, ";");
-    } else if (!found[1]) span = closingBracketOrStop(test, found[4] ? ":;," : ";,");
-    if (span !== null) spans.set(test, span);
+    } else if (!found[1]) span = closingBracketOrStop(test, found[4] ? ":;," : ":;,|\n");
+    if (span !== null) endOfTheTextThatATestGuards.set(test, span);
   }
-  const readAfterATest = new Set([...tests].filter(([name, places]) => at.get(name).every((index) => places.includes(index) || places.some((test) => test < index && index < (spans.get(test) ?? -1)))).map(([name]) => name));
+  const readAfterATest = new Set([...tests].filter(([name, places]) => at.get(name).every((index) => places.includes(index) || places.some((test) => test < index && index < (endOfTheTextThatATestGuards.get(test) ?? -1)))).map(([name]) => name));
   return {used: new Set(at.keys()), readAfterATest, commands: new Set([...code.matchAll(/\bexecCommand\(\s*["']([\w$]+)["']/g)].map((found) => found[1]))};
 }
 
@@ -173,7 +170,6 @@ async function update(requested) {
   const pin = {package: PACKAGE, version, tarball: dist.tarball, integrity: dist.integrity, repository: "https://github.com/replit/codemirror-vim/tree/master/packages/codemirror-vim-core", files: {}};
   const files = await wanted(pin), commit = await newestSourceCommitThatNpmDoesNotName(files.get("vim.js"));
   if (commit) pin.source = {commit};
-  // every check comes before the first write: a version that fails leaves the vendored files as they are
   await adapterChange(old.source?.commit, commit, stand);
   const before = reads(oldVim).used, after = contract(files.get("vim.js").toString("utf8"), stand, `vim.js ${version}`);
   rmSync(VENDOR, {recursive: true, force: true});

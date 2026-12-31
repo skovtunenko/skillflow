@@ -1,4 +1,3 @@
-// Edge inputs from the 2026-11-14 review: empty text, names that are Object keys, a failure line that writes, an unreadable page.
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
 import fs from "node:fs";

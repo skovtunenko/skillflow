@@ -57,6 +57,7 @@ export function enclosingBranch(lines, index) {
   return "";
 }
 
+const CHARS_OF_A_LONG_RULE_SENTENCE = 240;
 const decoder = () => new TextDecoder("utf-8", { fatal: true });
 
 export function runRules(args) {
@@ -80,8 +81,7 @@ export function runRules(args) {
       if (rule) counts.rule++;
       if (failure) counts.failure++;
       if (write) counts.write++;
-      // 240 characters keep a long rule sentence whole and cut a minified line
-      let out = `${relative}:${i + 1}: ${cutChars(squash(line), 240)}`;
+      let out = `${relative}:${i + 1}: ${cutChars(squash(line), CHARS_OF_A_LONG_RULE_SENTENCE)}`;
       if (!rule) {
         const when = enclosingBranch(lines, i);
         out += (write ? "  [write]" : "") + (when ? `  [under: ${when}]` : "");

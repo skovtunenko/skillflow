@@ -1,7 +1,3 @@
-// Seeded differential test: random structural flows through the validator and the independent reference model.
-// Compares the node inputs that ask for new data (those without an "exists already" warning), the named flow output
-// `c` (not produced, recovery warning, no normal end), and the data where the flow ends, in two seeded profiles.
-// Adapted from the 2026-11-08 logic review; bounded evidence, not a proof.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -11,13 +7,12 @@ import {reference} from "./reference-model.mjs";
 import {skillUrl} from "./skill-path.mjs";
 const {argsProps, check, follow, kids, lineOf, parseFlow, Report} = await import(skillUrl("scripts/validate.mjs"));
 
-// a profile sets how often each shape appears: "mixed" covers all structure; "recovery" makes continuing catch
-// handlers common, so the recovery warnings get real coverage. min: cases each run must reach.
-const PROFILES = {
-  mixed: {seed: 20261108, cases: 1500, names: ["a", "b", "c"], output: 0.65, input: 0.5, fail: 0.4, handlerOutput: 0.4, handlerEnd: 0.2, more: 0.5, min: {missing: 500, recovery: 40, ended: 50}},
-  recovery: {seed: 20261109, cases: 1000, names: ["b", "c"], output: 0.6, input: 0.3, fail: 0.7, handlerOutput: 0.15, handlerEnd: 0.1, more: 0.8, min: {missing: 300, recovery: 60, ended: 20}},
+const EVERY_SHAPE = ["catch", "decide", "end", "gate", "phase", "step", "when"];
+const CHANCE_OF_EACH_SHAPE = {
+  mixed: {seed: 20261108, cases: 1500, names: ["a", "b", "c"], output: 0.65, input: 0.5, fail: 0.4, handlerOutput: 0.4, handlerEnd: 0.2, more: 0.5, casesToReach: {missing: 500, recovery: 40, ended: 50}},
+  continuingCatches: {seed: 20261109, cases: 1000, names: ["b", "c"], output: 0.6, input: 0.3, fail: 0.7, handlerOutput: 0.15, handlerEnd: 0.1, more: 0.8, casesToReach: {missing: 300, recovery: 60, ended: 20}},
 };
-let P = PROFILES.mixed, seed = 0, id = 0;
+let P = CHANCE_OF_EACH_SHAPE.mixed, seed = 0, id = 0;
 const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
 const pick = (list) => list[Math.floor(random() * list.length)];
 const data = () => pick(P.names);
@@ -42,15 +37,16 @@ function action(depth = 0, handler = false) {
 }
 const block = (depth) => action(depth) + (random() < P.more ? action(depth) : "") + (random() < P.more / 3 ? action(depth) : "");
 
-for (const [profile, settings] of Object.entries(PROFILES)) test(`${settings.cases} generated flows (${profile}): the validator agrees with the reference model`, () => {
+for (const [profile, settings] of Object.entries(CHANCE_OF_EACH_SHAPE)) test(`${settings.cases} generated flows (${profile}): the validator agrees with the reference model`, () => {
   P = settings; seed = settings.seed;
-  const seen = {missing: 0, recovery: 0, ended: 0};
+  const seen = {missing: 0, recovery: 0, ended: 0}, shapes = new Set();
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "skillflow-generated-"));
   try {
     for (let i = 0; i < P.cases; i++) {
       id = 0;
       const text = 'skillflow 1.0\ncontext {\n  input a "initial"\n  output c "the result"\n}\n' + block(0), file = path.join(tmp, "flow.kdl");
       fs.writeFileSync(file, text);
+      for (const [shape] of text.matchAll(/^[a-z]+/gm)) if (EVERY_SHAPE.includes(shape)) shapes.add(shape);
       const lenient = reference(text), strict = reference(text, true);
       const doc = parseFlow(text), owners = new Map(), asked = [];
       const visit = (node, owner) => {
@@ -60,8 +56,8 @@ for (const [profile, settings] of Object.entries(PROFILES)) test(`${settings.cas
       };
       doc.nodes.forEach((node) => visit(node, ""));
       const {report} = check(file, null);
-      const isDataPathError = ([, message]) => /never runs|^flow output `/.test(message);
-      assert.deepEqual(report.errors.filter((error) => !isDataPathError(error)), [], `${profile} case ${i}:\n${text}`);
+      const isExpectedError = ([, message]) => /never runs|^flow output `|^`gate` forks no path: /.test(message);
+      assert.deepEqual(report.errors.filter((error) => !isExpectedError(error)), [], `${profile} case ${i}:\n${text}`);
       const read = new Set(report.warnings.flatMap(([line, message]) => {
         const found = /^input `(.+?)` exists already: reading is prose$/.exec(message);
         return found ? [`${owners.get(line)}:${found[1]}`] : [];
@@ -85,6 +81,7 @@ for (const [profile, settings] of Object.entries(PROFILES)) test(`${settings.cas
       seen.recovery += status === "all" && strict.outputStatus.c !== "all";
       seen.ended += lenient.end === null;
     }
-    for (const kind of Object.keys(seen)) assert.ok(seen[kind] >= P.min[kind], `${profile}: only ${seen[kind]} cases with ${kind} (want ${P.min[kind]})`);
+    assert.deepEqual([...shapes].sort(), EVERY_SHAPE);
+    for (const kind of Object.keys(seen)) assert.ok(seen[kind] >= P.casesToReach[kind], `${profile}: only ${seen[kind]} cases with ${kind} (want ${P.casesToReach[kind]})`);
   } finally { fs.rmSync(tmp, {recursive: true, force: true}); }
 });

@@ -1,18 +1,10 @@
-// Browser tests of a rendered SkillFlow page and of the editor page (node:test).
-// viewer.browser.<k>.test.mjs run this suite in parallel processes; each process registers every SHARDS-th test.
-// Headless Chrome through the DevTools protocol over Node's built-in WebSocket: no packages.
-// Chrome: CHROME_BIN, else the macOS default install, else google-chrome / chromium on PATH.
-// SKILLFLOW_BROWSER=required (the default when CI is set) fails when Chrome is missing or cannot start;
-// SKILLFLOW_BROWSER=optional (the default elsewhere) skips the tests and says why.
 import assert from "node:assert/strict";
-import {spawn} from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import {after, before, describe, test as nodeTest} from "node:test";
-import {pathToFileURL} from "node:url";
 import zlib from "node:zlib";
+import {block, CHROME, chrome, CLICK, COMMENT_LINES, COMMENT_NODE, CURSOR, DRAWN, editor, EDITOR, EXAMPLE, fresh, HOSTILE, inChrome, lineOf, MODE, PICK, render, REQUIRED, ROUTE_FLOW, saveAsAnotherEditor, SELECT, SET, sleep, STATUS, SUGGESTIONS_AS_YOU_TYPE, test, TEXT, tmp, TYPE, unavailable, url, vim, VIM_OFF, VIM_ON, vimCases, vimEditor, VT, withBlock} from "./browser.mjs";
 import {dataCases} from "./data-paths.cases.mjs";
 import {SKILL, skillUrl} from "./skill-path.mjs";
 const {startEditor} = await import(skillUrl("scripts/edit.mjs"));
@@ -20,239 +12,11 @@ const {formatFlow} = await import(skillUrl("scripts/fmt.mjs"));
 const {main} = await import(skillUrl("scripts/skillflow.mjs"));
 const {check, installedVersion} = await import(skillUrl("scripts/validate.mjs"));
 
-// the flow that most tests draw: a small release-notes flow, apart from the Help example so that Help can change
-const EXAMPLE = fs.readFileSync(path.join(import.meta.dirname, "fixtures", "release-notes.fixture"), "utf8");
-const HOSTILE = "</script><img src=x onerror=\"window.pwned=1\"> & <b>bold</b>";
-
-function findChrome() {
-  if (process.env.CHROME_BIN) return fs.existsSync(process.env.CHROME_BIN) ? process.env.CHROME_BIN : null;
-  const mac = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-  if (fs.existsSync(mac)) return mac;
-  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
-    for (const name of ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"]) {
-      if (dir && fs.existsSync(path.join(dir, name))) return path.join(dir, name);
-    }
-  }
-  return null;
-}
-const CHROME = findChrome();
-const REQUIRED = (process.env.SKILLFLOW_BROWSER ?? (process.env.CI ? "required" : "optional")) === "required";
-const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-const [SHARD, SHARDS] = globalThis.skillflowShard ?? [0, 1];
-let order = 0;
-const test = (...args) => { if (order++ % SHARDS === SHARD) nodeTest(...args); };
-
-async function launch(retry) {
-  // a busy machine can start Chrome slowly: one more try with a fresh profile before the run fails. Without `retry` (the first
-  // launch of an optional run) it fails at once, so a place where Chrome cannot start at all skips after 30 s, not 60 s
-  try { return await launchOnce(); } catch (error) { if (!retry) throw error; return launchOnce(); }
-}
-
-const chromesThatKeepThisProcessAlive = new Set();
-const killAll = () => { for (const child of chromesThatKeepThisProcessAlive) child.kill("SIGKILL"); chromesThatKeepThisProcessAlive.clear(); };
-
-async function launchOnce() {
-  const MOUSE_FOR_THE_HOVER_PREVIEW_ALSO_ON_LINUX_CI = "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4";
-  const textIfWrittenYet = (path) => { try { return fs.readFileSync(path, "utf8"); } catch { return ""; } };
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "skillflow-chrome-"));
-  const child = spawn(CHROME, ["--headless=new", "--disable-gpu", "--disable-extensions", "--no-first-run", "--no-default-browser-check",
-    MOUSE_FOR_THE_HOVER_PREVIEW_ALSO_ON_LINUX_CI,
-    "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], {stdio: "ignore"});
-  chromesThatKeepThisProcessAlive.add(child);
-  const exited = new Promise((done) => child.once("exit", () => { chromesThatKeepThisProcessAlive.delete(child); done(); }));
-  const leaveNoProcessOfAFailedStart = async () => { child.kill("SIGKILL"); await exited; };
-  let ws;
-  try {
-    let portAndBrowserPath = null;
-    for (let i = 0; i < 300 && !portAndBrowserPath; i++) {
-      portAndBrowserPath = /^(\d+)\n(\/devtools\/browser\/\S+)/.exec(textIfWrittenYet(path.join(profile, "DevToolsActivePort")));
-      if (!portAndBrowserPath) await sleep(100);
-    }
-    if (!portAndBrowserPath) throw new Error("Chrome did not open its DevTools port in 30 s");
-    ws = new WebSocket(`ws://127.0.0.1:${portAndBrowserPath[1]}${portAndBrowserPath[2]}`);
-    await new Promise((done, fail) => { ws.onopen = done; ws.onerror = () => fail(new Error("cannot connect to Chrome")); });
-  } catch (error) {
-    await leaveNoProcessOfAFailedStart();
-    fs.rmSync(profile, {recursive: true, force: true, maxRetries: 10, retryDelay: 200});
-    throw error;
-  }
-  let id = 0;
-  const pending = new Map(), dialogs = [];
-  const send = (method, params = {}, sessionId) => new Promise((done, fail) => {
-    const call = ++id, failInsteadOfStalling = setTimeout(() => { pending.delete(call); fail(new Error(`${method}: no answer from Chrome in 60 s`)); }, 60000);
-    pending.set(call, {done: (value) => { clearTimeout(failInsteadOfStalling); done(value); }, fail: (error) => { clearTimeout(failInsteadOfStalling); fail(error); }});
-    ws.send(JSON.stringify({id: call, method, params, sessionId}));
-  });
-  const failEveryOpenCallOfACrashedChrome = () => { for (const {fail} of pending.values()) fail(new Error("the connection to Chrome closed")); pending.clear(); };
-  ws.onclose = failEveryOpenCallOfACrashedChrome;
-  const acceptLeaveDialogThatBlocksReload = (dialog, sessionId) => { dialogs.push(dialog); send("Page.handleJavaScriptDialog", {accept: true}, sessionId); };
-  ws.onmessage = ({data}) => {
-    const m = JSON.parse(data);
-    if (m.id && pending.has(m.id)) {
-      const {done, fail} = pending.get(m.id);
-      pending.delete(m.id);
-      if (m.error) fail(new Error(m.error.message)); else done(m.result);
-    } else if (m.method === "Page.javascriptDialogOpening") {
-      acceptLeaveDialogThatBlocksReload(m.params, m.sessionId);
-    } else if (m.method === "Network.requestWillBeSent") urlsAskedForOffline.push(m.params.request.url);
-  };
-  const urlsAskedForOffline = [];
-  async function open(url, usableExpression = "typeof window.skillflow.review === 'function'") {
-    const {targetId} = await send("Target.createTarget", {url: "about:blank"});
-    const {sessionId} = await send("Target.attachToTarget", {targetId, flatten: true});
-    await send("Page.enable", {}, sessionId);
-    // every page starts in one window size. Without this it is the default of headless Chrome, which differs between macOS and Linux,
-    // and the editor's start layout turns at 760px. 756x469 is the macOS default, which the tests were written against.
-    await send("Emulation.setDeviceMetricsOverride", {width: 756, height: 469, deviceScaleFactor: 1, mobile: false}, sessionId);
-    const page = {
-      dialogs,
-      close: () => send("Target.closeTarget", {targetId}),
-      async eval(expression) {
-        const r = await send("Runtime.evaluate", {expression, awaitPromise: true, returnByValue: true}, sessionId);
-        if (r.exceptionDetails) throw new Error(`page: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
-        return r.result.value;
-      },
-      async until(expression, ms = 10000) {
-        let last;
-        for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) {
-          try { last = await page.eval(expression); } catch (e) { last = e.message; continue; }
-          if (last) return;
-        }
-        throw new Error(`timed out waiting for ${expression}; last value: ${JSON.stringify(last)}`);
-      },
-      async go(target) {
-        await send("Page.navigate", {url: target}, sessionId);
-        await page.until(`document.readyState === 'complete' && ${usableExpression}`);
-      },
-      async phone(width, height) {
-        await send("Emulation.setDeviceMetricsOverride", {width, height, deviceScaleFactor: 3, mobile: true}, sessionId);
-        await send("Emulation.setTouchEmulationEnabled", {enabled: true}, sessionId);
-        await page.reload();
-      },
-      async size(width, height) {
-        await send("Emulation.setDeviceMetricsOverride", {width, height, deviceScaleFactor: 1, mobile: false}, sessionId);
-        await page.reload();
-      },
-      async resizeAndKeepWhatThePageBuilt(width, height) {
-        await send("Emulation.setDeviceMetricsOverride", {width, height, deviceScaleFactor: 1, mobile: false}, sessionId);
-      },
-      async media(media) {
-        await send("Emulation.setEmulatedMedia", {media}, sessionId);
-      },
-      async fontSize(px) {
-        await send("Page.setFontSizes", {fontSizes: {standard: px}}, sessionId);
-        await page.reload();
-      },
-      async touch(type, points) {
-        await send("Input.dispatchTouchEvent", {type, touchPoints: points.map(([x, y], id) => ({x, y, id}))}, sessionId);
-      },
-      async mouse(type, x, y) {
-        await send("Input.dispatchMouseEvent", {type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1}, sessionId);
-      },
-      async key(key, code, windowsKeyCodeForDefaultActions) {
-        for (const type of ["rawKeyDown", "keyUp"]) await send("Input.dispatchKeyEvent", {type, key, code, windowsVirtualKeyCode: windowsKeyCodeForDefaultActions}, sessionId);
-      },
-      async command(name, modifiers = 0) {
-        await send("Input.dispatchKeyEvent", {type: "rawKeyDown", commands: [name], modifiers}, sessionId);
-      },
-      // a real key as a keyboard gives it: keydown with its text, so a key that the page does not take types it.
-      // modifiers: Alt 1, Ctrl 2, Meta 4, Shift 8; a capital letter has Shift. `at`: the place of the key (its code), for a layout without Latin letters
-      async press(key, modifiers = 0, at) {
-        const named = {Escape: [27], Enter: [13, "\r"], Tab: [9], Backspace: [8], Delete: [46], ArrowDown: [40], ArrowLeft: [37]}[key];
-        if (/^[A-Z]$/.test(key)) modifiers |= 8;
-        const text = named ? named[1] : modifiers & 7 ? undefined : key;
-        const code = at ?? (named ? key : /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : /^\d$/.test(key) ? `Digit${key}` : undefined);
-        const windowsVirtualKeyCode = named ? named[0] : /^[a-z\d]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : undefined;
-        await send("Input.dispatchKeyEvent", {type: text ? "keyDown" : "rawKeyDown", key, code, windowsVirtualKeyCode, modifiers, text, unmodifiedText: text}, sessionId);
-        await send("Input.dispatchKeyEvent", {type: "keyUp", key, code, windowsVirtualKeyCode, modifiers}, sessionId);
-      },
-      ime: (text) => send("Input.insertText", {text}, sessionId),
-      async offline() {
-        await send("Network.enable", {}, sessionId);
-        await send("Network.emulateNetworkConditions", {offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1}, sessionId);
-        urlsAskedForOffline.length = 0;
-      },
-      requests: () => [...urlsAskedForOffline],
-      async charWithBeforeinputAndInput(text) {
-        for (const event of [{type: "rawKeyDown", key: text}, {type: "char", text}, {type: "keyUp", key: text}]) await send("Input.dispatchKeyEvent", event, sessionId);
-      },
-      async pdf() {
-        const {data} = await send("Page.printToPDF", {preferCSSPageSize: true, printBackground: true}, sessionId);
-        return Buffer.from(data, "base64");
-      },
-      async reload() {
-        await page.eval("window.__old = true");
-        await send("Page.reload", {}, sessionId);
-        await page.until(`!window.__old && document.readyState === 'complete' && ${usableExpression}`);
-      },
-    };
-    await page.go(url);
-    return page;
-  }
-  return {open, async close() {
-    // a killed Chrome leaves helper processes that still write into the profile (ENOTEMPTY on Linux CI): ask it to quit first
-    await Promise.race([send("Browser.close").catch(() => {}), sleep(3000)]);
-    if (await Promise.race([exited.then(() => true), sleep(5000).then(() => false)]) === false) { child.kill("SIGKILL"); await exited; }
-    ws.close();
-    fs.rmSync(profile, {recursive: true, force: true, maxRetries: 10, retryDelay: 200});
-  }};
-}
-
-function render(dir, flow, name = "demo", page = `${name}.html`) {
-  const skill = path.join(dir, name);
-  fs.mkdirSync(path.join(skill, "scripts"), {recursive: true});
-  fs.writeFileSync(path.join(skill, "SKILL.md"), "# demo\n");
-  fs.writeFileSync(path.join(skill, "scripts", "collect.sh"), "");
-  fs.writeFileSync(path.join(skill, "flow.kdl"), flow);
-  const out = path.join(dir, page);
-  const log = console.log;
-  console.log = () => {};
-  try { assert.equal(main(["render", path.join(skill, "flow.kdl"), "-o", out]), 0); } finally { console.log = log; }
-  return out;
-}
-const url = (file) => pathToFileURL(file).href;
-const lineOf = (text, fragment) => text.split("\n").findIndex((line) => line.includes(fragment)) + 1;
-const block = (html) => /id="sf-comments">([\s\S]*?)<\/script>/.exec(html)[1];
-const withBlock = (html, json) => html.replace(/(id="sf-comments">)[\s\S]*?(<\/script>)/, (_, a, b) => a + json.replace(/</g, "\\u003c") + b);
-
-const SELECT = (from, to) => `(() => { document.getElementById('vt-source').click();
-  const sn = (l) => document.querySelector('.sl[data-line="' + l + '"] .sn');
-  sn(${from}).click(); sn(${to}).dispatchEvent(new MouseEvent('click', {bubbles: true, shiftKey: true}));
-  return document.querySelector('.pickbar > label').textContent + '|' + (document.activeElement.tagName === 'TEXTAREA'); })()`;
-const COMMENT_LINES = (words, tag) => `(() => {
-  const bar = document.querySelector('.pickbar');
-  bar.querySelector('textarea').value = ${JSON.stringify(words)};
-  ${tag ? `[...bar.querySelectorAll('.ichip')].find((c) => c.textContent === ${JSON.stringify(tag)}).click();` : ""}
-  [...bar.querySelectorAll('.btn')].find((b) => b.textContent === 'Add comment').click(); return true; })()`;
-const COMMENT_NODE = (name, words) => `(() => { document.getElementById('vt-graph').click();
-  const card = [...document.querySelectorAll('.node')].find((n) => n.querySelector('.nm') && n.querySelector('.nm').textContent === ${JSON.stringify(name)});
-  card.click();
-  const box = [...document.querySelectorAll('.panel .composer')].pop();
-  box.querySelector('textarea').value = ${JSON.stringify(words)};
-  [...box.querySelectorAll('.btn')].find((b) => b.textContent === 'Add comment').click(); return true; })()`;
-const STATUS = "document.querySelector('.sstat .full').textContent";
-const ROUTE_FLOW = "skillflow 1.0\n\ncontext {\n    invariant \"The report is never sent before the user approves it.\"\n}\n\ndecide mode \"Help or build?\" by=llm {\n    when help {\n        end \"help answered\"\n    }\n}\nstep check-tools by=code\nphase gather \"Collect the facts.\" {\n    step read-files by=llm {\n        output facts\n    }\n    gate approve-facts \"Are the facts right?\"\n}\nphase write \"Write the report.\" {\n    step draft by=llm {\n        input facts\n        output report\n    }\n    step lint by=code\n}\nstep deliver by=llm\n";
-
 test("browser tests run where they are required", {skip: REQUIRED ? false : "SKILLFLOW_BROWSER is optional here"}, () => {
   assert.ok(CHROME, "no Chrome: set CHROME_BIN, or SKILLFLOW_BROWSER=optional to skip the browser tests");
 });
 
-// timeout: a backstop, so a hang fails the run instead of stalling it; the whole suite takes about 2.5 minutes in one process
-describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN to run the browser tests", timeout: 15 * 60 * 1000}, () => {
-  let tmp, chrome, unavailable = null;
-  before(async () => {
-    tmp = fs.mkdtempSync(path.join(os.tmpdir(), "skillflow-browser-"));
-    try { chrome = await launch(REQUIRED); } catch (error) {
-      if (REQUIRED) throw error;
-      unavailable = `Chrome could not start: ${error.message}`;
-    }
-  });
-  after(() => fs.rmSync(tmp, {recursive: true, force: true}));
-  // Chrome started once already, so a launch that fails now is a slow start, in either mode: always try once more
-  const fresh = async () => { await chrome?.close(); chrome = await launch(true); return chrome; };
-  after(() => chrome?.close());
-  after(killAll);
-
+inChrome("viewer in Chrome", () => {
   test("comment on lines: select, add, show, export, keep after reload", async (t) => {
     if (unavailable) return t.skip(unavailable);
     const file = render(tmp, EXAMPLE, "lines");
@@ -608,11 +372,10 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       const deleted = (window.skillflow.review().match(/<comment /g) || []).length;
       document.querySelector('.toast .tbtn').click();
       const restored = (window.skillflow.review().match(/<comment /g) || []).length;
-      // an unsent draft in the foot composer survives a change to another comment of the card
       card.click(); const ta = document.querySelector('.pfoot textarea'); ta.value = 'keep me'; ta.dispatchEvent(new Event('input'));
       document.querySelector('.panel .cmt [aria-label="Delete this comment"]').click();
-      return { closed, focused, badge, filtered, deleted, restored, draft: document.querySelector('.pfoot textarea').value }; })()`);
-    assert.deepEqual(got, {closed: true, focused: true, badge: "var(--fail)", filtered: 1, deleted: 1, restored: 2, draft: "keep me"});
+      return { closed, focused, badge, filtered, deleted, restored, unsentDraftAfterAnotherCommentWent: document.querySelector('.pfoot textarea').value }; })()`);
+    assert.deepEqual(got, {closed: true, focused: true, badge: "var(--fail)", filtered: 1, deleted: 1, restored: 2, unsentDraftAfterAnotherCommentWent: "keep me"});
   });
 
   test("Phase descriptions show the full text, reserve space and toggle without folding", async (t) => {
@@ -693,11 +456,10 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       for (let i = 0; i < 12; i++) { vp.dispatchEvent(new KeyboardEvent('keydown', { key: '-', bubbles: true })); if (seen[seen.length - 1] !== canvas.dataset.lod) seen.push(canvas.dataset.lod); }
       out.levels = seen;
       out.far = { tile: getComputedStyle(document.querySelector('.gtile')).display, card: getComputedStyle(document.querySelector('.node.ing')).visibility };
-      // a relayout at a far zoom still measures cards with their prose: at 1:1 nothing is cut off
       btn.click(); [...document.querySelectorAll('.zoombar .tb')].find((b) => b.textContent === '1:1').click();
-      out.near = [...document.querySelectorAll('.node.by-code, .node.by-llm')].every((d) => { const h = d.offsetHeight; d.style.height = ''; const natural = d.offsetHeight; d.style.height = h + 'px'; return natural <= h + 1; });
+      out.proseWholeAfterARelayoutAtAFarZoom = [...document.querySelectorAll('.node.by-code, .node.by-llm')].every((d) => { const h = d.offsetHeight; d.style.height = ''; const natural = d.offsetHeight; d.style.height = h + 'px'; return natural <= h + 1; });
       return out; })()`);
-    assert.deepEqual(got, {off: {cards: 0, note: "Retry once, then continue."}, on: {cards: 1, notes: 0, pressed: "true"}, levels: ["full", "name", "phase"], far: {tile: "grid", card: "hidden"}, near: true});
+    assert.deepEqual(got, {off: {cards: 0, note: "Retry once, then continue."}, on: {cards: 1, notes: 0, pressed: "true"}, levels: ["full", "name", "phase"], far: {tile: "grid", card: "hidden"}, proseWholeAfterARelayoutAtAFarZoom: true});
   });
 
   test("a catch that holds only an end is a stop footnote; Failures draws its catch and end cards", async (t) => {
@@ -712,11 +474,13 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       btn.click();
       out.on = { fails: q('.node.k-catch'), ends: q('.node.k-end'), notes: notes().length };
       btn.click();
-      // the footnoted end still has a place: a link to it lands on its step
       out.check = Object.keys(window.skillflow.check()).filter((k) => k !== 'size' && window.skillflow.check()[k].length);
+      document.querySelector('.rstop').click();
+      [...document.querySelectorAll('.panel button')].find((b) => b.textContent.includes('Report the outage.')).click();
+      out.linkToTheFootnotedEndLandsOn = document.activeElement.matches('.node') && document.activeElement.querySelector('.nm').textContent;
       return out; })()`);
     assert.deepEqual(got, {off: {fails: 1, ends: 1, notes: ["■ catch → stop | Report the outage.", "■ catch → stop | the flow stops"], count: "Failures2"},
-      on: {fails: 3, ends: 3, notes: 0}, check: []});
+      on: {fails: 3, ends: 3, notes: 0}, check: [], linkToTheFootnotedEndLandsOn: "fetch"});
   });
 
   const TOOLBAR = `(() => {
@@ -753,21 +517,20 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     return { bar: shown(z), inToolbar: !!z.closest('.tools, .tmenu'), corner: s.right - zr.right <= 24 && s.bottom - zr.bottom <= 24,
       minimap: shown(m) ? zr.top >= mr.bottom && zr.top - mr.bottom <= 12 && Math.abs(zr.right - mr.right) <= 1 : 'hidden',
       legend: shown(l) ? apart(l.getBoundingClientRect(), zr) && apart(l.getBoundingClientRect(), mr) : 'hidden',
-      // the legend's rows, then the rows of its two groups (edge kinds, highlight roles)
-      rows: shown(l) ? [rows(l), ...[...l.children].map(rows)] : 'hidden' }; })()`;
+      rowsOfLegendThenEdgeKindsThenRoles: shown(l) ? [rows(l), ...[...l.children].map(rows)] : 'hidden' }; })()`;
 
   test("the zoom bar sits under the minimap in the canvas corner and stays on a phone", async (t) => {
     if (unavailable) return t.skip(unavailable);
     const page = await (await fresh()).open(url(render(tmp, EXAMPLE, "zoombar")));
     await page.size(1280, 800);
-    assert.deepEqual(await page.eval(ZOOMBAR), {bar: true, inToolbar: false, corner: true, minimap: true, legend: true, rows: [1, 1, 1]}, "wide: in the corner, under the minimap, the legend in one row");
+    assert.deepEqual(await page.eval(ZOOMBAR), {bar: true, inToolbar: false, corner: true, minimap: true, legend: true, rowsOfLegendThenEdgeKindsThenRoles: [1, 1, 1]}, "wide: in the corner, under the minimap, the legend in one row");
     await page.size(1000, 700);
-    assert.deepEqual(await page.eval(ZOOMBAR), {bar: true, inToolbar: false, corner: true, minimap: true, legend: true, rows: [2, 1, 1]}, "medium: the legend breaks between its groups, never inside one");
+    assert.deepEqual(await page.eval(ZOOMBAR), {bar: true, inToolbar: false, corner: true, minimap: true, legend: true, rowsOfLegendThenEdgeKindsThenRoles: [2, 1, 1]}, "medium: the legend breaks between its groups, never inside one");
     await page.size(800, 700);
-    const narrow = await page.eval(ZOOMBAR); delete narrow.rows;
+    const narrow = await page.eval(ZOOMBAR); delete narrow.rowsOfLegendThenEdgeKindsThenRoles;
     assert.deepEqual(narrow, {bar: true, inToolbar: false, corner: true, minimap: true, legend: true}, "narrow: the legend wraps before the corner");
     await page.size(390, 844);
-    assert.deepEqual(await page.eval(ZOOMBAR), {bar: true, inToolbar: false, corner: true, minimap: "hidden", legend: "hidden", rows: "hidden"}, "phone: the bar stays");
+    assert.deepEqual(await page.eval(ZOOMBAR), {bar: true, inToolbar: false, corner: true, minimap: "hidden", legend: "hidden", rowsOfLegendThenEdgeKindsThenRoles: "hidden"}, "phone: the bar stays");
     const zoom = await page.eval(`(() => { const v = () => document.querySelector('.zoomv').textContent, a = v();
       document.querySelector('[aria-label=Zoom] [aria-label="Zoom in"]').click(); return a !== v(); })()`);
     assert.equal(zoom, true, "Zoom in zooms on a phone");
@@ -833,11 +596,11 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
         clear: Math.round(Math.min(bar.querySelector('.savebox').getBoundingClientRect().left - v.right, v.left - bar.querySelector('.binfo').getBoundingClientRect().right)),
         trailing: Math.round(innerWidth - u.right), scroll: document.documentElement.scrollWidth <= innerWidth }; })()`;
     const order = ["brand", "vswitch", "barutils"];
-    const LONGEST_STATUS_IN_THE_BOLD_ERROR_STATE = ["The file could not be written: the disk is full", "err", true], WIDEST_WINDOW_WITH_THE_SHORT_TEXT = 1000;
+    const LONGEST_STATUS_IN_THE_BOLD_ERROR_STATE = ["The file could not be written: the disk is full", "err", true], WIDEST_WINDOW_WITH_THE_SHORT_TEXT = 1160;
     const STATUS = (text, state) => `(() => { const st = document.querySelector('.sstat'); st.dataset.state = ${JSON.stringify(state)};
       st.querySelector('.full').textContent = st.querySelector('.short').textContent = ${JSON.stringify(text)}; return true; })()`;
     const CUT = `(() => { const e = [...document.querySelectorAll('.sstat .full, .sstat .short')].find((x) => x.getClientRects().length); return e.scrollWidth > e.clientWidth; })()`;
-    for (const w of [1280, 1001, 1000, 761]) {
+    for (const w of [1280, 1161, 1160, 1001, 1000, 761]) {
       await page.size(w, 700);
       for (const [status, state, cut] of [["Not saved to a file yet", "none", w <= WIDEST_WINDOW_WITH_THE_SHORT_TEXT], LONGEST_STATUS_IN_THE_BOLD_ERROR_STATE]) {
         await page.eval(STATUS(status, state));
@@ -901,11 +664,10 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
         const right = (s) => Math.max(...[...document.querySelectorAll(s)].map((e) => e.getBoundingClientRect().right));
         out.panel = right('.panel') <= W + 1 && right('.pbody .prose') <= W + 1 && right('.pfoot .ichip') <= W + 1 && right('.pfoot .btn') <= W + 1;
         out.noZoom = parseFloat(getComputedStyle(document.querySelector('.pfoot textarea')).fontSize) >= 16;
-        // the SkillFlow versions are in About, whose button stays inside the window
-        out.about = right('.brand .binfo') <= W + 1;
+        out.aboutButtonForTheVersionsInside = right('.brand .binfo') <= W + 1;
         return out; })()`);
       assert.deepEqual(got, {page: true, tools: {fits: true, more: true, scenarioFirst: true}, panel: true, noZoom: true,
-        about: true}, `width ${w}`);
+        aboutButtonForTheVersionsInside: true}, `width ${w}`);
     }
   });
 
@@ -1400,13 +1162,17 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       const labels = [...document.querySelectorAll('.rstop')].map((b) => b.getAttribute('aria-label'));
       const tabbable = [...document.querySelectorAll('.rstop')].map((b) => b.tabIndex);
       const fades = ['fade-l', 'fade-r'].filter((c) => document.querySelector('.stops').classList.contains(c));
-      // zoomed in, the stop lies below the first screen, so reaching it takes a scroll
-      const zoomIn = document.querySelector('.zoombar [aria-label="Zoom in"]');
-      for (let i = 0; i < 4; i++) zoomIn.click();
-      vp.scrollTo({top: 0, left: 0});
-      // a background tab draws few frames, so a smooth scroll would not finish here: scroll at once
-      const scrollTo = Element.prototype.scrollTo;
-      Element.prototype.scrollTo = function (o) { return scrollTo.call(this, Object.assign({}, o, {behavior: 'auto'})); };
+      const zoomInUntilTheStopTakesAScroll = () => {
+        const zoomIn = document.querySelector('.zoombar [aria-label="Zoom in"]');
+        for (let i = 0; i < 4; i++) zoomIn.click();
+        vp.scrollTo({top: 0, left: 0});
+      };
+      const scrollAtOnceInATabThatDrawsFewFrames = () => {
+        const scrollTo = Element.prototype.scrollTo;
+        Element.prototype.scrollTo = function (o) { return scrollTo.call(this, Object.assign({}, o, {behavior: 'auto'})); };
+      };
+      zoomInUntilTheStopTakesAScroll();
+      scrollAtOnceInATabThatDrawsFewFrames();
       stop(2).click();
       await new Promise((done) => setTimeout(done, 1200));
       const title = document.querySelector('.phead h2').textContent, pressed = stop(2).getAttribute('aria-pressed');
@@ -1845,13 +1611,12 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       key('+'); out.lit = [...menu.querySelectorAll('kbd.lit')].map((k) => k.textContent); out.zoomSame = document.querySelector('.zoomv').textContent === zoom;
       key('+', 'keyup'); out.unlit = menu.querySelectorAll('kbd.lit').length;
       key('?'); out.closed = !menu.matches(':popover-open');
-      // a key released while the card is open reaches nothing else
       let heard = 0; const spy = () => { heard++; }; document.addEventListener('keyup', spy);
-      key('?'); key(' ', 'keyup'); document.removeEventListener('keyup', spy); out.keyupHeld = heard; menu.hidePopover();
+      key('?'); key(' ', 'keyup'); document.removeEventListener('keyup', spy); out.keyupsPastTheOpenCard = heard; menu.hidePopover();
       document.getElementById('vt-source').click(); document.querySelector('.kbtn').click(); out.source = groups()[0]; menu.hidePopover();
       out.help = !!document.querySelector('#v-help details.keys');
       return out; })()`);
-    assert.deepEqual(got, {before: false, button: true, open: true, graph: ["Graph", "this view"], lit: ["+"], zoomSame: true, unlit: 0, closed: true, keyupHeld: 0, source: "Source", help: false});
+    assert.deepEqual(got, {before: false, button: true, open: true, graph: ["Graph", "this view"], lit: ["+"], zoomSame: true, unlit: 0, closed: true, keyupsPastTheOpenCard: 0, source: "Source", help: false});
   });
 
   test("Overview links both ways: takes and gives, where data acts, numbered rules; a card lists its rules and the data it names; a hover previews", async (t) => {
@@ -1893,11 +1658,10 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       document.querySelector('[aria-label="Clear highlight"]').click();
       document.querySelector('[data-hl="data:report"]').click();
       out.report = document.querySelector('.hl > span').textContent;
-      // plan was a mention a moment ago; as the output of report it carries only the output ring
-      out.planRoles = [...[...document.querySelectorAll('.node')].find((n) => name(n) === 'plan').classList].filter((c) => /^r-/.test(c));
+      out.rolesOfPlanThatWasAMentionBefore = [...[...document.querySelectorAll('.node')].find((n) => name(n) === 'plan').classList].filter((c) => /^r-/.test(c));
       return out; })()`);
     assert.deepEqual(got, {fails: "Failures1", chip: "data feature · 2 mentions", mentions: ["plan", "tell"], panel: [["named", "feature", "Restate the feature goal."], ["named", "Feature", "Say how the Feature went."]],
-      first: ["plan", "1/2"], second: ["tell", "2/2"], empty: ["data unused · no card names it", 0, true], report: "data report · 1 output · 1 input", planRoles: ["r-output"]});
+      first: ["plan", "1/2"], second: ["tell", "2/2"], empty: ["data unused · no card names it", 0, true], report: "data report · 1 output · 1 input", rolesOfPlanThatWasAMentionBefore: ["r-output"]});
   });
 
   test("prose that spans lines shows its Markdown: lists inside lists, bold, italic and code, on the card, in the panel and in Scenario", async (t) => {
@@ -1927,15 +1691,17 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       scenario: ["Check the draft before it goes out:", "Send the file_name_here report.", "The flow is complete."]});
   });
 
-  test("the save status: the full text on a wide page, the short text at 1000px or less, never the dot alone", async (t) => {
+  test("the save status: the full text, not cut, down to 1161px, the short text at 1160px or less, never the dot alone", async (t) => {
     if (unavailable) return t.skip(unavailable);
     const page = await (await fresh()).open(url(render(tmp, EXAMPLE, "status-short")));
     const SEEN = `(() => { const box = document.querySelector('.sstat').getBoundingClientRect(), seen = (s) => { const e = document.querySelector('.sstat ' + s), r = e.getBoundingClientRect();
-        return r.width > 0 && r.right <= box.right + 0.5 ? e.textContent : null; };
+        return r.width > 0 && r.right <= box.right + 0.5 && e.scrollWidth <= e.clientWidth + 1 ? e.textContent : null; };
       return { full: seen('.full'), short: seen('.short'), width: Math.round(box.width) <= 110, scroll: document.documentElement.scrollWidth <= innerWidth }; })()`;
-    await page.size(1280, 700);
-    assert.deepEqual(await page.eval(SEEN), {full: "Not saved to a file yet", short: null, width: false, scroll: true}, "width 1280");
-    for (const w of [1000, 800, 761]) {
+    for (const w of [1280, 1161]) {
+      await page.size(w, 700);
+      assert.deepEqual(await page.eval(SEEN), {full: "Not saved to a file yet", short: null, width: false, scroll: true}, `width ${w}`);
+    }
+    for (const w of [1160, 1061, 1001, 1000, 831, 830, 761]) {
       await page.size(w, 700);
       assert.deepEqual(await page.eval(SEEN), {full: null, short: "Not saved", width: true, scroll: true}, `width ${w}`);
     }
@@ -1943,6 +1709,15 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.phone(w, 700);
       assert.deepEqual(await page.eval(SEEN), {full: null, short: "Not saved", width: true, scroll: true}, `a phone, width ${w}`);
     }
+    const {url: address, close} = await editor("ed-status-short");
+    try {
+      const editing = await (await fresh()).open(address, DRAWN);
+      for (const [w, full, short] of [[1500, "Review page not exported yet", null], [1440, "Review page not exported yet", null], [1261, "Review page not exported yet", null], [1260, null, "Not exported"], [1001, null, "Not exported"], [831, null, "Not exported"], [830, null, "Not exported"], [761, null, "Not exported"]]) {
+        await editing.size(w, 700);
+        const seen = await editing.eval(SEEN);
+        assert.deepEqual([seen.full, seen.short, seen.scroll], [full, short, true], `the longest status, on an edit page, width ${w}`);
+      }
+    } finally { await close(); }
   });
 
   test("Help address: #h-<section> opens Help at that section, in a page and in the editor; leaving Help drops it", async (t) => {
@@ -2043,7 +1818,9 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     const wide = await page.eval(SCALE);
     assert.ok(narrow <= 0.6 && wide >= 0.8, `the scale at 800px is ${narrow}, and at 1440px it is ${wide}`);
     await page.phone(390, 844);
-    assert.deepEqual(await page.eval(`(() => { document.getElementById('vt-help').click();  // the phone size loads the page again
+    const OPEN_HELP_AGAIN_AFTER_THE_RELOAD = CLICK("vt-help");
+    await page.eval(OPEN_HELP_AGAIN_AFTER_THE_RELOAD);
+    assert.deepEqual(await page.eval(`(() => {
       const help = document.getElementById('v-help'), box = document.getElementById('help-example').getBoundingClientRect();
       return { scroll: help.scrollWidth <= help.clientWidth && document.documentElement.scrollWidth <= innerWidth, inside: box.left >= 0 && box.right <= innerWidth,
         stacked: document.querySelector('.exgraph').getBoundingClientRect().top >= document.querySelector('.excode').getBoundingClientRect().bottom - 1 }; })()`),
@@ -2126,9 +1903,8 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     if (unavailable) return t.skip(unavailable);
     const three = (b) => `decide d "Which?" by=llm {\n  when a {\n    step a1 by=llm\n  }\n  when b {\n${b}  }\n  when c {\n    step c1 by=llm\n  }\n}\n`;
     const flows = {
-      // a middle lane: the cards of both side lanes block the end's own line
-      "middle-lane": `skillflow 1.0\nphase p {\n${three('    end "stop b"\n')}  step after by=llm\n}\n`,
-      "middle-lane-nested": `skillflow 1.0\nphase outer {\n  phase inner {\n${three('    end "stop b"\n')}  }\n  step after by=llm\n}\n`,
+      "end-of-the-middle-outcome": `skillflow 1.0\nphase p {\n${three('    end "stop b"\n')}  step after by=llm\n}\n`,
+      "end-of-the-middle-outcome-nested": `skillflow 1.0\nphase outer {\n  phase inner {\n${three('    end "stop b"\n')}  }\n  step after by=llm\n}\n`,
       "trailing-nested": 'skillflow 1.0\nphase outer {\n  step x by=llm\n  phase inner {\n    step y by=llm\n    end "done"\n  }\n}\n',
       "all-lanes-end": 'skillflow 1.0\nphase p {\n  decide d "Which?" by=llm {\n    when a {\n      step a1 by=llm\n      end "a"\n    }\n    when b {\n      end "b"\n    }\n    when c {\n      step c1 by=llm\n      end "c"\n    }\n  }\n}\n',
       example: EXAMPLE,
@@ -2275,10 +2051,9 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       return { heads: [...document.querySelectorAll('.scg-h')].map((h) => [h.querySelector('.rdot').textContent, h.querySelector('.scg-n').textContent]),
         rows: [...document.querySelectorAll('.scg')].map((g) => [...g.querySelectorAll('.sc-row .sc-n')].map((n) => n.textContent).join(',')),
         phaseLines: document.querySelectorAll('.sc-ph').length, headings: document.querySelectorAll('h3.scg-t > button').length,
-        // one line runs through every stop: no stop draws its own
         line: [getComputedStyle(document.querySelector('.scgs'), '::before').content !== 'none', getComputedStyle(document.querySelector('.scg .scl'), '::before').display],
         summaryOnTop: +getComputedStyle(document.querySelector('.scsum')).zIndex > +getComputedStyle(document.querySelector('.scg-h .rdot')).zIndex }; })()`);
-    assert.deepEqual(got.line, [true, "none"], "the run is one line, with the stops on it");
+    assert.deepEqual(got.line, [true, "none"], "one line runs through every stop, and no stop draws its own");
     assert.equal(got.summaryOnTop, true, "a stop number scrolls under the summary, not over it");
     assert.deepEqual(got.heads, [["1", "mode · check-tools"], ["2", "gather"], ["3", "write"], ["4", "deliver"]]);
     assert.deepEqual(got.rows, ["1,2", "3,4", "5,6", "7,"], "each stop holds its own rows in run order; the end row closes the last stop");
@@ -2425,12 +2200,12 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     const page = await (await fresh()).open(url(render(tmp, EXAMPLE, "font")));
     await page.size(1400, 900);
     const STOP_NAME_THAT_COMES_WITH_THE_FIRST_FRAME = "document.querySelector('.rnow').children.length > 0";
+    const TOOLBAR_GROUPS_MOVED_INTO_MORE = "#sf-more *";
     const EVERY_ELEMENT_WITH_A_CARD_IN_THE_PANEL = `(() => { [...document.querySelectorAll('.node')].find((n) => n.querySelector('.nm') && n.querySelector('.nm').textContent === 'draft').click();
-      const r = window.skillflow.check();
+      const r = window.skillflow.check(), pairedByNameNotByPlace = (a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]);
       return { lod: document.querySelector('.canvas').dataset.lod, problems: Object.keys(r).filter((k) => k !== 'size' && r[k].length),
-        // the toolbar groups that do not fit move into More, outside .app: count them there, and pair the elements by name, not by place
-        sizes: [...document.querySelectorAll('.app, .app *, #sf-more *')].map((e) => [(e.className.baseVal ?? e.className) + '|' + e.tagName + '|' + (e.textContent || '').slice(0, 24), parseFloat(getComputedStyle(e).fontSize)])
-          .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1])) }; })()`;
+        sizes: [...document.querySelectorAll('.app, .app *, ${TOOLBAR_GROUPS_MOVED_INTO_MORE}')].map((e) => [(e.className.baseVal ?? e.className) + '|' + e.tagName + '|' + (e.textContent || '').slice(0, 24), parseFloat(getComputedStyle(e).fontSize)])
+          .sort(pairedByNameNotByPlace) }; })()`;
     await page.until(STOP_NAME_THAT_COMES_WITH_THE_FIRST_FRAME);
     const base = await page.eval(EVERY_ELEMENT_WITH_A_CARD_IN_THE_PANEL);
     await page.fontSize(20);
@@ -2443,24 +2218,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     assert.ok(base.sizes.some(([name]) => name.startsWith("nm|")) && base.sizes.some(([name]) => name.startsWith("phead|")), "the card name and the panel head are measured");
   });
 
-  const DRAWN = "Number(document.documentElement.dataset.renders) >= 1";
-  async function editor(name) {
-    const skill = path.join(tmp, name), flow = path.join(skill, "flow.kdl");
-    fs.mkdirSync(path.join(skill, "scripts"), {recursive: true});
-    fs.writeFileSync(path.join(skill, "SKILL.md"), "# demo\n");
-    fs.writeFileSync(path.join(skill, "scripts", "collect.sh"), "");
-    fs.writeFileSync(flow, EXAMPLE);
-    return {skill, flow, ...(await startEditor(flow, skill))};
-  }
-  const saveAsAnotherEditor = (flow, text) => { fs.writeFileSync(flow + ".swap", text); fs.renameSync(flow + ".swap", flow); };
-  const TYPE = (text) => `(() => { const area = document.getElementById('src'); area.focus(); area.value = ${JSON.stringify(text)}; area.dispatchEvent(new Event('input', {bubbles: true})); return true; })()`;
-  const TEXT = "document.getElementById('src').value";
-  const EDITOR = `(() => { const root = document.documentElement, id = (name) => document.getElementById(name);
-    return { status: root.dataset.status, renders: Number(root.dataset.renders), marks: [Number(root.dataset.added), Number(root.dataset.changed)], dirty: root.hasAttribute('data-dirty'), outside: root.hasAttribute('data-outside'),
-      title: document.title, main: id('st-main').textContent, file: id('st-file').textContent, banner: id('sf-stale') ? id('sf-stale').textContent : null, count: id('sf-live') ? id('sf-live').textContent : null,
-      problems: [...id('problems').querySelectorAll('[data-index]')].map((b) => b.textContent), nodes: document.querySelectorAll('.canvas .node').length, focus: document.activeElement.id, view: [(document.querySelector('.vtab[aria-selected=true]')?.id.slice(3) ?? (document.getElementById('vt-layout').classList.contains('on') ? 'layout' : '')), document.querySelector('main').dataset.split || '', root.querySelector('.vsource').classList.contains('editing') ? 'edit' : 'read'].join(' '), error: root.dataset.pageError ?? null }; })()`;
-  const CLICK = (id) => `(document.getElementById(${JSON.stringify(id)}).click(), true)`;
-  const PICK = (name) => `(document.getElementById('vt-layout').click(), [...document.querySelectorAll('#sf-layout .th')].find((b) => b.textContent === ${JSON.stringify(name)}).click(), true)`;
 
   test("editor: block jumps keep the selection and stay above a phone keyboard in either pane order", async (t) => {
     if (unavailable) return t.skip(unavailable);
@@ -2506,7 +2263,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     } finally { await close(); }
   });
 
-  test("editor: the page runs SkillFlow's own check and render, and its text is set as in the first prototype", async (t) => {
+  test("editor: the page runs SkillFlow's own check and render, and its text is set as in the prototype that the owner chose", async (t) => {
     if (unavailable) return t.skip(unavailable);
     const {url: at, close} = await editor("ed-start");
     try {
@@ -2518,15 +2275,12 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       assert.ok(seen.nodes >= 8, `the graph is drawn: ${seen.nodes} cards`);
       assert.deepEqual(await page.eval(`[document.querySelector('.savebtn .lbl').textContent, document.querySelector('#save .lbl').textContent, document.getElementById('save').getAttribute('aria-label')]`), ["Export review page", "Save", "Save flow"]);
       assert.equal(await page.eval(TEXT), EXAMPLE);
-      // the owner chose the prototype's text rendering on 2026-11-20; these are its measured values. Smoothing and rendering stay the browser's own.
       const font = (selector) => `(() => { const s = getComputedStyle(document.querySelector(${JSON.stringify(selector)}));
         return [s.fontFamily, s.fontSize, s.lineHeight, s.fontWeight, s.letterSpacing, s.tabSize, s.webkitFontSmoothing, s.textRendering, s.fontVariantLigatures, s.fontFeatureSettings].join(' | '); })()`;
-      const mono = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace', rest = "auto | auto | normal | normal";
-      assert.equal(await page.eval(font("#src")), `${mono} | 13px | 20px | 400 | normal | 4 | ${rest}`);
-      assert.equal(await page.eval(font("#hl")), `${mono} | 13px | 20px | 400 | normal | 4 | ${rest}`);
-      assert.equal(await page.eval(font("#gutter .gl.cur")), `${mono} | 13px | 20px | 600 | normal | 4 | ${rest}`);
-      assert.equal(await page.eval(font("#hl .tk-node")), `${mono} | 13px | 20px | 600 | normal | 4 | ${rest}`);
-      assert.equal(await page.eval(font("#hl .tk-arg")), `${mono} | 13px | 20px | 400 | normal | 4 | ${rest}`);
+      const mono = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace', smoothingAndRenderingOfTheBrowser = "auto | auto | normal | normal";
+      const asMeasuredInThePrototype = (weight) => `${mono} | 13px | 20px | ${weight} | normal | 4 | ${smoothingAndRenderingOfTheBrowser}`;
+      for (const [selector, weight] of [["#src", 400], ["#hl", 400], ["#gutter .gl.cur", 600], ["#hl .tk-node", 600], ["#hl .tk-arg", 400]])
+        assert.equal(await page.eval(font(selector)), asMeasuredInThePrototype(weight), selector);
       assert.equal(await page.eval("(() => { const a = document.getElementById('src').getBoundingClientRect(), b = document.getElementById('hl').getBoundingClientRect(); return [a.left - b.left, a.top - b.top, a.width - b.width].join(); })()"), "0,0,0");
     } finally { await close(); }
   });
@@ -2632,14 +2386,14 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     const {url: at, close} = await editor("ed-autosave-held");
     try {
       const page = await (await fresh()).open(at, DRAWN);
-      // the file holds what the last close() wrote, as a native write does; __hold holds the close of the next write
-      await page.eval(`(window.__file = '', window.__closes = 0, window.__hold = false, window.__release = null, window.skillflow.saveTo({ name: 'auto.html', createWritable() {
-        let text = ''; const held = window.__hold; window.__hold = false;
+      const SAVE_TO_A_FILE_THAT_CHANGES_ON_CLOSE_AS_A_NATIVE_ONE = `(window.__fileAfterItsLastClose = '', window.__closes = 0, window.__holdTheNextClose = false, window.__release = null, window.skillflow.saveTo({ name: 'auto.html', createWritable() {
+        let text = ''; const held = window.__holdTheNextClose; window.__holdTheNextClose = false;
         return Promise.resolve({ write(s) { text = s; return Promise.resolve(); }, close() { window.__closes++;
-          if (!held) { window.__file = text; return Promise.resolve(); }
-          return new Promise((done) => { window.__release = () => { window.__file = text; done(); }; }); } }); } }), true)`);
+          if (!held) { window.__fileAfterItsLastClose = text; return Promise.resolve(); }
+          return new Promise((done) => { window.__release = () => { window.__fileAfterItsLastClose = text; done(); }; }); } }); } }), true)`;
+      await page.eval(SAVE_TO_A_FILE_THAT_CHANGES_ON_CLOSE_AS_A_NATIVE_ONE);
       await page.until("window.__closes === 1");
-      await page.eval("(window.__hold = true, true)");
+      await page.eval("(window.__holdTheNextClose = true, true)");
       await page.eval(COMMENT_NODE("collect-changes", "older comment"));
       await page.until("window.__release !== null", 8000);
       const renders = (await page.eval(EDITOR)).renders;
@@ -2650,7 +2404,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await new Promise((done) => setTimeout(done, LONGER_THAN_THE_AUTOSAVE_DELAY));
       assert.equal(await page.eval("window.__closes"), 2);
       await page.eval("(window.__release(), true)");
-      await page.until("window.__closes === 3 && window.__file.includes('newer comment')", 8000);
+      await page.until("window.__closes === 3 && window.__fileAfterItsLastClose.includes('newer comment')", 8000);
       await page.until("document.querySelector('.sstat').dataset.state === 'ok'");
     } finally { await close(); }
   });
@@ -2885,14 +2639,21 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       assert.deepEqual(bare, [], "controls with no tooltip");
       const TIP = "(() => { const tip = document.getElementById('sf-tip'); return tip.matches(':popover-open') ? tip.textContent : null; })()";
       const OVER = (selector) => `(document.querySelector(${JSON.stringify(selector)}).dispatchEvent(new PointerEvent('pointerover', {bubbles: true, pointerType: 'mouse'})), true)`;
-      // the tip waits for the pointer to rest; the next one comes at once
+      const MS_TO_THE_NEXT_TIP = (selector) => `(async () => { const tip = document.getElementById('sf-tip'), shown = tip.textContent, from = performance.now();
+        ${OVER(selector)}; while (tip.textContent === shown) await new Promise((done) => setTimeout(done, 5)); return performance.now() - from; })()`;
+      const MS_THAT_THE_POINTER_RESTS_FOR_THE_FIRST_TIP = 450;
       await page.eval(OVER("#sfe-more .tog"));
       assert.equal(await page.eval(TIP), null, "no tip at the first touch");
       await page.until(`${TIP} !== null`);
       assert.match(await page.eval(TIP), /^Open the list by itself /);
       assert.equal(await page.eval("document.getElementById('auto').getAttribute('aria-describedby')"), "sf-tip", "the field takes the tip as its description");
-      await page.eval("(document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})), true)");
+      for (const next of [".panel-show button", "#sfe-more .tog"]) assert.ok(await page.eval(MS_TO_THE_NEXT_TIP(next)) < MS_THAT_THE_POINTER_RESTS_FOR_THE_FIRST_TIP, "after a tip, the next one does not wait for the pointer to rest");
+      const ESCAPE = "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))";
+      await page.eval(`(${ESCAPE}, true)`);
       assert.deepEqual([await page.eval(TIP), await page.eval("document.getElementById('auto').getAttribute('aria-describedby')")], [null, null]);
+      await page.eval(MS_TO_THE_NEXT_TIP(".panel-show button"));
+      const SOON_AFTER_THE_TIP_WENT = `(async () => { ${ESCAPE}; await new Promise((done) => setTimeout(done, 20)); return ${MS_TO_THE_NEXT_TIP("#sfe-more .tog")}; })()`;
+      assert.ok(await page.eval(SOON_AFTER_THE_TIP_WENT) < MS_THAT_THE_POINTER_RESTS_FOR_THE_FIRST_TIP, "soon after a tip went, the next one does not wait for the pointer to rest");
       await page.eval("(document.querySelector('.panel-show button').focus({focusVisible: true}), true)");
       await page.until(`${TIP} === 'Show details'`);
       await page.eval(CLICK("vt-graph"));
@@ -3040,8 +2801,8 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     await page.until(`${box(".panel")}[2] === 360`);
     await page.size(390, 844);
     await page.eval(PICK("Graph / Source"));
-    // clientHeight: macOS with a mouse shows the bar's scroll bar, which adds 11px to the box and is not a second row
-    await page.until("document.querySelector('.sfe-bar').clientHeight < 60");
+    const HEIGHT_WITHOUT_THE_SCROLL_BAR_OF_MACOS_WITH_A_MOUSE = "document.querySelector('.sfe-bar').clientHeight", LESS_THAN_TWO_ROWS = 60;
+    await page.until(`${HEIGHT_WITHOUT_THE_SCROLL_BAR_OF_MACOS_WITH_A_MOUSE} < ${LESS_THAN_TWO_ROWS}`);
     assert.ok((await page.eval(box(".sfe-status")))[3] < 40);
     const AT_200_PERCENT_ZOOM = [640, 400];
     await page.size(...AT_200_PERCENT_ZOOM);
@@ -3250,7 +3011,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     try {
       const page = await (await fresh()).open(at, DRAWN);
       await page.size(1400, 900);
-      const PUT = (text) => `(document.getElementById('src').focus(), document.execCommand('insertText', false, ${JSON.stringify(text)}), true)`;
+      const INSERT_THAT_THE_BROWSERS_UNDO_RECORDS = (text) => `(document.getElementById('src').focus(), document.execCommand('insertText', false, ${JSON.stringify(text)}), true)`;
       const KEY = (key, more = {}) => `(document.getElementById('src').dispatchEvent(new KeyboardEvent('keydown', Object.assign({key: ${JSON.stringify(key)}, bubbles: true, cancelable: true}, ${JSON.stringify(more)}))), true)`;
       const POP = `(() => { const pop = document.getElementById('pop'), on = pop.querySelector('[aria-selected=true] b');
         return pop.hidden ? null : { items: [...pop.querySelectorAll('li[data-index] b')].map((b) => b.textContent), on: on ? on.textContent : null }; })()`;
@@ -3259,7 +3020,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       const PRESS = "(document.getElementById('src').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})), true)";
       await page.eval("(() => { const a = document.getElementById('src'); a.focus(); a.setSelectionRange(a.value.length, a.value.length); return true; })()");
       assert.equal(await page.eval(POP), null, "a cursor move opens no list");
-      await page.eval(PUT("\n"));
+      await page.eval(INSERT_THAT_THE_BROWSERS_UNDO_RECORDS("\n"));
       const idle = await page.eval(POP);
       assert.deepEqual([idle.on, idle.items.includes("step"), idle.items.includes("input")], [null, true, false], "the nodes of the top level");
       assert.deepEqual(await page.eval("[document.getElementById('pop').getAttribute('role'), document.getElementById('pop-say').textContent.length > 0]"), ["listbox", true]);
@@ -3270,7 +3031,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       assert.equal((await page.eval(POP)).on, idle.items[0]);
       await page.eval(KEY("Escape"));
       assert.equal(await page.eval(POP), null, "Escape closes the list");
-      await page.eval(PUT("st"));
+      await page.eval(INSERT_THAT_THE_BROWSERS_UNDO_RECORDS("st"));
       assert.deepEqual(await page.eval(POP), {items: ["step"], on: "step"});
       await page.eval(KEY("Enter"));
       assert.deepEqual([await page.eval(LINE), await page.eval(PICKED)], ["step ", "name"], "the first field of the template is selected");
@@ -3286,7 +3047,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.eval(KEY("Escape"));
       await page.eval(KEY("Tab"));
       assert.equal(await page.eval(PICKED), "name", "the word again: Tab completes it, and the fields are back");
-      await page.eval(PUT("task"));
+      await page.eval(INSERT_THAT_THE_BROWSERS_UNDO_RECORDS("task"));
       await page.command("undo");
       assert.deepEqual([(await page.eval(TEXT)).includes("step name"), await page.eval(FIELDS)], [true, [0, 0, null]], "Undo at the same length ends the fields");
       await page.command("undo");
@@ -3294,13 +3055,13 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.eval(KEY("Tab"));
       assert.equal(await page.eval(PICKED), "name", "the word again, and the fields are back");
       await page.eval("(() => { const a = document.getElementById('src'), at = a.value.lastIndexOf('step name') + 5; a.setSelectionRange(at, at + 4); return true; })()");
-      await page.eval(PUT("lint"));
+      await page.eval(INSERT_THAT_THE_BROWSERS_UNDO_RECORDS("lint"));
       await page.eval(KEY("Tab"));
       assert.deepEqual([await page.eval(PICKED), await page.eval(POP)], ["llm", {items: ["llm", "code", "human"], on: "llm"}]);
       await page.eval(KEY("ArrowDown"));
       await page.eval(KEY("Enter"));
       assert.deepEqual([await page.eval(LINE), await page.eval(PICKED)], ['step lint by=code "', "what the step does"], "the value goes in, and the next field is selected");
-      await page.eval(PUT("Run the li"));
+      await page.eval(INSERT_THAT_THE_BROWSERS_UNDO_RECORDS("Run the li"));
       assert.equal(await page.eval(POP), null);
       assert.deepEqual(await page.eval(FIELDS), [1, 2, "3/3 · Enter: done"], "the last field: its frame grows with the text");
       await page.eval(KEY("Tab", {shiftKey: true}));
@@ -3317,7 +3078,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.eval(KEY("Enter"));
       assert.deepEqual([await page.eval(LINE), await page.eval(PICKED), await page.eval(FIELDS)], ['step lint by=code "Run the li"', "", [0, 0, null]]);
       assert.match(await page.eval(TEXT), /\nstep lint by=code "Run the li"$/);
-      await page.eval(PUT("\nph"));
+      await page.eval(INSERT_THAT_THE_BROWSERS_UNDO_RECORDS("\nph"));
       await page.eval(KEY("Enter"));
       assert.equal(await page.eval(PICKED), "name");
       await page.eval(KEY("Enter"));
@@ -3327,19 +3088,19 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.eval(KEY("Enter", {shiftKey: true}));
       assert.deepEqual([await page.eval(FIELDS), (await page.eval(TEXT)).endsWith("\nphase name {\n\t\n\t\n}")], [[0, 0, null], true]);
       await page.eval("(() => { const a = document.getElementById('src'), at = a.value.lastIndexOf('\\n}'); a.setSelectionRange(at, at); return true; })()");
-      await page.eval(PUT("en"));
+      await page.eval(INSERT_THAT_THE_BROWSERS_UNDO_RECORDS("en"));
       await page.eval(KEY("Enter"));
       assert.equal(await page.eval(PICKED), "reason");
       await page.eval(KEY("Tab"));
       assert.deepEqual([await page.eval(LINE), await page.eval(FIELDS)], ['\tend "reason"', [0, 0, null]], "Tab in the one field goes to the end of its line");
       await page.eval("(() => { const a = document.getElementById('src'); a.setSelectionRange(a.value.length, a.value.length); return true; })()");
-      await page.eval(PUT('\nstep a "the run ends'));
+      await page.eval(INSERT_THAT_THE_BROWSERS_UNDO_RECORDS('\nstep a "the run ends'));
       await page.eval(KEY("Enter"));
-      await page.eval(PUT('step b "x"'));
+      await page.eval(INSERT_THAT_THE_BROWSERS_UNDO_RECORDS('step b "x"'));
       await page.eval("(() => { const a = document.getElementById('src'); a.setSelectionRange(a.value.length - 1, a.value.length - 1); return true; })()");
       await page.eval(KEY("Enter"));
       assert.match(await page.eval(TEXT), /\nstep a "the run ends"\nstep b "x"\n$/);
-      await page.eval(PUT("\nga"));
+      await page.eval(INSERT_THAT_THE_BROWSERS_UNDO_RECORDS("\nga"));
       await page.eval(KEY("Escape"));
       await page.eval(KEY("Tab"));
       assert.match(await page.eval(TEXT), /\ngate name "question\?"$/, "the one fit goes in");
@@ -3347,7 +3108,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.eval(PRESS);
       assert.deepEqual(await page.eval(FIELDS), [0, 0, null], "a press in the text ends the fields");
       await page.eval("(() => { const a = document.getElementById('src'); a.setSelectionRange(a.value.length, a.value.length); return true; })()");
-      await page.eval(PUT("\n"));
+      await page.eval(INSERT_THAT_THE_BROWSERS_UNDO_RECORDS("\n"));
       await page.eval(KEY("Escape"));
       await page.eval(KEY("Tab"));
       assert.equal(await page.eval(LINE), "\t");
@@ -3357,7 +3118,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.eval(KEY("Tab"));
       assert.equal(await page.eval(LINE), "\t");
       await page.eval(CLICK("auto"));
-      await page.eval(PUT("\n"));
+      await page.eval(INSERT_THAT_THE_BROWSERS_UNDO_RECORDS("\n"));
       assert.equal(await page.eval(POP), null);
       for (const open of [KEY("ArrowDown", {altKey: true}), KEY(" ", {ctrlKey: true, code: "Space"}), CLICK("ask")]) {
         await page.eval(open);
@@ -3365,15 +3126,15 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
         await page.eval(KEY("Escape"));
       }
       assert.equal(await page.eval("localStorage.getItem('skillflow-suggest')"), "off", "the choice is kept");
-      await page.eval(PUT("d"));
+      await page.eval(INSERT_THAT_THE_BROWSERS_UNDO_RECORDS("d"));
       assert.equal(await page.eval(POP), null, "off: a typed word opens no list");
       await page.eval(CLICK("auto"));
-      await page.eval(PUT("e"));
+      await page.eval(INSERT_THAT_THE_BROWSERS_UNDO_RECORDS("e"));
       await page.eval("(document.querySelector('#pop li[data-index]').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, cancelable: true})), true)");
       assert.deepEqual([await page.eval(LINE), await page.eval(PICKED)], ["decide ", "name"]);
       await page.eval(PRESS);
       await page.eval("(() => { const a = document.getElementById('src'); a.setSelectionRange(a.value.length, a.value.length); return true; })()");
-      await page.eval(PUT("\nphase last {"));
+      await page.eval(INSERT_THAT_THE_BROWSERS_UNDO_RECORDS("\nphase last {"));
       await page.eval(KEY("Escape"));
       await page.eval(KEY("Enter"));
       assert.equal(await page.eval(LINE), "\t", "one level more than the line with the brace");
@@ -3394,18 +3155,15 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
           drawn: [getComputedStyle(tab).maskImage.startsWith('url('), getComputedStyle(space).backgroundImage.startsWith('radial-gradient')], pressed: document.getElementById('ws').getAttribute('aria-checked'), kept: localStorage.getItem('skillflow-spaces') }; })()`);
       assert.deepEqual(marks, {tabs: true, spaces: true, drawn: [true, true], pressed: "true", kept: "on"});
       const shown = await page.eval(LAYER);
-      // a span around each space can move a line's end by parts of a pixel; one whole pixel would show as a shift
-      assert.deepEqual([shown[0] === plain[0], Math.abs(shown[1] - plain[1]) <= 1, shown[2], shown[3] === plain[3]], [true, true, plain[2], true], `the marks change no character and no size: ${plain[1]} and ${shown[1]} px wide`);
+      const ROUNDING_OF_THE_SPANS_AROUND_SPACES = 1, PIXEL_THAT_SHOWS_AS_A_SHIFT = 1;
+      assert.deepEqual([shown[0] === plain[0], Math.abs(shown[1] - plain[1]) <= ROUNDING_OF_THE_SPANS_AROUND_SPACES, shown[2], shown[3] === plain[3]], [true, true, plain[2], true], `the marks change no character and no size: ${plain[1]} and ${shown[1]} px wide`);
       const drift = await page.eval("Math.max(...[...document.querySelectorAll('#hl .l')].map((l) => { const r = document.createRange(); r.selectNodeContents(l); return r.getBoundingClientRect().width; }))");
       await page.eval(CLICK("ws"));
       const base = await page.eval("Math.max(...[...document.querySelectorAll('#hl .l')].map((l) => { const r = document.createRange(); r.selectNodeContents(l); return r.getBoundingClientRect().width; }))");
-      assert.ok(Math.abs(drift - base) < 1, `the longest line keeps its width: ${base} and ${drift}`);
+      assert.ok(Math.abs(drift - base) < PIXEL_THAT_SHOWS_AS_A_SHIFT, `the longest line keeps its width: ${base} and ${drift}`);
       await page.eval(CLICK("ws"));
       await page.eval(CLICK("ws"));
       assert.equal(await page.eval("document.querySelectorAll('#hl .wsp, #hl .wtab').length"), 0);
-      // a step of the history goes in as typing does: the browser's Undo takes the step back and Redo makes it again.
-      // The history shows the edit of the text and loses none, no text is lost or doubled, and no text stays selected.
-      // (This test types with real inserts only: a text that a script assigns breaks the browser's own Undo record.)
       const PLACE = "(() => { const a = document.getElementById('src'), s = document.getElementById('scrub'); return [Number(s.value), Number(s.max), a.selectionEnd - a.selectionStart]; })()";
       const whole = await page.eval(TEXT);
       await page.eval(CLICK("h-back"));
@@ -3414,10 +3172,10 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       await page.eval("(document.getElementById('src').focus(), true)");
       await page.command("undo");
       await page.until("Number(document.getElementById('scrub').value) === " + last);
-      assert.deepEqual([await page.eval(TEXT) === whole, await page.eval(PLACE)], [true, [last, last, 0]]);
+      assert.deepEqual([await page.eval(TEXT) === whole, await page.eval(PLACE)], [true, [last, last, 0]], "the browser's Undo takes the history step back: no text is lost, doubled or selected, and no edit is lost");
       await page.command("redo");
       await page.until("Number(document.getElementById('scrub').value) === " + stepped);
-      assert.deepEqual([await page.eval(TEXT) === earlier, await page.eval(PLACE)], [true, [stepped, last, 0]]);
+      assert.deepEqual([await page.eval(TEXT) === earlier, await page.eval(PLACE)], [true, [stepped, last, 0]], "the browser's Redo makes the history step again");
     } finally { await close(); }
   });
 
@@ -3821,9 +3579,10 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     await page.eval("(document.getElementById('vt-help').click(), document.querySelector('.help-toc a[href=\"#h-best\"]').click(), true)");
     assert.deepEqual(await page.eval("[location.hash, document.getElementById('v-help').scrollTop > 0]"), [hash, true], "a section link of Help still scrolls");
     await page.eval(CLICK("vt-graph"));
-    await page.reload(); // waits for the new page: the old one is drawn too
+    await page.eval("window.pageBeforeTheReload = true");
+    await page.reload();
     await page.until(DRAWN);
-    assert.deepEqual(await page.eval(`[location.hash, ${TEXT}]`), [hash, linked]);
+    assert.deepEqual(await page.eval(`[location.hash, ${TEXT}, 'pageBeforeTheReload' in window]`), [hash, linked, false]);
   });
 
   test("sandbox: a #kdl= address opens on the Graph alone over the layout that the browser remembers, and the next choice of the reader stays", async (t) => {
@@ -3849,18 +3608,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     assert.equal((await page.eval(EDITOR)).view, "layout cols edit", "a redraw keeps the layout that the reader picked");
   });
 
-  const VIM_KEYS = {"<Esc>": ["Escape"], "<CR>": ["Enter"], "<Tab>": ["Tab"], "<BS>": ["Backspace"], "<Del>": ["Delete"], "<C-r>": ["r", 2], "<C-v>": ["v", 2], "<C-[>": ["[", 2], "<C-c>": ["c", 2], "<Left>": ["ArrowLeft"]};
-  const vim = async (page, keys) => { for (const [token] of keys.matchAll(/<[^>]+>|./gsu)) { const [key, modifiers = 0] = VIM_KEYS[token] ?? [token]; await page.press(key, modifiers); } };
-  const VIM_ON = "(() => { const box = document.getElementById('vim'); if (!box.checked) box.click(); document.getElementById('src').focus(); return document.getElementById('vim-st').textContent; })()";
-  const VIM_OFF = "(() => { const box = document.getElementById('vim'); if (box.checked) box.click(); return true; })()";
-  const MODE = "document.getElementById('vim-st').textContent";
-  const SET = (text, at) => `(() => { const a = document.getElementById('src'); a.focus(); a.value = ${JSON.stringify(text)}; a.dispatchEvent(new Event('input', {bubbles: true})); a.setSelectionRange(${at}, ${at}); return true; })()`;
-  // "As you type": the input event of SET would open the list of suggestions, which takes the next Escape
-  const AUTO = (on) => `(document.getElementById('auto').checked = ${on}, true)`;
-  const CURSOR = "document.getElementById('src').selectionStart";
-  // one check per pause in typing; its time in the tooltip changes with each check
-  const CHECKED = "[document.getElementById('st-main').dataset.tip, document.documentElement.dataset.renders, document.getElementById('scrub').max].join('|')";
-  const VT = 'alpha beta gamma\n  delta "quoted text" end\nlast line';
+  const WHAT_EACH_CHECK_CHANGES = "[document.getElementById('st-main').dataset.tip, document.documentElement.dataset.renders, document.getElementById('scrub').max].join('|')";
   const MOVES_WITH_OFFSETS_OF_VIM_ITSELF = [["l", 1], ["3l", 3], ["3lh", 2], ["j", 17], ["jk", 0], ["w", 6], ["wwb", 6], ["e", 4], ["$", 15], ["$0", 0], ["j^", 19],
     ["G", 43], ["Ggg", 0], ["2w", 11], ["fg", 11], ["tg", 10], ["$Fb", 6], ["$Tb", 7], ["2fa", 9],
     ["/gam<CR>", 11], ["/a<CR>", 4], ["/a<CR>n", 9], ["/a<CR>nN", 4], ["$?beta<CR>", 6]];
@@ -3882,24 +3630,6 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     ["auto indent", 0, "=G", "a {\n\tb {\n\t\tc\n\t}\n}", "a {\n  b {\nc\n\t\t}\n  }"], ["line comment", 0, "gcj", "// a\n\t// b\nc", "a\n\tb\nc"],
     ["line comment off", 0, "gcj", "a\n\tb\nc", "// a\n\t//b\nc"]];
 
-  async function vimEditor(name) {
-    const opened = await editor(name), page = await (await fresh()).open(opened.url, DRAWN);
-    await page.size(1440, 900);
-    await page.eval(AUTO(false));
-    assert.equal(await page.eval(VIM_ON), "NORMAL");
-    return {...opened, page};
-  }
-  async function vimCases(t, page, cases) {
-    for (const [name, at, keys, want, text = VT] of cases) {
-      await t.test(`${name}: ${keys}`, async () => {
-        await vim(page, "<Esc><Esc>");
-        await page.eval(SET(text, at));
-        await vim(page, keys);
-        assert.equal(await page.eval(typeof want === "number" ? CURSOR : TEXT), want);
-        assert.equal(await page.eval(MODE), "NORMAL");
-      });
-    }
-  }
 
   test("vim: the agreed scope: modes, motions, edits, undo, and search, each with real keys", async (t) => {
     if (unavailable) return t.skip(unavailable);
@@ -3934,13 +3664,10 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     try {
       await vimCases(t, page, [["Replace mode over a character beyond the BMP", 0, "RX<Esc>", "Xabc", "😀abc"],
         ["dot repeat of Backspace after a character beyond the BMP", 0, "i😀<BS><Esc>.", "abc", "abc"],
-        // the new line of o comes before Insert mode starts: `.` repeats only the typed X
-        ["dot repeat of o", 0, "oX<Esc>.", "abc\nX\nX\ndef", "abc\ndef"],
-        // Enter before a line break: the typed line break with its indent starts as the text after it does, and `.` still repeats it as typed
-        ["dot repeat of Enter before a line break", 3, "A<CR>x<Esc>jj.", "a {\n\tx\n}\nb {\n\tx\n}\n", "a {\n}\nb {\n}\n"],
+        ["dot repeat of o, whose new line comes before Insert mode", 0, "oX<Esc>.", "abc\nX\nX\ndef", "abc\ndef"],
+        ["dot repeat of Enter as typed, before a line break that starts the same", 3, "A<CR>x<Esc>jj.", "a {\n\tx\n}\nb {\n\tx\n}\n", "a {\n}\nb {\n}\n"],
         ["typing in a Visual Block", 0, "<C-v>jcX<Esc>", "Xbc\nXef", "abc\ndef"],
-        // the confirmation is a new dialog that the : dialog opens as it closes
-        ["confirmed substitution", 0, ":s/abc/X/gc<CR>yy", "X X", "abc abc"],
+        ["confirmed substitution, a dialog that the : dialog opens as it closes", 0, ":s/abc/X/gc<CR>yy", "X X", "abc abc"],
         ["mark on a deleted line", 0, "jlmaddgg'a", 0, "aa\nbb\ncc"]]);
       await t.test("an error of a : command stays in the status line", async () => {
         await vim(page, "<Esc><Esc>");
@@ -4045,15 +3772,15 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
   test("vim: each : command that the help names works", async (t) => {
     if (unavailable) return t.skip(unavailable);
     const {page, close} = await vimEditor("vim-ex");
+    const LAST_BECAUSE_ITS_MAPPING_STAYS = [[":nmap", 0, ":nmap Q dd<CR>Q", "b", "a\nb"]];
     try {
       await vimCases(t, page, [[":delete with a range", 0, ":1,2d<CR>", "c", "a\nb\nc"], [":sort", 0, ":sort<CR>", "a\nb\nc", "c\na\nb"],
         [":join", 0, ":1,2j<CR>", "a b\nc", "a\nb\nc"], [":yank and :put", 0, ":1y<CR>:2pu<CR>", "a\nb\na", "a\nb"],
         [":normal", 0, ":%norm Ax<CR>", "ax\nbx", "a\nb"], [":u and :red", 0, "x:u<CR>:red<CR>", "bc", "abc"],
         [":substitute on every line", 0, ":%s/a/z/g<CR>", "zz\nbz", "aa\nba"], [":global and :vglobal", 0, ":g/x/d<CR>:v/y/d<CR>", "y", "x\ny\nz"],
         [":sort with a range", 0, ":%sort<CR>", "a\nb", "b\na"],
-        // a mapping stays for the next keys of this page: each case removes its own, and the last one keeps it
         [":noremap and :unmap", 0, ":noremap Q x<CR>Q:unmap Q<CR>Q", "bc", "abc"], [":map and :unmap", 0, ":map Q x<CR>Q:unmap Q<CR>", "bc", "abc"],
-        [":nmap", 0, ":nmap Q dd<CR>Q", "b", "a\nb"]]);
+        ...LAST_BECAUSE_ITS_MAPPING_STAYS]);
       for (const [keys, want] of [[":reg<CR>", /Registers/], [":marks<CR>", /Marks/]]) {
         await t.test(keys, async () => {
           await vim(page, "<Esc><Esc>");
@@ -4147,7 +3874,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     try {
       const served = await (await fresh()).open(at, DRAWN);
       const CLEAR = "(() => { const v = document.querySelector('.vswitch').getBoundingClientRect(); return Math.round(Math.min(document.querySelector('.barutils').getBoundingClientRect().left - v.right, v.left - document.querySelector('.findbtn').getBoundingClientRect().right)) >= 8 && document.documentElement.scrollWidth <= innerWidth; })()";
-      for (const width of [1440, 1001, 1000, 761]) {
+      for (const width of [1440, 1261, 1260, 1001, 1000, 761]) {
         await served.size(width, 900);
         for (const mode of ["read", "edit"]) {
           await served.eval(`(document.querySelector('.srcmode [data-mode=${mode}]').click(), true)`);
@@ -4155,7 +3882,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
         }
       }
       await served.size(1440, 900);
-      await served.eval(AUTO(false));
+      await served.eval(SUGGESTIONS_AS_YOU_TYPE(false));
       const bar = await served.eval(BOX("#sfe-bar")), ed = await served.eval(BOX(".ed")), pbar = await served.eval(BOX(".pbar"));
       assert.equal(await served.eval(VIM_ON), "NORMAL");
       const LEFT = (selector) => `Math.round(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().left)`;
@@ -4193,7 +3920,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
       assert.equal(await page.eval(TEXT), VT, "keys that are no edit command change no text");
       const flow = "skillflow 1.0\n\nphase one {\n}\n";
       await page.eval(SET(flow, flow.indexOf("{") + 1));
-      await page.eval(AUTO(true));
+      await page.eval(SUGGESTIONS_AS_YOU_TYPE(true));
       await vim(page, "a<CR>");
       assert.equal(await page.eval(MODE), "INSERT");
       assert.equal(await page.eval(TEXT), "skillflow 1.0\n\nphase one {\n\t\n}\n", "the indent on Enter");
@@ -4222,10 +3949,10 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
     const {page, flow, close} = await vimEditor("vim-pipeline");
     try {
       await sleep(300);
-      const quiet = await page.eval(CHECKED);
+      const quiet = await page.eval(WHAT_EACH_CHECK_CHANGES);
       await vim(page, `gg${lineOf(EXAMPLE, "step draft")}Gjk`);
       await sleep(400);
-      assert.equal(await page.eval(CHECKED), quiet, "a motion runs no check and draws nothing");
+      assert.equal(await page.eval(WHAT_EACH_CHECK_CHANGES), quiet, "a motion runs no check and draws nothing");
       assert.equal(await page.eval("document.querySelector('.canvas .node.sfx-cur .nm')?.textContent"), "draft");
       const renders = Number(await page.eval("document.documentElement.dataset.renders"));
       await vim(page, "/type<CR>ciwkind<Esc>");
@@ -4377,14 +4104,14 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
         assert.equal(await page.eval(MODE), browserCopiesWithAnotherKeyThanCtrlC ? "NORMAL" : "INSERT", "Ctrl+C on a selection");
         const flow = "skillflow 1.0\n\nphase one {\n}\n";
         await start(flow, flow.indexOf("{") + 1);
-        await page.eval(AUTO(true));
+        await page.eval(SUGGESTIONS_AS_YOU_TYPE(true));
         await vim(page, "a<CR>st");
         assert.equal(await page.eval(POP), false, "the list is open");
         await vim(page, "<C-[>");
         assert.deepEqual([await page.eval(POP), await page.eval(MODE)], [true, "INSERT"]);
         await vim(page, "<C-[>");
         assert.equal(await page.eval(MODE), "NORMAL");
-        await page.eval(AUTO(false));
+        await page.eval(SUGGESTIONS_AS_YOU_TYPE(false));
       });
 
       await t.test("Vim goes off while its : line is open: the text has the focus and types", async () => {
@@ -4423,14 +4150,17 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
           await vim(page, "<Esc>u");
           assert.equal(await page.eval(TEXT), text, `u after ${keys}`);
         }
-        // a half of a character that both texts share does not go in alone
+      });
+
+      await t.test("a character that shares a half with the old one goes in whole, so the browser's Undo takes it back", async () => {
         await start("😀 b");
         await vim(page, ":s/😀/😁/<CR>");
         assert.equal(await page.eval(TEXT), "😁 b");
+        await page.command("undo");
+        assert.equal(await page.eval(TEXT), "😀 b");
       });
 
       await t.test("a text that the editor puts in during Insert mode is not what . repeats", async () => {
-        // Format in Insert mode: the two spaces before `step` become a tab, and an empty line comes before the comment
         const flow = "skillflow 1.0\n\nphase one {\n  step a by=llm\n}\n// end\n// more\n";
         for (const keys of ["b<Esc>", "<Esc>"]) {
           await start(flow, flow.indexOf("// end"));
@@ -4439,7 +4169,7 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
           await sleep(50);
           await vim(page, keys);
           const formatted = formatFlow(flow).replace("// end", `// end${keys === "<Esc>" ? "a" : "ab"}`);
-          assert.notEqual(formatFlow(flow), flow);
+          assert.equal(formatFlow(flow), "skillflow 1.0\n\nphase one {\n\tstep a by=llm\n}\n\n// end\n// more\n");
           assert.equal(await page.eval(TEXT), formatted, "Format ran in Insert mode");
           await vim(page, "j.");
           const value = await page.eval(TEXT);
@@ -4476,3 +4206,5 @@ describe("viewer in Chrome", {skip: CHROME ? false : "no Chrome: set CHROME_BIN 
   });
 
 });
+
+for (const file of fs.readdirSync(import.meta.dirname).filter((name) => name.endsWith(".suite.mjs") && !import.meta.filename.endsWith(name)).sort()) await import(`./${file}`);

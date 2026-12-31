@@ -1,4 +1,3 @@
-// Tests of `fmt`, the SkillFlow formatter (node:test).
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -18,8 +17,7 @@ function cli(argv) {
   console.error = (...a) => err.push(a.join(" "));
   try { return {code: main(argv), out: out.join("\n"), err: err.join("\n")}; } finally { Object.assign(console, {log, error}); }
 }
-const corpus = () => fs.readdirSync(ROOT, {recursive: true}).map(String)
-  .filter((file) => /^(skills|build)\//.test(file) && path.basename(file) === "flow.kdl" && !file.includes("/."));
+const corpus = () => fs.globSync("{skills,build}/**/flow.kdl", {cwd: ROOT}).filter((file) => !file.includes("/."));
 
 describe("formatFlow: layout", () => {
   test("one tab for each level; spaces, trailing spaces and extra blank lines go", () => {

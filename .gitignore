@@ -1,3 +1,7 @@
+/.agents/skills
+/.claude/skills
+/kasetto.lock
+
 # Website build output (mise run site)
 _site/
 

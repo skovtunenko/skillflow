@@ -50,8 +50,8 @@
   function litOutcome(id, o, on) {
     var key = id + '=' + o;
     labelEls.forEach(function (l) { if (l.el.dataset.k === id && l.el.dataset.o === o && l.el.classList.contains('branch')) l.el.classList.toggle('lit', on); });
-    // the edge into the lane carries the lane's key first; the edge out of it carries data-after
-    Array.prototype.forEach.call(svg.querySelectorAll('.e.branch:not([data-after]),.ah.branch:not([data-after])'), function (p) { if ((p.getAttribute('data-c') || '').split(' ')[0] === key) p.classList.toggle('lit', on); });
+    var EDGES_INTO_A_LANE = '.e.branch:not([data-after]),.ah.branch:not([data-after])';
+    Array.prototype.forEach.call(svg.querySelectorAll(EDGES_INTO_A_LANE), function (p) { var laneItEnters = (p.getAttribute('data-c') || '').split(' ')[0]; if (laneItEnters === key) p.classList.toggle('lit', on); });
     Array.prototype.forEach.call(pbody.querySelectorAll('.oc'), function (li) { if (li.dataset.o === o) li.classList.toggle('lit', on); });
   }
   canvas.addEventListener('mouseover', function (e) { var l = e.target.closest('.elabel.grp-on'); if (l) litOutcome(l.dataset.k, l.dataset.o, true); });
@@ -157,13 +157,11 @@
     if (d.about) parts.push(inline(el('p', 'desc'), plain(d.about)));
     if (d.input != null) parts.push(grp('Flow input', 'input', d.input ? inline(el('p', 'desc'), plain(d.input)) : el('p', 'desc', 'Declared as an input.')));
     if (d.output != null) parts.push(grp('Flow output', 'output', inline(el('p', 'desc'), plain(d.output))));
-    parts.push(grp('In flow order', 'route', traceList(d)));
+    parts.push(grp('In flow order', 'route', placesInFlowOrder(d)));
     parts.push(skillRefs(d.refs));
     return parts;
   }
-  // where the data acts, in flow order: each card with its role; a card that only names it quotes the place, so the
-  // reader sees why it is listed
-  function traceList(d) {
+  function placesInFlowOrder(d) {
     var rows = d.outputOf.map(function (id) { return [id, 'output']; }).concat(d.inputOf.map(function (id) { return [id, 'input']; }),
       (d.mentionOf || []).map(function (id) { return [id, 'mentions']; }));
     if (!rows.length) return el('p', 'desc', 'No card makes it, asks for it, or names it in its prose.');
@@ -231,7 +229,6 @@
     parts.push(grp('Rules here', 'lock', st.rules.length ? add.apply(null, [el('div', 'items')].concat(st.rules.map(function (j) {
       return item('lock', plain(M.context.invariants[j].text), null, function () { go({ kind: 'rule', key: j }); }, 'rule:' + j, true);
     }))) : null));
-    // the next and the previous stop sit at the foot, where a thumb reaches them on a phone
     function hop(j, g) {
       return button('btn snav-' + g, g === 'back' ? [glyph('back'), el('span', 'rdot', String(j + 1)), el('span', 'snm', stations[j].name)] : [el('span', 'rdot', String(j + 1)), el('span', 'snm', stations[j].name), glyph('right')],
         function () { pickStation(j); stopEls[j].focus({ preventScroll: true }); }, (g === 'back' ? 'Previous' : 'Next') + ' stop: ' + stations[j].name);
@@ -309,7 +306,7 @@
     sec('invariants', 'Invariants', 'lock', c.invariants, function (r, i) {
       var ids = Object.keys(r.nodes);
       var row = item('lock', plain(r.text), ids.length ? cardNames(ids) : null, function () { go({ kind: 'rule', key: i }); }, 'rule:' + i, true);
-      row.replaceChild(el('span', 'rn', String(i + 1)), row.firstChild);  // the number the chip and the rule panel use
+      row.replaceChild(el('span', 'rn', String(i + 1)), row.firstChild);
       if (EXEC[r.by]) row.querySelector('.t').appendChild(execChip(r.by));
       return row;
     }, true);
@@ -322,10 +319,10 @@
     sec('tools', 'Tools', 'tool', Object.keys(M.tools), function (name) {
       return item(toolKind(name), name, 'used by ' + plural(M.tools[name].length, 'card'), function () { go({ kind: 'tool', key: name }); }, 'tool:' + name);
     }, false);
-    // Unclear starts open only for a short list: up to 5 notes show without pushing the sections below far down
+    var NOTES_THAT_KEEP_THE_NEXT_SECTIONS_NEAR = 5;
     sec('unclear', 'Unclear', 'ask', M.unclear, function (u) {
       return u.node ? item('ask', title(byId[u.node]), plain(u.text), function () { reveal(u.node); go({ kind: 'node', id: u.node }); }) : item('ask', plain(u.text), null, null, null, true);
-    }, M.unclear.length > 0 && M.unclear.length <= 5);
+    }, M.unclear.length > 0 && M.unclear.length <= NOTES_THAT_KEEP_THE_NEXT_SECTIONS_NEAR);
     if (extra.length && !M.paused) parts.push(add(el('div', 'notice'), glyph('comment'), el('span', null, 'This browser has ' + plural(extra.length, 'other comment') + ' on this flow that this page does not have.'),
       button('btn', 'Review', function () { showDialog('extra'); }, 'Review the comments that only this browser has')));
     var rv = el('section', 'sec');
