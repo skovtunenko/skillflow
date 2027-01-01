@@ -1,5 +1,5 @@
 /* SkillFlow review comments as data: the intent tags, and the parse of comments from a saved page or this browser's storage, a trust boundary. */
-var sfComments = (function () {
+const sfComments = (function () {
   'use strict';
   var INTENTS = [['Wrong', 'the node does not match how the skill works', 'fail', '✕'], ['Confusing', 'the reviewer cannot tell what the node means', 'ask', '?'],
     ['Missing', 'something the skill does is missing here', 'input', '+'], ['Simplify', 'the node is too detailed or too complex', 'code', '↘'], ['Remove', 'the node should go', 'end', '−']];

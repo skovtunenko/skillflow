@@ -166,9 +166,7 @@ test("graph changes: new and changed cards by a key that survives a redraw", () 
 });
 
 const {CHILDREN, EXECUTORS, PROPS} = await import(skillUrl("scripts/validate.mjs"));
-const kdl = {};
-vm.runInNewContext(fs.readFileSync(path.join(SKILL, "assets", "viewer-lib", "kdl.js"), "utf8"), kdl);
-const tokenize = (text) => kdl.sfKdl.tokenize(text);
+const {tokenize} = vm.runInNewContext(`${fs.readFileSync(path.join(SKILL, "assets", "viewer-lib", "kdl.js"), "utf8")}; sfKdl`);
 const GRAMMAR = {children: CHILDREN, props: PROPS, by: EXECUTORS, files: ["scripts/collect.mjs", "scripts/report.mjs"]};
 const SAMPLE = `skillflow 1.0
 

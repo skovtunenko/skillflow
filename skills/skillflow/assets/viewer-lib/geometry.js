@@ -1,5 +1,5 @@
 /* SkillFlow layout geometry on plain blocks of boxes, edges and labels: merge, shift, bounds, end placement, edge paths. */
-var sfGeom = (function () {
+const sfGeom = (function () {
   'use strict';
   var GAP_BOX_TO_END = 40, GAP_BETWEEN_COLUMNS = 28;
   function blank() { return { w: 0, h: 0, ax: 0, nodes: [], groups: [], edges: [], labels: [], joins: [], exit: true }; }

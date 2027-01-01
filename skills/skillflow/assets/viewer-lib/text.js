@@ -1,5 +1,5 @@
 /* SkillFlow text helpers: whitespace, the prose Markdown subset, counts and plurals. */
-var sfText = (function () {
+const sfText = (function () {
   'use strict';
   function plain(text) { return String(text || '').replace(/\s+/g, ' ').trim(); }
   function parseProse(text) {

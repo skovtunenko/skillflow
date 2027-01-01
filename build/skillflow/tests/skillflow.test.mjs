@@ -710,12 +710,12 @@ step h by=llm {
 
   test("the viewer function and each lib function start with the strict directive", () => {
     assert.match(viewerScript(), /^\/\*[^\n]*\*\/\n\(function \(\) \{\n {2}'use strict';\n/);
-    for (const name of VIEWER_LIBS) assert.match(fs.readFileSync(path.join(SKILL, "assets", "viewer-lib", name), "utf8"), /^\/\*[^\n]*\*\/\nvar sf\w+ = \(function \(\) \{\n {2}'use strict';\n/, name);
+    for (const name of VIEWER_LIBS) assert.match(fs.readFileSync(path.join(SKILL, "assets", "viewer-lib", name), "utf8"), /^\/\*[^\n]*\*\/\nconst sf\w+ = \(function \(\) \{\n {2}'use strict';\n/, name);
   });
 
   test("the viewer reads only names its libs export and calls no lib function by a bare name without an alias", () => {
-    const libs = {};
-    vm.runInNewContext(VIEWER_LIBS.map((name) => fs.readFileSync(path.join(SKILL, "assets", "viewer-lib", name), "utf8")).join("\n"), libs);
+    const code = VIEWER_LIBS.map((name) => fs.readFileSync(path.join(SKILL, "assets", "viewer-lib", name), "utf8")).join("\n");
+    const libs = vm.runInNewContext(`${code}; ({${[...code.matchAll(/^const (sf\w+)/gm)].map(([, name]) => name)}})`);
     const script = viewerScript();
     const read = [...script.matchAll(new RegExp(`\\b(${Object.keys(libs).join("|")})\\.(\\w+)`, "g"))];
     assert.ok(read.length > 10);
