@@ -16,8 +16,8 @@ function lib(file, name) {
   const fixedClockAndRandom = "Date.now = function () { return 1700000000000; }; Math.random = function () { return 0.123456789; };";
   vm.runInContext(fixedClockAndRandom, context);
   vm.runInContext(fs.readFileSync(path.join(SKILL, "assets", "viewer-lib", file), "utf8"), context);
-  assert.deepEqual(Object.keys(context), [name], `${file} declares only ${name}`);
-  return context[name];
+  assert.deepEqual(Object.keys(context), [], `${file} adds nothing to the global object`);
+  return vm.runInContext(name, context);
 }
 const sfText = lib("text.js", "sfText"), sfComments = lib("comments.js", "sfComments"), sfKdl = lib("kdl.js", "sfKdl"), sfGeom = lib("geometry.js", "sfGeom");
 

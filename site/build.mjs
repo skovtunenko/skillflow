@@ -49,9 +49,8 @@ for (const name of examples) {
 const version = /^---\n[\s\S]*?^metadata:\n(?:[ \t]+.*\n)*?[ \t]+version:\s*"([^"]+)"/m.exec(read(join(skill, "SKILL.md")))?.[1];
 if (!version) fail(`no metadata.version in ${join(skill, "SKILL.md")}`);
 const {escapeHtml, htmlLines} = await import(pathToFileURL(join(skill, "assets", "editor", "highlight.mjs")).href);
-const kdl = {};
-vm.runInNewContext(read(join(skill, "assets", "viewer-lib", "kdl.js")), kdl);
-if (typeof kdl.sfKdl?.tokenize !== "function") fail("assets/viewer-lib/kdl.js no longer declares sfKdl.tokenize");
+const sfKdl = vm.runInNewContext(`${read(join(skill, "assets", "viewer-lib", "kdl.js"))}; typeof sfKdl === "object" ? sfKdl : null`);
+if (typeof sfKdl?.tokenize !== "function") fail("assets/viewer-lib/kdl.js no longer declares sfKdl.tokenize");
 
 const css = read(join(skill, "assets", "viewer.css"));
 const light = /:root\{([^}]*)\}/.exec(css)?.[1], dark = /:root\[data-theme=dark\]\{([^}]*)\}/.exec(css)?.[1];
@@ -80,7 +79,7 @@ function flowHtml(name, body, pair, added) {
     for (const inv of model.context?.invariants ?? []) if (inv.by) marks.set(inv.line, {by: inv.by});
   }
   const skip = body ? /^skillflow\b.*\n+/.exec(text)?.[0].split("\n").length - 1 : 0;
-  return htmlLines(text.split("\n").slice(skip).join("\n"), kdl.sfKdl.tokenize).map((html, index) => {
+  return htmlLines(text.split("\n").slice(skip).join("\n"), sfKdl.tokenize).map((html, index) => {
     const mark = marks.get(index + 1 + skip) ?? {};
     return `<span class="ln${added?.has(index + 1 + skip) ? " add" : ""}"${mark.node ? ` data-node="${escapeHtml(mark.node)}"` : ""}${mark.by ? ` data-by="${mark.by}"` : ""}>${html}</span>`;
   }).join("\n");

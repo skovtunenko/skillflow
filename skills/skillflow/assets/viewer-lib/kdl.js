@@ -1,5 +1,5 @@
 /* SkillFlow KDL highlighter: flow text to tokens with a CSS class each; the tokens join back to the text. */
-var sfKdl = (function () {
+const sfKdl = (function () {
   'use strict';
   function tokenize(src) {
     var out = [], i = 0, n = src.length, start = true, prev = null, COMMENT_MARK = /\/\*|\*\//g, STRING_START = /(#*)("""|")/y;

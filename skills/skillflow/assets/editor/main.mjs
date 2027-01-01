@@ -34,22 +34,27 @@ document.body.append($("conflict"), $("block-list"), $("sfe-more"), $("changes")
 const editor = $("sfe");
 const inView = () => { fit(); return editor.checkVisibility({visibilityProperty: true}); };
 
-const state = {sync: opened(boot.files[boot.flow]), store: boot.server ? serverStore : null, serverStopped: false, changedOutside: false, conflict: null, savedAt: null, saving: false, saveError: null,
+const state = {sync: opened(boot.files[boot.flow]), store: boot.server ? serverStore : null, serverStopped: false, changedOutside: false, conflict: null, savedAt: null, saving: false, saveError: null, slot: null,
   problems: [], shownIndex: -1, lastValid: null, lastCheck: null, fileCheck: null, changes: [], viewer: null, note: null, timer: null, pendingSource: "typed", history: noEdits(), scrubbing: false, renders: 0};
 
 const modelOfThePage = JSON.parse($("flow-model").textContent);
 const sandbox = !boot.server, pageText = toEditor(boot.files[boot.flow]);
-let fromLink = null, linkError = null;
-if (sandbox) try { fromLink = await readFlowHash(location.hash); } catch (error) { linkError = error; }
-if (fromLink !== null) { fromLink = toEditor(fromLink); state.sync = opened(fromLink); }
+async function textOfTheLink() {
+  if (!sandbox) return {fromLink: null};
+  try {
+    const text = await readFlowHash(location.hash);
+    return {fromLink: text === null ? null : toEditor(text)};
+  } catch (linkError) { return {fromLink: null, linkError}; }
+}
+const {fromLink, linkError} = await textOfTheLink();
+if (fromLink !== null) state.sync = opened(fromLink);
 const linkedSkill = fromLink === null ? null : skillOfLink(location.search);
 const titleOf = (text) => linkedSkill && text !== pageText ? linkedSkill : boot.title;
 const helpViewFlows = helpFlows();
 
 const storeIfAllowed = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
-let slot = null;
 function fit() {
-  const box = slot?.isConnected ? slot.getBoundingClientRect() : {width: 0};
+  const box = state.slot?.isConnected ? state.slot.getBoundingClientRect() : {width: 0};
   park.classList.toggle("on", box.width > 0);
   if (!box.width) return;
   let {top, height} = box;
@@ -76,10 +81,10 @@ window.visualViewport?.addEventListener("resize", () => {
 });
 editor.addEventListener("focusin", fit);
 editor.addEventListener("focusout", () => queueMicrotask(fit));
-const hideUnlessTheNextViewerGaveAPlace = () => { if (!slot) fit(); };
+const hideUnlessTheNextViewerGaveAPlace = () => { if (!state.slot) fit(); };
 function mount(place) {
   fitted.disconnect();
-  slot = place;
+  state.slot = place;
   if (!place) return queueMicrotask(hideUnlessTheNextViewerGaveAPlace);
   place.setAttribute("aria-owns", editor.id);
   fitted.observe(place);
@@ -375,10 +380,14 @@ $("sfe-more").addEventListener("beforetoggle", (event) => { if (event.newState =
 for (const [menu, button] of [["sfe-more", "more"], ["block-list", "block-path"]]) $(menu).addEventListener("beforetoggle", (event) => $(button).classList.toggle("open", event.newState === "open"));
 $("sfe-more").addEventListener("click", (event) => { if (event.target.closest(".sfe-file button")) $("sfe-more").hidePopover(); });
 
-let saving = Promise.resolve();
+function oneAfterAnother(work) {
+  let last = Promise.resolve();
+  return () => (last = last.then(work, work));
+}
+const saveInTurn = oneAfterAnother(saveNow);
 function save() {
   if (!state.store) return canWriteToAPickedFile() ? link() : downloadFlow();
-  return (saving = saving.then(saveNow, saveNow));
+  return saveInTurn();
 }
 async function saveNow() {
   const text = toDisk(code.area.value, state.sync.ending);
@@ -572,7 +581,7 @@ document.addEventListener("keydown", (event) => {
 });
 window.addEventListener("beforeunload", (event) => { if (isDirty(state.sync, code.area.value)) event.preventDefault(); });
 
-let fileChanges = null;
+const fileChanges = boot.server ? new EventSource("events") : null;
 code.area.setAttribute("aria-label", `Text of ${boot.name}`);
 foldProblems((() => { try { return localStorage.getItem("skillflow-problems") === "shut"; } catch { return false; } })(), false);
 code.setText(fromLink ?? pageText);
@@ -586,8 +595,7 @@ if (sandbox) {
 if (inView()) code.area.focus({preventScroll: true});
 if (fromLink !== null) toast("This is the flow of the link. Edit in the Source view changes it; Reset puts the page's flow back.", "info");
 else if (linkError) toast(`The link holds no flow text (${linkError.message}). The editor shows the page's flow.`, true);
-if (boot.server) {
-  fileChanges = new EventSource("events");
+if (fileChanges) {
   fileChanges.addEventListener("flow", (event) => fromOutside(JSON.parse(event.data).text));
   let skillFiles = JSON.stringify({files: Object.fromEntries(Object.entries(boot.files).filter(([path]) => path.startsWith(`${boot.skill}/`) && path !== boot.flow))});
   fileChanges.addEventListener("files", (event) => {

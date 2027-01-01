@@ -152,11 +152,10 @@ test("an invariant with by=code: a product name that ends like a script, such as
 });
 
 test("a row that the page draws as a list item is an item for the prose limit", () => {
-  const page = {};
-  vm.runInNewContext(fs.readFileSync(path.join(SKILL, "assets/viewer-lib/text.js"), "utf8"), page);
+  const sfText = vm.runInNewContext(`${fs.readFileSync(path.join(SKILL, "assets/viewer-lib/text.js"), "utf8")}; sfText`);
   for (const [mark, isList] of [["-", true], ["*", true], ["+", true], ["1.", true], ["12)", true], ["a.", false], ["•", false], ["1", false], ["--", false]]) {
     const prose = Array.from({length: 6}, () => `${mark} Do this part.`).join("\n");
-    assert.equal(page.sfText.parseProse(prose)[0].type !== "p", isList, `${mark} on the page`);
+    assert.equal(sfText.parseProse(prose)[0].type !== "p", isList, `${mark} on the page`);
     const {report} = checked(`step a by=llm """\n${prose}\n"""\n`);
     assert.equal(report.warnings.some(([, message]) => message.includes("is long (6 items)")), isList, `${mark} in the check`);
   }
@@ -204,11 +203,12 @@ test("render: the quote of a mention is its own line without the list mark, cut 
   }
 });
 
-test("each viewer lib runs alone, without a page, and leaves one global, which starts with sf", () => {
+test("each viewer lib runs alone, without a page, declares one constant, which starts with sf, and adds nothing to the global object", () => {
   for (const name of VIEWER_LIBS) {
     const globals = {};
-    vm.runInNewContext(fs.readFileSync(path.join(SKILL, "assets/viewer-lib", name), "utf8"), globals);
-    assert.deepEqual([Object.keys(globals).length, Object.keys(globals)[0].slice(0, 2)], [1, "sf"], name);
+    const code = fs.readFileSync(path.join(SKILL, "assets/viewer-lib", name), "utf8");
+    vm.runInNewContext(code, globals);
+    assert.deepEqual([Object.keys(globals), code.match(/^(?:const|let|var|function|class) \w{2}/gm)], [[], ["const sf"]], name);
   }
 });
 
@@ -345,9 +345,7 @@ test("rules keeps a rule sentence of 240 characters whole and cuts a minified li
   assert.equal(lines[1].length, "scripts/min.js:1: ".length + 240);
 });
 
-const kdl = {};
-vm.runInNewContext(fs.readFileSync(path.join(SKILL, "assets/viewer-lib/kdl.js"), "utf8"), kdl);
-const tokenize = (text) => kdl.sfKdl.tokenize(text);
+const {tokenize} = vm.runInNewContext(`${fs.readFileSync(path.join(SKILL, "assets/viewer-lib/kdl.js"), "utf8")}; sfKdl`);
 const GRAMMAR = {children: CHILDREN, props: PROPS, by: EXECUTORS, files: ["scripts/collect.mjs"]};
 const at = (textWithCursor) => {
   const pos = textWithCursor.indexOf("|"), text = textWithCursor.slice(0, pos) + textWithCursor.slice(pos + 1), place = context(text, pos, tokenize);

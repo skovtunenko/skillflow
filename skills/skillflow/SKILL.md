@@ -2,7 +2,7 @@
 name: skillflow
 description: Describes a skill's workflow as a KDL flow file, checks and syncs the skill against it, and renders it as an HTML page. Use when the user says "skillflow", alone or with a subcommand, when the user pastes a review that a flow page exported, or before a release that includes a skill with a flow file.
 metadata:
-  version: "2026.1231.9"
+  version: "2027.101.1"
   kind: tool
   state: stateful
   author: skovtunenko
